@@ -747,8 +747,10 @@ async function insertChannelThreadReply(
 export interface ListChannelThreadRepliesInput {
   rootId: string;
   limit: number;
-  // Only rows strictly newer than the cursor's message are returned.
-  after?: MessageCursor;
+  /** Runs from the newest reply back, instead of from the oldest on. */
+  newestFirst?: boolean;
+  /** The last reply of the page before this one: only those past it are returned. */
+  cursor?: MessageCursor;
 }
 
 async function listChannelThreadReplies(
@@ -759,15 +761,17 @@ async function listChannelThreadReplies(
     eq(channelMessages.isActive, true),
   ];
 
-  if (input.after) {
-    conditions.push(afterCursor(channelMessages, input.after)!);
+  if (input.cursor) {
+    conditions.push((input.newestFirst ? beforeCursor : afterCursor)(channelMessages, input.cursor)!);
   }
+
+  const direction = input.newestFirst ? desc : asc;
 
   const rows = await db.query.channelMessages.findMany({
     where: and(...conditions),
     with: messageWith,
     extras: { cursor: cursorOf(channelMessages) },
-    orderBy: [asc(channelMessages.createdAt), asc(channelMessages.id)],
+    orderBy: [direction(channelMessages.createdAt), direction(channelMessages.id)],
     limit: input.limit,
   });
   await Promise.all(rows.map(decryptMessageRowPii));

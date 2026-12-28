@@ -1,0 +1,5 @@
+- **Read all of a direct message or thread.** A direct message showed only its latest 50 messages, and a thread only its first 50 replies.
+  - **Load older messages** at the top of a direct message now goes back to the first one, as it does in a channel, and what you were reading stays in place.
+  - **Threads open at the newest replies**, with **Load older replies** above them, in channels and direct messages.
+  - The list of direct message conversations no longer skips or repeats conversations when more of it is loaded.
+- **Undoing a channel message's edit or deletion now shows in open channels.** The restored message appears in its place in every open channel and thread, without a reload, and undoing can be redone.

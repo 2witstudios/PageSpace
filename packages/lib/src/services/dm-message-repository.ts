@@ -1108,8 +1108,10 @@ async function insertDmThreadReply(
 export interface ListDmThreadRepliesInput {
   rootId: string;
   limit: number;
-  // Only rows strictly newer than the cursor's message are returned.
-  after?: MessageCursor;
+  /** Runs from the newest reply back, instead of from the oldest on. */
+  newestFirst?: boolean;
+  /** The last reply of the page before this one: only those past it are returned. */
+  cursor?: MessageCursor;
 }
 
 export type DmMessageWithRelations = Awaited<ReturnType<typeof listDmThreadReplies>>[number];
@@ -1122,15 +1124,17 @@ async function listDmThreadReplies(
     eq(directMessages.isActive, true),
   ];
 
-  if (input.after) {
-    conditions.push(afterCursor(directMessages, input.after)!);
+  if (input.cursor) {
+    conditions.push((input.newestFirst ? beforeCursor : afterCursor)(directMessages, input.cursor)!);
   }
+
+  const direction = input.newestFirst ? desc : asc;
 
   const rows = await db.query.directMessages.findMany({
     where: and(...conditions),
     with: dmMessageWith,
     extras: { cursor: cursorOf(directMessages) },
-    orderBy: [asc(directMessages.createdAt), asc(directMessages.id)],
+    orderBy: [direction(directMessages.createdAt), direction(directMessages.id)],
     limit: input.limit,
   });
   await Promise.all(rows.map(decryptDmRowPii));

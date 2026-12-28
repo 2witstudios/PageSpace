@@ -752,6 +752,16 @@ describe('GET /api/messages/[conversationId]', () => {
     );
   });
 
+  it.each(['cursor=2026-04-30T00:00:00.000000Z|m1', 'before=2026-04-30T00:00:00.000Z'])('GET_olderPage_marksNothingRead (%s)', async (query) => {
+    const res = await callGet(`?${query}`);
+
+    expect(res.status).toBe(200);
+    expect(mockMarkActiveMessagesRead).not.toHaveBeenCalled();
+    expect(mockUpdateConversationLastRead).not.toHaveBeenCalled();
+    expect(mockMarkDmConversationNotificationsRead).not.toHaveBeenCalled();
+    expect((await res.json()).notificationsMarkedRead).toBe(0);
+  });
+
   it('GET_messages_withMalformedBefore_returns400_withoutQueryingRepo', async () => {
     // Bad cursor turns into Invalid Date downstream and currently 500s. Reject
     // early with a clean 400 — this is a client error, not a server failure.

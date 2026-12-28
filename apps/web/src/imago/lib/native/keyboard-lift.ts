@@ -20,8 +20,6 @@ const COMPOSER_GAP = 12;
  */
 const ROOM = '--keyboard-room';
 const THREAD = '[data-keyboard-thread]';
-/** A thread that is its own plain scroller (replies): nothing else keeps it at its end. */
-const PLAIN_THREAD = '[data-keyboard-thread="scroller"]';
 /** Within this of its end, a thread is at its end. */
 const END_SLACK = 4;
 
@@ -203,8 +201,6 @@ export const followKeyboardLift = (): (() => void) => {
     const { field, foot, pane, scroller } = next;
     const { visibleBottom, over } = readKeyboardOver();
     const room = roomFor(next, visibleBottom, over);
-    const replies = pane?.querySelector<HTMLElement>(PLAIN_THREAD) ?? null;
-    const staysAtEnd = replies !== null && isAtEnd(replies);
     let padding: Padding | null = null;
     if (scroller !== null) {
       // A scroller already lifted keeps its room until the new one is written: without it, it would jump.
@@ -215,7 +211,6 @@ export const followKeyboardLift = (): (() => void) => {
     }
     if (foot !== null) foot.style.translate = `0 ${-room}px`;
     pane?.style.setProperty(ROOM, `${room}px`);
-    if (staysAtEnd) replies.scrollTop = replies.scrollHeight;
     lifted = { field, foot, pane, scroller, padding };
   };
 

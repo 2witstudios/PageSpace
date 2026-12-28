@@ -13,7 +13,7 @@ import { loggedRollbackError } from '@/services/api/rollback/shown-error';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { resolveTriggeredBy } from '@/lib/websocket/broadcast-triggered-by';
 import { messageRepository } from '@/lib/repositories/message-repository';
-import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
+import { announceUndoneMessages } from '@/lib/channels/announce-undone-messages';
 import { conversationAccessRefusal } from '@/lib/auth/conversation-access-gate';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -290,7 +290,6 @@ export async function POST(
     const site = await settlePublicSite(undoneIds, auth);
     if (mode === 'messages_and_changes') {
       const broadcastedPages = new Set<string>();
-      const broadcastedChannels = new Set<string>();
       for (const activity of preview.activitiesAffected) {
         if (activity.resourceType === 'page' && activity.pageId && activity.driveId) {
           // Deduplicate broadcasts for same page
@@ -307,35 +306,11 @@ export async function POST(
               })
             );
           }
-        } else if (activity.resourceType === 'message' && activity.pageId) {
-          const activityMeta = activity.metadata as Record<string, unknown> | null;
-          if (activityMeta?.conversationType === 'channel' && !broadcastedChannels.has(activity.pageId)) {
-            broadcastedChannels.add(activity.pageId);
-            // Broadcast channel update so clients refresh the message list
-            if (process.env.INTERNAL_REALTIME_URL) {
-              try {
-                const requestBody = JSON.stringify({
-                  channelId: activity.pageId,
-                  event: 'message_deleted',
-                  payload: { messageId: activity.resourceId },
-                });
-                await fetch(`${process.env.INTERNAL_REALTIME_URL}/api/broadcast`, {
-                  method: 'POST',
-                  headers: createSignedBroadcastHeaders(requestBody),
-                  body: requestBody,
-                });
-              } catch (error) {
-                loggers.api.error('[AiUndo:Route] Failed to broadcast channel update', {
-                  error: error instanceof Error ? error.message : String(error),
-                });
-              }
-            }
-          }
         }
       }
+      await announceUndoneMessages(preview.activitiesAffected);
       loggers.api.debug('[AiUndo:Route] Broadcasts sent', {
         pageCount: broadcastedPages.size,
-        channelCount: broadcastedChannels.size,
       });
     }
 

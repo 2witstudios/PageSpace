@@ -1187,7 +1187,7 @@ describe('dmMessageRepository.listDmThreadReplies', () => {
     const result = await dmMessageRepository.listDmThreadReplies({
       rootId: 'parent-1',
       limit: 50,
-      after: { createdAt: t1.toISOString(), id: 'r-2-cursor', cut: false },
+      cursor: { createdAt: t1.toISOString(), id: 'r-2-cursor', cut: false },
     });
 
     assert({

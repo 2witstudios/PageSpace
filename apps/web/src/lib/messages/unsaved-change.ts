@@ -3,7 +3,7 @@
  *
  * Each row carries what an unsaved change covers, so undoing one restores this message's own text and
  * nothing else: a reaction or reply that arrived meanwhile stays, and so does a newer edit. All of
- * these are safe to make twice, as a refresh requires (see `useChannelMessages`).
+ * these are safe to make twice, as a refresh requires (see `useMessageHistory`).
  */
 
 /** What an unsaved edit covers: the fields it replaced, and any earlier edit under it. */

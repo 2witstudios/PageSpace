@@ -20,6 +20,7 @@ import {
   broadcastDriveEvent,
   createDriveEventPayload,
 } from '@/lib/websocket';
+import { announceUndoneMessages } from '@/lib/channels/announce-undone-messages';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -211,6 +212,8 @@ export async function POST(
       }
     }
   }
+
+  await announceUndoneMessages(preview.activitiesAffected);
 
   loggers.api.debug('[RollbackToPoint:Route] Broadcasts sent', {
     pageCount: broadcastedPages.size,

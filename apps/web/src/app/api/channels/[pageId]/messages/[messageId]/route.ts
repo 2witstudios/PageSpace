@@ -1,14 +1,48 @@
 import { NextResponse } from 'next/server';
-import { authenticateRequestWithOptions, isAuthError, canPrincipalEditPage } from '@/lib/auth';
+import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope, canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { channelMessageRepository } from '@pagespace/lib/services/channel-message-repository';
+import { attachQuotedMessages } from '@pagespace/lib/services/quote-enrichment';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
+const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
 
 type RouteParams = { params: Promise<{ pageId: string; messageId: string }> };
+
+/**
+ * GET /api/channels/[pageId]/messages/[messageId]
+ * One message as the list shows it, for a channel or thread that was told it came back or changed.
+ */
+export async function GET(req: Request, { params }: RouteParams) {
+  const { pageId, messageId } = await params;
+
+  const auth = await authenticateRequestWithOptions(req, AUTH_OPTIONS_READ);
+  if (isAuthError(auth)) return auth.error;
+
+  const scopeError = await checkMCPPageScope(auth, pageId);
+  if (scopeError) return scopeError;
+
+  if (!(await canPrincipalViewPage(auth, pageId))) {
+    return deniedResponse(actorFromAuth(auth), pageId, NextResponse.json({ error: 'You need view permission to access this channel' }, { status: 403 }));
+  }
+
+  const notFound = () => NextResponse.json({ error: 'Message not found' }, { status: 404 });
+  const message = await channelMessageRepository.loadChannelMessageWithRelations(messageId);
+  if (!message || message.pageId !== pageId || !message.isActive) return notFound();
+  // The replies of a deleted message are not listed either.
+  if (message.parentId !== null) {
+    const parent = await channelMessageRepository.findChannelMessageInPage({ messageId: message.parentId, pageId });
+    if (!parent?.isActive) return notFound();
+  }
+  const [shown] = await attachQuotedMessages([message], 'channel');
+
+  auditRequest(req, { eventType: 'data.read', userId: auth.userId, resourceType: 'channel_message', resourceId: messageId, details: { pageId } });
+
+  return NextResponse.json(shown);
+}
 
 /**
  * PATCH /api/channels/[pageId]/messages/[messageId]

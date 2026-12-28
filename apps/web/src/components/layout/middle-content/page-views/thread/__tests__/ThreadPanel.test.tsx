@@ -132,11 +132,8 @@ vi.mock('@/stores/useSocketStore', () => ({
 
 import { ThreadPanel, type ThreadAuthor } from '@/components/layout/middle-content/page-views/thread/ThreadPanel';
 import { useEditingStore } from '@/stores/useEditingStore';
-import { SWRConfig } from 'swr';
-
-const FreshCache = ({ children }: { children: React.ReactNode }) => (
-  <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>{children}</SWRConfig>
-);
+import { realtimeWrapper } from '@/test/realtime-mocks';
+import { createMockSocket } from '@/test/socket-mocks';
 
 const baseAuthor = (id: string | null | undefined): ThreadAuthor => ({
   name: id === 'u-self' ? 'Me' : id === 'u-other' ? 'Other' : 'Unknown',
@@ -162,7 +159,6 @@ const renderPanel = (overrides: Partial<React.ComponentProps<typeof ThreadPanel>
       nextCursor: null,
     }));
   const utils = render(
-    <FreshCache>
       <ThreadPanel
         source="channel"
         contextId="page-1"
@@ -175,8 +171,8 @@ const renderPanel = (overrides: Partial<React.ComponentProps<typeof ThreadPanel>
         onClose={onClose}
         fetcher={fetcher}
         {...overrides}
-      />
-    </FreshCache>,
+      />,
+    { wrapper: realtimeWrapper(createMockSocket()) },
   );
   return { ...utils, onClose, fetcher };
 };
@@ -303,25 +299,9 @@ describe('ThreadPanel', () => {
     await waitFor(() => expect(postSpy).toHaveBeenCalled());
     const [url, body] = postSpy.mock.calls[0];
 
-    expect({
-      given: 'reply sent with also-send checked',
-      should: 'POST to the channel endpoint with parentId and alsoSendToParent=true',
-      actual: { url, body },
-      expected: {
-        url: '/api/channels/page-1/messages',
-        body: { content: 'mirror reply', parentId: 'p1', alsoSendToParent: true },
-      },
-    }).toEqual({
-      given: 'reply sent with also-send checked',
-      should: 'POST to the channel endpoint with parentId and alsoSendToParent=true',
-      actual: {
-        url: '/api/channels/page-1/messages',
-        body: { content: 'mirror reply', parentId: 'p1', alsoSendToParent: true },
-      },
-      expected: {
-        url: '/api/channels/page-1/messages',
-        body: { content: 'mirror reply', parentId: 'p1', alsoSendToParent: true },
-      },
+    expect({ url, body }).toEqual({
+      url: '/api/channels/page-1/messages',
+      body: { content: 'mirror reply', parentId: 'p1', alsoSendToParent: true, clientNonce: expect.any(String) },
     });
   });
 
@@ -508,7 +488,7 @@ describe('ThreadPanel', () => {
     });
   });
 
-  it('given a successful POST, should upsert the persisted reply via SWR even when realtime never echoes', async () => {
+  it('given a successful POST, should show the persisted reply even when realtime never echoes', async () => {
     const user = userEvent.setup();
     postSpy.mockImplementationOnce(async () => ({
       id: 'r-server',

@@ -1148,7 +1148,7 @@ describe('channelMessageRepository.listChannelThreadReplies', () => {
     const result = await channelMessageRepository.listChannelThreadReplies({
       rootId: 'parent-1',
       limit: 50,
-      after: { createdAt: t1.toISOString(), id: 'r-2-cursor', cut: false },
+      cursor: { createdAt: t1.toISOString(), id: 'r-2-cursor', cut: false },
     });
 
     assert({
