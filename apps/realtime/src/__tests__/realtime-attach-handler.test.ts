@@ -16,6 +16,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { handleRealtimeAttachRequest, type AttachHandlerDeps } from '../voice/attach-handler';
+import { TOO_MANY_CALLS_MESSAGE } from '../voice/call-metering';
 import { RealtimeCallRegistry } from '../voice/realtime-call-registry';
 import {
   RealtimeAttachError,
@@ -395,6 +396,17 @@ describe('handleRealtimeAttachRequest — metering and the runtime', () => {
     expect((result.body as { error: string }).error).toContain('insufficient_credits');
     // The whole point of gating before the attach: an unaffordable call must
     // not get as far as a socket that has already started billing.
+    expect(attach).not.toHaveBeenCalled();
+  });
+
+  it('given too many requests are running at once, should 429 and say so, not that credits are missing', async () => {
+    const attach = vi.fn(async (options: AttachOptions) => fakeSession(options));
+    const result = await handleRealtimeAttachRequest(
+      deps({ attach, startMeter: vi.fn(async () => ({ ok: false as const, reason: 'too_many_in_flight' })) }),
+      JSON.stringify(VALID),
+    );
+
+    expect(result).toEqual({ status: 429, body: { success: false, error: TOO_MANY_CALLS_MESSAGE } });
     expect(attach).not.toHaveBeenCalled();
   });
 

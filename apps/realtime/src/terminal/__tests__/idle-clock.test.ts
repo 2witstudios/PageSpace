@@ -15,9 +15,10 @@ const payload = { shellId: 'shl-1', cols: 80, rows: 24 };
 const charge = { kind: 'user' as const, userId: 'owner-1' };
 type Deps = Parameters<typeof buildShellHandlers>[0];
 
-function setup() {
+function setup({ driveId = 'drive-1' }: { driveId?: string | null } = {}) {
   let quiesced = false;
   let output: ((data: string) => void) | undefined;
+  let exit: ((code: number) => void) | undefined;
   const sprite = { name: 'sbx1' };
   const shell = { write: vi.fn(), resize: vi.fn(), kill: vi.fn(), setViewerAttached: vi.fn(), isQuiesced: () => quiesced };
   const client = { upsert: vi.fn(async () => ({ ok: true })), remove: vi.fn(async () => ({ ok: true })) };
@@ -29,12 +30,13 @@ function setup() {
     releaseHold: vi.fn(async () => {}),
   };
   const idle = new Map<string, IdleTerminalStretch>();
+  const recordIdleTerminal = vi.fn(async (stretch: IdleTerminalStretch) => { idle.set(stretch.id, stretch); });
   const sessionMap = createTerminalSessionMap();
   const deps = {
     sessionMap,
-    openShell: vi.fn((args: { onOutput: (data: string) => void }) => { output = args.onOutput; return shell; }),
+    openShell: vi.fn((args: { onOutput: (data: string) => void; onExit: (code: number) => void }) => { output = args.onOutput; exit = args.onExit; return shell; }),
     checkAuth: vi.fn(async () => ({
-      ok: true, sessionKey: KEY, charge, driveId: 'drive-1', workspaceId: 'ws-1', sprite,
+      ok: true, sessionKey: KEY, charge, driveId, workspaceId: 'ws-1', sprite,
       resolveSandbox: async () => ({ ok: true, shellId: 'shl-1', workspaceId: 'ws-1', sandboxId: 'sbx1', cwd: '/workspace', sprite, command: 'claude', args: [], commandOverride: null, spriteExecId: null, releaseSlot: vi.fn() }),
       releaseSlot: vi.fn(),
     })),
@@ -42,12 +44,13 @@ function setup() {
     persistSpriteExecId: vi.fn(async () => {}),
     billing,
     createTaskHold: () => createTaskHoldController({ client, taskName: 'hold' }),
-    recordIdleTerminal: async (stretch: IdleTerminalStretch) => { idle.set(stretch.id, stretch); },
+    recordIdleTerminal,
   } as unknown as Deps;
   return {
-    handlers: buildShellHandlers(deps), sessionMap, client, trackUsage, idle,
+    handlers: buildShellHandlers(deps), sessionMap, client, trackUsage, idle, recordIdleTerminal,
     quiet: (on: boolean) => { quiesced = on; },
     print: () => output?.('working\n'),
+    exit: () => exit?.(0),
     charged: () => trackUsage.mock.calls.reduce((sum, [call]) => sum + call.activeSeconds, 0),
     clockRuns: () => sessionMap.getByKey(KEY)?.connectedAt !== undefined,
   };
@@ -146,5 +149,60 @@ describe('the charging clock and the stay-awake request', () => {
     await t.handlers.onConnect(payload);
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
     expect(t.idle.size).toBe(0);
+  });
+
+  it('ends the stretch when the idle terminal itself ends, also in a session without a drive', async () => {
+    const t = setup({ driveId: null });
+    await t.handlers.onConnect(payload);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE + 1);
+    t.quiet(true);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const [charged, stoodStillFrom] = [t.charged(), Date.now()];
+    await vi.advanceTimersByTimeAsync(10 * MINUTE + 30_000);
+    t.exit();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(t.sessionMap.getByKey(KEY)).toBeUndefined();
+    const [stretch, ...more] = t.idle.values();
+    expect(more).toEqual([]);
+    expect(stretch.driveId).toBeNull();
+    expect((stretch.to.getTime() - stoodStillFrom) / MINUTE).toBeCloseTo(10.5, 1);
+    expect(t.charged()).toBe(charged);
+  });
+
+  it('records nothing when the terminal ends while its last time is being charged', async () => {
+    const t = setup();
+    await t.handlers.onConnect(payload);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE + 1);
+    t.quiet(true);
+    let finish = () => {};
+    t.trackUsage.mockImplementationOnce(() => new Promise((resolve) => { finish = () => resolve({ persisted: true, creditsSettled: true }); }));
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    t.exit();
+    finish();
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    expect(t.sessionMap.getByKey(KEY)).toBeUndefined();
+    expect(t.idle.size).toBe(0);
+  });
+
+  it('a report that cannot be written disturbs neither the terminal nor what is charged, and is tried again', async () => {
+    const t = setup();
+    t.recordIdleTerminal.mockRejectedValueOnce(new Error('database away'));
+    await t.handlers.onConnect(payload);
+    await vi.advanceTimersByTimeAsync(2 * MINUTE + 1);
+    t.quiet(true);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    const [charged, stoodStillFrom] = [t.charged(), Date.now()];
+    expect(t.recordIdleTerminal).toHaveBeenCalledTimes(1);
+    expect(t.idle.size).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    const [stretch] = t.idle.values();
+    expect((stretch.to.getTime() - stoodStillFrom) / MINUTE).toBeCloseTo(10, 1);
+    expect(t.charged()).toBe(charged);
+
+    t.quiet(false);
+    t.handlers.onInput({ data: 'ls\n' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.clockRuns()).toBe(true);
   });
 });
