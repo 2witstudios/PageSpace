@@ -3,6 +3,7 @@ import { createAIProvider, isProviderError } from '@/lib/ai/core/provider-factor
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { AIMonitoring, discardUsageOutcome } from '@pagespace/lib/monitoring/ai-monitoring';
 import type { ActionItem } from './build-document';
+import type { AiOutcome } from './summary-skipped';
 
 const SYSTEM_PROMPT =
   'Extract action items from this meeting transcript. ' +
@@ -19,7 +20,7 @@ export async function extractActionItems(
    * that drive, SPEND-6).
    */
   billing: { driveId: string; userId: string; walletId?: string; automationRef?: string },
-): Promise<ActionItem[]> {
+): Promise<AiOutcome<ActionItem[]>> {
   try {
     // BYOK (ADR 0009): the key may only be the billed person's; recorded under anyone else, the call stays managed.
     const provider = await createAIProvider(userId, {}, {
@@ -28,7 +29,7 @@ export async function extractActionItems(
     });
     if (isProviderError(provider)) {
       loggers.api.warn('Zoom action items: AI provider unavailable', { userId, error: provider.error });
-      return [];
+      return { ok: false, reason: 'no_model' };
     }
 
     const result = await generateText({
@@ -58,17 +59,20 @@ export async function extractActionItems(
     const jsonText = result.text.trim().replace(/^```json\s*/i, '').replace(/\s*```$/, '');
     const parsed: unknown = JSON.parse(jsonText);
 
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) throw new Error('the model did not return a list');
 
     // Model output is untrusted: narrow every entry before reading a field.
-    return parsed.flatMap((item: unknown): ActionItem[] => {
+    const items = parsed.flatMap((item: unknown): ActionItem[] => {
       if (typeof item !== 'object' || item === null) return [];
       const { text, assignee } = item as Record<string, unknown>;
       if (typeof text !== 'string') return [];
       return [{ text, ...(typeof assignee === 'string' ? { assignee } : {}) }];
     });
+    // An empty list means the meeting had none. A list of anything else is not an answer.
+    if (parsed.length > 0 && items.length === 0) throw new Error('the model returned no usable items');
+    return { ok: true, value: items };
   } catch (err) {
     loggers.api.warn('Zoom action items: extraction failed', { error: err instanceof Error ? err.message : String(err) });
-    return [];
+    return { ok: false, reason: 'ai_failed' };
   }
 }

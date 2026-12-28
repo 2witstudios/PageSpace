@@ -152,6 +152,8 @@ export interface WorkflowExecutionInput {
    */
   actingActor?: AccessActor;
   workflowId: string;
+  /** The run's id, from a source that may fire twice for one event: a run already on record under it is never repeated. */
+  runId?: string;
   workflowName: string;
   driveId: string;
   createdBy: string;
@@ -243,6 +245,7 @@ export async function executeWorkflow(
   const [runRow] = await db
     .insert(workflowRuns)
     .values({
+      ...(input.runId ? { id: input.runId } : {}),
       workflowId: input.workflowId,
       sourceTable: input.source.table,
       sourceId: input.source.id,

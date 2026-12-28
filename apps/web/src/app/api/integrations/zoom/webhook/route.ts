@@ -27,6 +27,7 @@ export async function POST(request: Request) {
 
     const body = JSON.parse(rawBody) as {
       event?: string;
+      event_ts?: unknown;
       payload?: { plainToken?: string; account_id?: string; object?: { host_id?: string } };
     };
 
@@ -60,7 +61,7 @@ export async function POST(request: Request) {
 
       await Promise.allSettled([
         processZoomWebhook(body, connection),
-        fireZoomWebhookTriggers({ event: body.event ?? '', payload: body.payload }, connection),
+        fireZoomWebhookTriggers({ event: body.event ?? '', event_ts: body.event_ts, payload: body.payload }, connection),
       ]);
     });
 

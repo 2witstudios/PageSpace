@@ -37,8 +37,21 @@ describe('summarySkippedText', () => {
   });
 
   it.each([
+    [{ summary: 'ai_failed', actionItems: 'ai_failed' }, 'No AI summary or action items. The AI call failed.'],
+    [{ summary: 'no_model', actionItems: 'no_model' }, 'No AI summary or action items. No AI model was available.'],
+    [{ summary: 'ai_failed' }, 'No AI summary. The AI call failed.'],
+    [{ actionItems: 'no_model' }, 'No AI action items. No AI model was available.'],
+    [{ summary: 'no_model', actionItems: 'ai_failed' }, 'No AI summary. No AI model was available. No AI action items. The AI call failed.'],
+    [{ summary: 'a_reason_from_later' }, 'No AI summary. The AI call failed.'],
+    [{}, null],
+    ['ai_failed', null],
+  ])('given calls that gave nothing (%j), should name what is missing', (aiEnrichmentFailed, line) => {
+    expect(summarySkippedText({ source: 'zoom_transcript', aiEnrichmentFailed })).toBe(line);
+  });
+
+  it.each([
     ['a summarised recording', { source: 'zoom_transcript' }],
-    ['another page', { source: 'mcp', aiEnrichmentSkipped: 'gate_error' }],
+    ['another page', { source: 'mcp', aiEnrichmentSkipped: 'gate_error', aiEnrichmentFailed: { summary: 'ai_failed' } }],
     ['no record', undefined],
     ['something else', 'zoom_transcript'],
   ])('given %s, should say nothing', (_what, metadata) => {
