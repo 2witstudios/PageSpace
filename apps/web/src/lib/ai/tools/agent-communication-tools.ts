@@ -52,6 +52,8 @@ import { isMeteringExempt } from '@pagespace/lib/ai/model-defaults';
 import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pricing';
 import { gateUserCall } from '@/lib/ai/core/user-credit-hold';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
+import { lostSkillsNotice } from './skill-tools';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
 // Nesting cap. Intent is 3+ for richer agent-to-agent composition, but held at 2
@@ -896,6 +898,7 @@ export async function executeAskAgent(
         const chat = await chatForModel(sanitizedMessages, targetAgent, toolActor(executionContext), toolModelContext(providerResult));
         const prepared = await prepareHistoryForModel({
           history: chat.history,
+          storedHistory: sanitizedMessages,
           turnModelOnly: true,
           maySeeSummary: chat.maySeeSummary,
           conversationId: activeConversationId,
@@ -914,7 +917,11 @@ export async function executeAskAgent(
           // BYOK: the compaction this consult schedules decides as the consult did (ADR 0009).
           keySource: askKeySource,
         });
-        const { modelMessages: agentModelMessages } = await finishModelRequest({ prepared, tools: executionTools as ToolSet });
+        const { modelMessages } = await finishModelRequest({ prepared, tools: executionTools as ToolSet });
+        const agentModelMessages = appendTurnContextToLastUserMessage(
+          modelMessages,
+          await lostSkillsNotice(prepared.lostSkills, nestedContext, Object.keys(executionTools)),
+        );
 
         // 10c. Reserve BEFORE the sub-agent runs (WAL-6a, SPEND-1): its tool loop is a model call of
         // its own, up to 20 steps, so it holds an estimate against the wallet the caller's turn

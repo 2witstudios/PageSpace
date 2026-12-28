@@ -130,6 +130,7 @@ vi.mock('@/lib/ai/core/provider-factory', () => ({
   isProviderError: vi.fn().mockReturnValue(false),
 }));
 // pageSpaceTools includes create_drive so filtering behavior is observable.
+vi.mock('@/lib/ai/tools/skill-tools', () => ({ lostSkillsNotice: vi.fn(async () => '') }));
 vi.mock('@/lib/ai/core/ai-tools', () => ({
   pageSpaceTools: {
     create_drive: { description: 'create_drive' },

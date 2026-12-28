@@ -33,7 +33,7 @@ import {
   DEFAULT_ELIDABLE_TOOLS,
   type ElisionMessage,
 } from '@pagespace/lib/ai/tool-result-eliding';
-import { skillLoadsIn } from '@pagespace/lib/ai/skill-loads';
+import { lostSkillsIn, wholeSkillsIn } from '@pagespace/lib/ai/skill-loads';
 import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
@@ -54,6 +54,11 @@ const ELISION_MIN_OUTPUT_CHARS = 1000;
 export interface PrepareHistoryParams extends Omit<PrepareConversationContextParams, 'messages'> {
   /** Full UIMessage history as loaded from the database. */
   history: UIMessage[];
+  /**
+   * The history before the caller left anything out of it (`chatForModel`), so a skill lost
+   * there is counted as lost. Defaults to `history`.
+   */
+  storedHistory?: UIMessage[];
 }
 
 export interface PrepareHistoryResult {
@@ -68,6 +73,15 @@ export interface PrepareHistoryResult {
    * the converted tail ModelMessages.
    */
   summaryText: string;
+  /** The skills whose instructions `messages` holds whole: the ones the agent still has. */
+  wholeSkills: ReadonlySet<string>;
+  /**
+   * The skills this conversation loaded that `messages` no longer holds whole, whichever step
+   * dropped, cut or stubbed them. Tell the model with `lostSkillsNotice` (skill-tools.ts) on the
+   * last user message: the set changes between turns, so it must stay out of the summary and
+   * the rest of the cached prefix.
+   */
+  lostSkills: readonly string[];
   /** The stored summary was left out, and `summaryText` says so (see `maySeeSummary`). */
   summaryWithheld?: boolean;
   /**
@@ -137,7 +151,7 @@ export interface FinishRequestResult {
 export async function prepareHistoryForModel(
   params: PrepareHistoryParams,
 ): Promise<PrepareHistoryResult> {
-  const { history, ...compactionParams } = params;
+  const { history, storedHistory = history, ...compactionParams } = params;
 
   // Step 1: sanitize
   const sanitized = sanitizeMessagesForModel(history);
@@ -156,32 +170,10 @@ export async function prepareHistoryForModel(
   // (no DB id + <conversation_summary> prefix) lives in isSyntheticSummaryMessage
   // so this seam and the v1 route cannot drift apart.
   const hasSummary = compacted.length > 0 && isSyntheticSummaryMessage(compacted[0]);
-  let summaryText = hasSummary
+  const summaryText = hasSummary
     ? (compacted[0].parts?.find((p) => p.type === 'text')?.text ?? '')
     : '';
   const tailUIMessages = (hasSummary ? compacted.slice(1) : compacted) as UIMessage[];
-
-  // Compaction can cut a conversation's most recent load_skill turn: the
-  // newest-load protection in elision below only sees the surviving tail, and the
-  // summarizer truncates tool results far below skill-body size, so active
-  // skill instructions would silently vanish mid-work. Skill bodies are
-  // deterministic re-fetchable reads — so rather than re-attaching tens of
-  // kilobytes into the summary, append a deterministic re-load pointer for
-  // every skill the conversation loaded whose instructions the tail no longer
-  // holds whole. A failed reload, a stub or a cut load in the tail does not hold
-  // them, and a skill that only ever failed to load was never lost (#3539). The
-  // model re-loads on its next step in that domain.
-  if (hasSummary) {
-    const heldSkills = new Set(skillLoadsIn(tailUIMessages).flatMap(([load]) => (load.whole ? [load.name] : [])));
-    const loadedSkills = new Set(skillLoadsIn(sanitized).map(([load]) => load.name));
-    const lostSkills = [...loadedSkills].filter((name) => !heldSkills.has(name));
-    if (lostSkills.length > 0) {
-      summaryText +=
-        `\n\n[Skill instructions previously loaded in this conversation are no longer whole in context: ` +
-        lostSkills.map((name) => `"${name}"`).join(', ') +
-        `. Call load_skill again for any of them before continuing work in that area.]`;
-    }
-  }
 
   // Step 3: elide stale tool outputs from the tail
   //
@@ -208,6 +200,11 @@ export async function prepareHistoryForModel(
         }) as UIMessage[])
       : tailUIMessages;
 
+  // Compared last, on what is really sent: a dropped turn, a cut, a stub and a call left out for
+  // the model all lose a skill the same way, with or without a summary (#3548).
+  const wholeSkills = wholeSkillsIn(elidedMessages);
+  const lostSkills = lostSkillsIn(storedHistory, wholeSkills);
+
   // stableBoundaryIndex: 1 when summary exists (summary is at future ModelMessages[0],
   // first tail message is at [1] — the stable cross-request cache breakpoint B).
   // 0 → withCacheBreakpoints skips B.
@@ -216,6 +213,8 @@ export async function prepareHistoryForModel(
   return {
     messages: elidedMessages,
     summaryText,
+    wholeSkills,
+    lostSkills,
     summaryWithheld,
     stableBoundaryIndex,
     scheduleCompaction,

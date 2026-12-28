@@ -22,6 +22,7 @@ import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { loadPermittedSkills } from '@/lib/commands/permitted-skills';
 import { loadAgentSkillSettings } from '@/lib/commands/agent-skill-settings-loader';
+import { SKILL_TOOL_NAME } from '@pagespace/lib/ai/skill-loads';
 import { FULL_SKILL_ACCESS, findPermittedSkill, type PermittedSkill } from '@pagespace/lib/commands/skill-access';
 import {
   resolveBuiltinInjection,
@@ -93,6 +94,83 @@ export async function planPermittedSkill(
   return judged;
 }
 
+/**
+ * The skills load_skill offers in this context, and the drive they were resolved in.
+ *
+ * Drive context is the caller's knowledge, but membership is not: re-verify before scoping the
+ * command list (same contract as the chip resolver — loadAvailableCommands requires a verified id).
+ */
+async function permittedSkillsFor(ctx: ToolExecutionContext) {
+  const requestedDriveId = ctx.locationContext?.currentDrive?.id ?? null;
+  const driveId =
+    requestedDriveId &&
+    !(await driveDeniedForActor(ctx, requestedDriveId)) &&
+    (await isUserDriveMember(toolActor(ctx), requestedDriveId))
+      ? requestedDriveId
+      : null;
+
+  // The one rule every skill surface asks (skill-access): the actor's
+  // reach, the agent's tools (requiredTools) and its owner's selection.
+  const access = await skillAccessFor(ctx);
+  const permitted = await loadPermittedSkills({
+    actor: toolActor(ctx),
+    driveId,
+    availableTools: access.availableTools,
+    settings: access.settings,
+  });
+  return { permitted, driveId };
+}
+
+/**
+ * Those of `names` that load_skill would load in this context. A check that fails keeps the
+ * name: a load that is then refused says so, while a skill left out here is lost in silence.
+ */
+async function loadableSkills(names: readonly string[], ctx: ToolExecutionContext): Promise<readonly string[]> {
+  const unchecked = (error: unknown) => {
+    skillLogger.warn('Could not check whether a lost skill can be loaded again', {
+      error: error instanceof Error ? error.name : 'unknown',
+    });
+    return true;
+  };
+  try {
+    const { permitted, driveId } = await permittedSkillsFor(ctx);
+    const loadable = await Promise.all(
+      names.map(async (name) => {
+        const skill = findPermittedSkill(permitted, name);
+        return skill !== undefined && (await planPermittedSkill(skill, ctx, driveId).then((plan) => plan?.kind === 'inject', unchecked));
+      })
+    );
+    return names.filter((_, index) => loadable[index]);
+  } catch (error) {
+    unchecked(error);
+    return names;
+  }
+}
+
+/**
+ * The notice that skills loaded earlier in the conversation are no longer whole in what the model
+ * receives (`lostSkills` of prepareHistoryForModel), or '' when there is nothing to say. It names
+ * only skills the agent can load again: `ctx` is the context its load_skill call would run in,
+ * `toolNames` the tools it has.
+ *
+ * Put it on the last user message (appendTurnContextToLastUserMessage), never in the system prompt
+ * or the summary: it comes and goes between turns, and would break the cached prefix there.
+ */
+export async function lostSkillsNotice(
+  lostSkills: readonly string[],
+  ctx: ToolExecutionContext,
+  toolNames: readonly string[]
+): Promise<string> {
+  if (lostSkills.length === 0 || !toolNames.includes(SKILL_TOOL_NAME)) return '';
+  const names = await loadableSkills(lostSkills, ctx);
+  if (names.length === 0) return '';
+  return (
+    `[Skill instructions previously loaded in this conversation are no longer whole in context: ` +
+    names.map((name) => `"${name}"`).join(', ') +
+    `. Call ${SKILL_TOOL_NAME} again for any of them before continuing work in that area.]`
+  );
+}
+
 export const skillTools = {
   load_skill: tool({
     description:
@@ -114,26 +192,7 @@ export const skillTools = {
       if (!COMMAND_TRIGGER_PATTERN.test(name)) return unavailable(name);
 
       try {
-        // Drive context is the caller's knowledge, but membership is not:
-        // re-verify before scoping the command list (same contract as the
-        // chip resolver — loadAvailableCommands requires a verified id).
-        const requestedDriveId = ctx?.locationContext?.currentDrive?.id ?? null;
-        const driveId =
-          requestedDriveId &&
-          !(ctx && await driveDeniedForActor(ctx, requestedDriveId)) &&
-          (await isUserDriveMember(toolActor(ctx!), requestedDriveId))
-            ? requestedDriveId
-            : null;
-
-        // The one rule every skill surface asks (skill-access): the actor's
-        // reach, the agent's tools (requiredTools) and its owner's selection.
-        const access = await skillAccessFor(ctx!);
-        const permitted = await loadPermittedSkills({
-          actor: toolActor(ctx!),
-          driveId,
-          availableTools: access.availableTools,
-          settings: access.settings,
-        });
+        const { permitted, driveId } = await permittedSkillsFor(ctx!);
         const winner = findPermittedSkill(permitted, name);
         if (!winner) return unavailable(name);
 

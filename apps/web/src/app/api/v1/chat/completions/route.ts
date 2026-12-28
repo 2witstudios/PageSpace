@@ -63,6 +63,9 @@ import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 import { readSummaryBeforeHistory, prepareHistoryForModel, finishModelRequest } from '@/lib/ai/core/context-assembly';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
+import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { lostSkillsNotice } from '@/lib/ai/tools/skill-tools';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -632,12 +635,14 @@ export async function POST(request: Request): Promise<Response> {
     // Sliding-window compaction: only active for thread-mode calls where we own history.
     // Non-admin users, client-manages-history, and non-thread-mode all get exact legacy behavior.
     let compactedModelMessages: ModelMessage[] = await convertToModelMessages(describeApprovedReads(sanitized, {}));
+    let lostSkills: readonly string[] = [];
     let v1ScheduleCompaction: () => void = () => undefined;
     if (isThreadMode && !clientManagesHistory) {
       // The stored thread follows the rules of a page chat: an earlier call may have run on another model than this one.
       const chat = await chatForModel(sanitized, page, actorFromAuth(authResult), toolModelContext(providerResult));
       const prepared = await prepareHistoryForModel({
         history: chat.history,
+        storedHistory: sanitized,
         conversationId,
         source: 'page',
         pageId,
@@ -654,6 +659,7 @@ export async function POST(request: Request): Promise<Response> {
         keySource: providerResult.keySource,
         contentDriveIds: [page.driveId],
       });
+      lostSkills = prepared.lostSkills;
       // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
       if (!chat.withheld && !prepared.summaryWithheld) v1ScheduleCompaction = prepared.scheduleCompaction;
       ({ modelMessages: compactedModelMessages } = await finishModelRequest({ prepared, tools: finalTools }));
@@ -747,11 +753,37 @@ export async function POST(request: Request): Promise<Response> {
       });
     };
 
+    const toolExecutionContext: ToolExecutionContext = {
+      userId: authResult.userId,
+      accessActor: actorFromAuth(authResult),
+      conversationId,
+      timezone: userTimezone,
+      // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
+      ...toolModelContext(providerResult),
+      modelCapabilities: await getModelCapabilities(
+        providerResult.modelName,
+        providerResult.provider,
+      ),
+      chatSource: { type: 'page' as const, agentPageId: pageId, agentTitle: page.title },
+      creditSpend: { spend, walletId },
+      enabledTools: agentEnabledTools ?? null,
+      // Bind tool execution to the MCP token's drive scope and RBAC role so a
+      // scoped token cannot reach drives outside its scope — or exceed its own
+      // membership role — via the agent's broader ACL.
+      mcpAllowedDriveIds: getAllowedDriveIds(authResult),
+      mcpTokenId: isMCPAuthResult(authResult) ? authResult.tokenId : undefined,
+    };
+    // On the last user message, like every per-turn note, so the prefix before it stays cached.
+    const sentMessages = appendTurnContextToLastUserMessage(
+      compactedModelMessages,
+      await lostSkillsNotice(lostSkills, toolExecutionContext, Object.keys(finalTools)),
+    );
+
     const thinkingGuard = createThinkingGuard();
     const aiResult = streamText({
       model: providerResult.model,
       system: systemPrompt + (callerSystemPrompt ? `\n\n${callerSystemPrompt}` : '') + toolDiscoveryPrompt,
-      messages: compactedModelMessages,
+      messages: sentMessages,
       tools: finalTools,
       stopWhen: stopConditions,
       // Per-step cap: history is prepared once, but this loop runs many model
@@ -764,26 +796,7 @@ export async function POST(request: Request): Promise<Response> {
       }),
       // Aborts when the consumer closes the connection (see abortController above).
       abortSignal: abortController.signal,
-      experimental_context: {
-        userId: authResult.userId,
-        accessActor: actorFromAuth(authResult),
-        conversationId,
-        timezone: userTimezone,
-        // POL-8: the tools are judged by the model this run resolved (an agent with no model runs the default).
-        ...toolModelContext(providerResult),
-        modelCapabilities: await getModelCapabilities(
-          providerResult.modelName,
-          providerResult.provider,
-        ),
-        chatSource: { type: 'page' as const, agentPageId: pageId, agentTitle: page.title },
-        creditSpend: { spend, walletId },
-        enabledTools: agentEnabledTools ?? null,
-        // Bind tool execution to the MCP token's drive scope and RBAC role so a
-        // scoped token cannot reach drives outside its scope — or exceed its own
-        // membership role — via the agent's broader ACL.
-        mcpAllowedDriveIds: getAllowedDriveIds(authResult),
-        mcpTokenId: isMCPAuthResult(authResult) ? authResult.tokenId : undefined,
-      },
+      experimental_context: toolExecutionContext,
       // Unparseable execute_tool arguments become
       // readable execute_tool results instead of redacted tool errors (see execute-tool-envelope.ts).
       experimental_repairToolCall: repairDeferredToolCall,

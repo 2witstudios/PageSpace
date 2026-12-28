@@ -49,6 +49,10 @@ import { estimateChatHoldCentsForModel } from '@pagespace/lib/monitoring/chat-pr
 import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { creditGateErrorResponse } from '@/lib/subscription/credit-gate-response';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
+import { convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
+import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
+import { lostSkillsNotice } from '@/lib/ai/tools/skill-tools';
+import { lostSkillsIn } from '@pagespace/lib/ai/skill-loads';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
 /**
@@ -532,7 +536,7 @@ export async function POST(request: Request) {
     // `canPrincipalViewPage` above answers "may you use this AGENT", never "is
     // this CONVERSATION yours" — which is why the surviving branch runs
     // `authorizePageConversation` before reading a single row.
-    let historyMessages: Array<{ role: string; content: string | null }>;
+    let historyMessages: Awaited<ReturnType<typeof messageRepository.getPageConversationMessages>>;
     if (conversationId) {
       // The same decision `page-chat-turn` runs before it will append a turn to
       // a caller-supplied conversation: owned-or-shared AND belongs-to-this-page.
@@ -771,16 +775,26 @@ export async function POST(request: Request) {
 
       const tempSupported = await supportsTemperature(resolvedModelName, resolvedProvider);
 
+      // Earlier turns are replayed as text alone, so no skill they loaded is still in what the
+      // model receives: say which ones, on the question itself.
+      const earlierTurns = await Promise.all(
+        historyMessages.filter((msg) => msg.toolResults).map(convertDbMessageToUIMessage),
+      );
+      const sentMessages = appendTurnContextToLastUserMessage(
+        await convertToModelMessages(conversationMessages.filter(m => m.role !== 'system').map(m => ({
+          role: m.role as 'user' | 'assistant' | 'system',
+          content: m.content,
+          parts: [{ type: 'text', text: m.content }]
+        }))),
+        await lostSkillsNotice(lostSkillsIn(earlierTurns, new Set()), executionContext, Object.keys(toolsForRun)),
+      );
+
       const thinkingGuard = createThinkingGuard();
       const result = Object.keys(toolsForRun).length > 0
         ? await generateText({
             model,
             system: enhancedSystemPrompt,
-            messages: await convertToModelMessages(conversationMessages.filter(m => m.role !== 'system').map(m => ({
-              role: m.role as 'user' | 'assistant' | 'system',
-              content: m.content,
-              parts: [{ type: 'text', text: m.content }]
-            }))),
+            messages: sentMessages,
             tools: { ...toolsForRun, ...finishTool },
             toolChoice: 'auto',
             ...(tempSupported ? { temperature: 0.7 } : {}),
@@ -812,11 +826,7 @@ export async function POST(request: Request) {
         : await generateText({
             model,
             system: enhancedSystemPrompt,
-            messages: await convertToModelMessages(conversationMessages.filter(m => m.role !== 'system').map(m => ({
-              role: m.role as 'user' | 'assistant' | 'system',
-              content: m.content,
-              parts: [{ type: 'text', text: m.content }]
-            }))),
+            messages: sentMessages,
             ...(tempSupported ? { temperature: 0.7 } : {}),
             maxRetries: 3,
             experimental_context: executionContext,

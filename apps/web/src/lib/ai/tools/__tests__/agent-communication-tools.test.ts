@@ -137,6 +137,8 @@ vi.mock('../../core/context-assembly', () => ({
   prepareHistoryForModel: vi.fn().mockImplementation(({ history }: { history: unknown[] }) =>
     Promise.resolve({
       messages: history,
+      wholeSkills: new Set(),
+      lostSkills: [],
       summaryText: '',
       stableBoundaryIndex: 0,
       scheduleCompaction: vi.fn(),
@@ -157,6 +159,10 @@ vi.mock('../../core/context-assembly', () => ({
     }
   ),
 }));
+const { lostSkillsNotice } = vi.hoisted(() => ({
+  lostSkillsNotice: vi.fn(async (names: readonly string[]) => (names.length > 0 ? `LOST ${names.join()}` : '')),
+}));
+vi.mock('../skill-tools', () => ({ skillTools: {}, lostSkillsNotice }));
 vi.mock('../../core/compaction/compaction-service', () => ({
   runCompaction: vi.fn().mockResolvedValue(undefined),
 }));
@@ -1178,6 +1184,8 @@ describe('agent-communication-tools', () => {
         vi.mocked(prepareHistoryForModel).mockResolvedValueOnce({
           messages: [tailMsg] as never,
           summaryText,
+          wholeSkills: new Set<string>(),
+          lostSkills: [],
           stableBoundaryIndex: 1,
           pendingCompaction: null,
           scheduleCompaction: vi.fn(),
@@ -1207,6 +1215,29 @@ describe('agent-communication-tools', () => {
         );
       });
 
+      it('names the skills this conversation lost on the question, judged as the consulted agent would load them (#3548)', async () => {
+        vi.mocked(prepareHistoryForModel).mockResolvedValueOnce({
+          messages: [{ role: 'user', content: 'current question' }] as never,
+          summaryText: 'summary',
+          wholeSkills: new Set<string>(),
+          lostSkills: ['spreadsheets'],
+          stableBoundaryIndex: 1,
+          pendingCompaction: null,
+          scheduleCompaction: vi.fn(),
+          scheduleOverflowCompaction: vi.fn(),
+        });
+        await executeAskAgent(
+          { agentPath: '/test/agent', agentId: 'agent-1', question: 'Test question' },
+          { toolCallId: '1', messages: [], experimental_context: { userId: 'user-123', accessActor: credentialActor('user-123', null) } as ToolExecutionContext },
+        );
+        const sent = vi.mocked(generateText).mock.calls.at(-1)?.[0] as { messages?: unknown; experimental_context?: unknown };
+        expect(sent.messages).toEqual([
+          { role: 'user', content: 'summary' },
+          { role: 'user', content: 'current question\n\nLOST spreadsheets' },
+        ]);
+        expect(lostSkillsNotice).toHaveBeenLastCalledWith(['spreadsheets'], sent.experimental_context, expect.any(Array));
+      });
+
       it('fires runCompaction when the seam returns pendingCompaction', async () => {
         const pendingCompaction = {
           conversationId: 'conv-1',
@@ -1231,6 +1262,8 @@ describe('agent-communication-tools', () => {
         vi.mocked(prepareHistoryForModel).mockResolvedValueOnce({
           messages: [] as never,
           summaryText: '',
+          wholeSkills: new Set<string>(),
+          lostSkills: [],
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),
@@ -1273,6 +1306,8 @@ describe('agent-communication-tools', () => {
         vi.mocked(prepareHistoryForModel).mockResolvedValueOnce({
           messages: [] as never,
           summaryText: '',
+          wholeSkills: new Set<string>(),
+          lostSkills: [],
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),
@@ -1320,6 +1355,8 @@ describe('agent-communication-tools', () => {
         vi.mocked(prepareHistoryForModel).mockResolvedValueOnce({
           messages: [] as never,
           summaryText: '',
+          wholeSkills: new Set<string>(),
+          lostSkills: [],
           stableBoundaryIndex: 0,
           pendingCompaction,
           scheduleCompaction: vi.fn(),

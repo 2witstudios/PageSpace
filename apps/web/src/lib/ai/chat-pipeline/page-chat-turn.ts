@@ -1921,19 +1921,6 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     const chat = await chatForModel(storedHistory, page, turnActor, toolModelContext(providerResult));
     const conversationHistory = chat.history;
     turnTimer.mark('history_converted');
-    const turnSkills = startTurnSkills({
-      userId,
-      ownModelKey: turnKeySource === 'user_key',
-      agentPageId: page.id,
-      firstConversation: firstConversationPrompt !== undefined,
-      contentDriveIds: [page.driveId, ...memberContextDriveIds],
-      surface: imagoContext ? 'imago' : 'page',
-      conversationId: conversationId!,
-      history: conversationHistory,
-      allowedToolNames,
-      catalog: userCommandCatalog,
-      commandPlans,
-    });
 
     loggers.ai.debug('AI Chat API: Loaded conversation from database', {
       messageCount: conversationHistory.length,
@@ -1943,8 +1930,11 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Sanitize, compact, and elide — all in the unified seam.
     // createUIMessageStream keeps the FULL conversationHistory for the UI;
     // only the model-facing messages go through the seam.
-    const prepared = await prepareHistoryForModel({
+    // A microtask late, so the router's first read is on its way before this CPU-bound work, and
+    // the two overlap: it waits for the result only to know which skills the model still holds.
+    const preparing = Promise.resolve().then(() => prepareHistoryForModel({
       history: conversationHistory,
+      storedHistory,
       conversationId: conversationId!,
       source: 'page',
       pageId,
@@ -1960,7 +1950,23 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // BYOK: the compaction this turn schedules decides as the turn did (ADR 0009).
       keySource: turnKeySource,
       contentDriveIds: memberContextDriveIds,
+    }));
+    const turnSkills = startTurnSkills({
+      userId,
+      ownModelKey: turnKeySource === 'user_key',
+      agentPageId: page.id,
+      firstConversation: firstConversationPrompt !== undefined,
+      contentDriveIds: [page.driveId, ...memberContextDriveIds],
+      surface: imagoContext ? 'imago' : 'page',
+      conversationId: conversationId!,
+      history: conversationHistory,
+      allowedToolNames,
+      catalog: userCommandCatalog,
+      commandPlans,
+      pinnedSkillsPrompt,
+      prepared: preparing,
     });
+    const prepared = await preparing;
     turnTimer.mark('history_compacted');
     // A summary written from a history with parts left out would keep them out for every later model, so none is stored.
     // A turn that no longer fits is still cut and tried again (startOverflowRecovery).
