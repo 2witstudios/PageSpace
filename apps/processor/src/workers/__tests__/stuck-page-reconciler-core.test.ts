@@ -9,10 +9,13 @@
 import { describe, it, expect } from 'vitest';
 import {
   classifyStalePage,
+  describeLastAttempt,
+  loggableMimeType,
   resolveReconcilerPolicy,
   DEFAULT_STALE_THRESHOLD_MS,
   DEFAULT_MAX_RECONCILE_ATTEMPTS,
   DEFAULT_BATCH_LIMIT,
+  type LastJob,
   type StalePageEvidence,
   type ReconcilerPolicy,
 } from '../stuck-page-reconciler-core';
@@ -155,5 +158,50 @@ describe('resolveReconcilerPolicy', () => {
       maxReconcileAttempts: DEFAULT_MAX_RECONCILE_ATTEMPTS,
       batchLimit: DEFAULT_BATCH_LIMIT,
     });
+  });
+});
+
+describe('describeLastAttempt', () => {
+  const job = (overrides: Partial<LastJob>): LastJob => ({
+    name: 'pull-verify',
+    state: 'failed',
+    started: true,
+    output: null,
+    ...overrides,
+  });
+
+  it.each<[string, LastJob | null, string]>([
+    ['no job', null, 'no job on record'],
+    ['a job that never started', job({ state: 'created', started: false }), 'pull-verify never started (created)'],
+    ['a completed job', job({ state: 'completed' }), 'pull-verify completed without recording a final status'],
+    ['a cancelled job', job({ state: 'cancelled' }), 'pull-verify is cancelled'],
+    [
+      'a handler that overran',
+      job({ output: { name: 'Error', message: 'handler execution exceeded 900000ms' } }),
+      'pull-verify overran its time limit',
+    ],
+    ['an error with no code', job({ name: 'ingest-file', output: { name: 'RangeError', message: 'x' } }), 'ingest-file threw RangeError'],
+    ['a failure with no output', job({}), 'pull-verify threw an unnamed error'],
+  ])('describes %s', (_name, lastJob, expected) => {
+    expect(describeLastAttempt(lastJob)).toBe(expected);
+  });
+
+  it('never repeats text an error carries, wherever it is', () => {
+    const described = describeLastAttempt(
+      job({ output: { name: 'my secret.pdf', message: 'my secret.pdf', code: 'secret text', stack: 'secret' } }),
+    );
+    expect(described).toBe('pull-verify threw an unnamed error');
+  });
+});
+
+describe('loggableMimeType', () => {
+  it.each([
+    ['video/mp4', 'video/mp4'],
+    ['application/vnd.ms-excel', 'application/vnd.ms-excel'],
+    ['application/pdf; name="secret.pdf"', 'unknown'],
+    ['', 'unknown'],
+    [null, 'unknown'],
+  ])('given %s, logs %s', (value, expected) => {
+    expect(loggableMimeType(value)).toBe(expected);
   });
 });

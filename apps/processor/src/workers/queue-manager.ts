@@ -19,6 +19,7 @@ import type {
 import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcessed, setPageVisual } from '../db';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
+import { toStorableError } from '../utils/storable-text';
 
 export function mapJobState(state: string): ProcessingJob['status'] {
   switch (state) {
@@ -195,7 +196,7 @@ export class QueueManager {
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
           }
-          throw error;
+          throw toStorableError(error);
         }
       }
     );

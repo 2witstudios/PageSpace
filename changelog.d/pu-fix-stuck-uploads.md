@@ -1,0 +1,3 @@
+- **Uploaded videos finish processing.** A video used to stay on "Processing…" after it was uploaded and was later marked "Processing failed", although nothing was wrong with it. It now finishes as soon as its preview is made. Videos already marked failed this way keep that label until they are processed again.
+- **Images and videos no longer show "Processing…" forever.** The label on a file's page now goes away once the file is ready.
+- **Reprocessing a damaged JSON file reports the failure straight away.** It used to stay on "Processing…" until an automatic retry.

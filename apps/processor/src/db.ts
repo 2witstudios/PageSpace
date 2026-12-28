@@ -12,6 +12,7 @@ interface PgPool {
 import pg from 'pg';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildAdminPgTypes, type PgTypesConfig } from './admin-pg-types';
+import { toStorableText } from './utils/storable-text';
 import { decideExtractionWrite, EXTRACTABLE_PAGE_TYPE } from './extraction-write-guard';
 const { Pool } = pg as unknown as {
   Pool: new (config: { connectionString: string; max: number; types?: PgTypesConfig }) => PgPool;
@@ -159,6 +160,12 @@ export async function setPageVisual(pageId: string): Promise<void> {
   }
 }
 
+/**
+ * Record a processed video: its metadata, and that the page is done (`visual`).
+ * The upload pipeline writes nothing after this, so the status has to be here:
+ * without it every uploaded video stayed 'processing' until the stuck-page
+ * reconciler marked it failed (#3552).
+ */
 export async function setPageVideoProcessed(
   pageId: string,
   meta: { duration?: number; width?: number; height?: number; thumbnailKey?: string },
@@ -166,8 +173,8 @@ export async function setPageVideoProcessed(
   const client = await getPool().connect();
   try {
     await client.query(
-      'UPDATE pages SET "extractionMetadata" = $1::jsonb, "processedAt" = NOW() WHERE id = $2',
-      [JSON.stringify(meta), pageId],
+      'UPDATE pages SET "processingStatus" = $1, "extractionMethod" = $2, "extractionMetadata" = $3::jsonb, "processedAt" = NOW() WHERE id = $4',
+      ['visual', 'visual', JSON.stringify(meta), pageId],
     );
   } finally {
     client.release();
@@ -179,7 +186,7 @@ export async function setPageFailed(pageId: string, errorMessage: string): Promi
   try {
     await client.query(
       'UPDATE pages SET "processingStatus" = $1, "processingError" = $2, "processedAt" = NOW() WHERE id = $3',
-      ['failed', errorMessage, pageId]
+      ['failed', toStorableText(errorMessage), pageId]
     );
   } finally {
     client.release();

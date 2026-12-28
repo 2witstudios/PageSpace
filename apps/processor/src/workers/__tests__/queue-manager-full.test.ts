@@ -652,6 +652,20 @@ describe('QueueManager', () => {
       expect(setPageFailed).toHaveBeenCalledWith('page-1', 'DB error');
     });
 
+    it('throws an error pg-boss can store when the original message quotes NUL bytes', async () => {
+      (setPageProcessing as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new SyntaxError('Unexpected token \0'));
+
+      const qm = new QueueManager();
+      await qm.initialize();
+
+      const job = {
+        id: 'job-1',
+        data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/json', originalName: 'a.json' },
+      };
+
+      await expect(ingestWorker([job])).rejects.toMatchObject({ name: 'SyntaxError', message: 'Unexpected token ' });
+    });
+
     it('throws for missing fileId or contentHash', async () => {
       const qm = new QueueManager();
       await qm.initialize();

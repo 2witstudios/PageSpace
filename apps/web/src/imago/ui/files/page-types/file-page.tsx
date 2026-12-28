@@ -22,14 +22,18 @@ const fetchProcessingStatus = async (url: string): Promise<ProcessingStatus> => 
 
 const POLL_MS = 3000;
 
+/** `visual` is a processed file that has no text to extract: an image, a video, a scan. */
+const isSettled = (status?: string | null): boolean =>
+  status === 'completed' || status === 'visual' || status === 'failed';
+
 /** Extraction state for the file: done, failed, or still in flight (polled until it settles). */
 function ProcessingChip({ pageId }: { readonly pageId: string }) {
   const { data } = useSWR(`/api/pages/${pageId}/processing-status`, fetchProcessingStatus, {
     revalidateOnFocus: false,
-    refreshInterval: (latest) => (latest?.status === 'completed' || latest?.status === 'failed' ? 0 : POLL_MS),
+    refreshInterval: (latest) => (isSettled(latest?.status) ? 0 : POLL_MS),
   });
   const status = data?.status;
-  if (!status) return null;
+  if (!status || status === 'visual') return null;
   if (status === 'completed') {
     return (
       <span className="inline-flex h-6 items-center rounded-full bg-tint px-3 text-xs font-medium text-status-success">
