@@ -99,6 +99,16 @@ async function accessDriveId(deps: RollbackDeps, activity: { driveId: string | n
   return row?.driveId ?? null;
 }
 
+/**
+ * What the entry of an undo keeps of the change it undid. Which table a message is in stays where the undo of that entry
+ * and its permission check look for it: without it, a channel message was sought among the AI chats and never redone.
+ */
+function rollbackMetadata({ resourceType, metadata }: { resourceType: string; metadata: unknown }): Record<string, unknown> | undefined {
+  if (!metadata || typeof metadata !== 'object') return undefined;
+  const isMessage = resourceType === 'message' && 'conversationType' in metadata;
+  return { ...(isMessage && { conversationType: metadata.conversationType }), sourceMetadata: metadata };
+}
+
 const notAvailable = (): RollbackResult => ({
   success: false,
   action: 'rollback',
@@ -327,7 +337,7 @@ export async function executeRollback(
         ? (activity.rollbackSourceTimestamp ?? activity.timestamp)
         : activity.timestamp,
       rollbackSourceTitle: activity.resourceTitle ?? undefined,
-      metadata: activity.metadata ? { sourceMetadata: activity.metadata } : undefined,
+      metadata: rollbackMetadata(activity),
       changeGroupId,
       changeGroupType,
       tx,

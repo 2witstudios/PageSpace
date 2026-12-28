@@ -16,6 +16,8 @@ export interface ConversationRow extends Record<string, unknown> {
   participant1LastRead: string | null;
   participant2LastRead: string | null;
   createdAt: string;
+  /** The row's own place in the list, see `conversation-cursor.ts`. */
+  cursor: string;
   last_read: string | null;
   // LEFT JOIN users — nullable so consumers must handle a missing join row.
   other_user_id: string | null;

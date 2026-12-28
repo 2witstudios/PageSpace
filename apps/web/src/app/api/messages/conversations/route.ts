@@ -7,10 +7,12 @@ import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isEmailVerified } from '@pagespace/lib/auth/verification-utils';
 import { decryptUsersByIdOnce } from '@pagespace/lib/auth/user-repository';
+import { pageOf } from '@pagespace/lib/services/message-cursor';
 import { usersShareDrive } from '@pagespace/lib/permissions/permissions';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { toISOTimestamp } from '@/lib/utils/timestamp';
 import type { ConversationRow } from '@/types/messaging';
+import { CONVERSATION_CURSOR, parseConversationCursor, pastCursor } from './conversation-cursor';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
 const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
@@ -28,8 +30,12 @@ export async function GET(request: Request) {
       min: 1,
       max: 100,
     });
-    const cursor = searchParams.get('cursor'); // ISO timestamp
-    const direction = searchParams.get('direction') || 'after'; // 'before' or 'after'
+    const cursorParam = searchParams.get('cursor');
+    const cursor = cursorParam ? parseConversationCursor(cursorParam) : undefined;
+    if (cursor === null) {
+      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
+    }
+    const direction = searchParams.get('direction') === 'before' ? 'before' : 'after';
 
     // Single optimized query using CTE to eliminate N+1 problem
     const conversationDetails = await db.execute<ConversationRow>(sql`
@@ -43,6 +49,7 @@ export async function GET(request: Request) {
           c."participant1LastRead",
           c."participant2LastRead",
           c."createdAt",
+          ${CONVERSATION_CURSOR} as cursor,
           CASE
             WHEN c."participant1Id" = ${userId} THEN c."participant2Id"
             ELSE c."participant1Id"
@@ -52,13 +59,10 @@ export async function GET(request: Request) {
             ELSE c."participant2LastRead"
           END as last_read
         FROM dm_conversations c
-        WHERE c."participant1Id" = ${userId} OR c."participant2Id" = ${userId}
-        ${cursor ? (direction === 'before'
-          ? sql`AND c."lastMessageAt" > ${cursor}`
-          : sql`AND c."lastMessageAt" < ${cursor}`)
-          : sql``}
-        ORDER BY c."lastMessageAt" DESC NULLS LAST
-        LIMIT ${limit}
+        WHERE (c."participant1Id" = ${userId} OR c."participant2Id" = ${userId})
+        ${cursor ? sql`AND ${pastCursor(cursor, direction)}` : sql``}
+        ORDER BY c."lastMessageAt" DESC NULLS LAST, c.id DESC
+        LIMIT ${limit + 1}
       ),
       unread_counts AS (
         SELECT
@@ -80,6 +84,7 @@ export async function GET(request: Request) {
         cd."participant1LastRead",
         cd."participant2LastRead",
         cd."createdAt",
+        cd.cursor,
         cd.last_read,
         u.id as other_user_id,
         u.name as other_user_name,
@@ -94,20 +99,21 @@ export async function GET(request: Request) {
       LEFT JOIN users u ON u.id = cd.other_user_id
       LEFT JOIN user_profiles up ON up."userId" = cd.other_user_id
       LEFT JOIN unread_counts uc ON uc."conversationId" = cd.id
-      ORDER BY cd."lastMessageAt" DESC NULLS LAST
+      ORDER BY cd."lastMessageAt" DESC NULLS LAST, cd.id DESC
     `);
+    const { messages: rows, hasMore, nextCursor } = pageOf(conversationDetails.rows, limit);
 
     // Decrypt PII at the edge so the DM list shows plaintext name/email —
     // batched once per request per unique counterpart, not once per row.
     const decryptedOtherUsersById = await decryptUsersByIdOnce(
-      conversationDetails.rows.map((row) =>
+      rows.map((row) =>
         row.other_user_id
           ? { id: row.other_user_id, name: row.other_user_name, email: row.other_user_email }
           : null
       )
     );
 
-    const conversations = conversationDetails.rows.map((row) => {
+    const conversations = rows.map((row) => {
       const decryptedOtherUser = row.other_user_id
         ? decryptedOtherUsersById.get(row.other_user_id)
         : undefined;
@@ -137,12 +143,6 @@ export async function GET(request: Request) {
         unreadCount: parseInt(row.unread_count) || 0,
       };
     });
-
-    // Determine if there are more conversations (for pagination)
-    const hasMore = conversations.length === limit;
-    const nextCursor = conversations.length > 0
-      ? conversations[conversations.length - 1].lastMessageAt
-      : null;
 
     auditRequest(request, { eventType: 'data.read', userId, resourceType: 'conversation', resourceId: 'self', details: { count: conversations.length } });
 

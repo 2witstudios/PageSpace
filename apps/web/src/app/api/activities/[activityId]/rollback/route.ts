@@ -19,7 +19,7 @@ import type { RollbackResult } from '@/services/api/rollback-service';
 import { rollbackBusyResponse, withRollbackSlot } from '@/services/api/rollback-slots';
 import { closeLostAccess } from '@/services/api/rollback/close-lost-access';
 import { settlePublicSite } from '@/services/api/rollback/settle-public-site';
-import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
+import { announceUndoneMessages } from '@/lib/channels/announce-undone-messages';
 import { getDriveRecipientUserIds } from '@pagespace/lib/services/drive-member-service';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -199,33 +199,8 @@ export async function POST(
         }),
         roleRecipientUserIds
       );
-    } else if (activity.resourceType === 'message' && activity.pageId) {
-      const activityMeta = activity.metadata as Record<string, unknown> | null;
-      if (activityMeta?.conversationType === 'channel' && process.env.INTERNAL_REALTIME_URL) {
-        // Rolling back a create → the message was deactivated, notify deletion
-        // Rolling back an update or delete → content changed, clients should refetch
-        const event = activity.operation === 'create' ? 'message_deleted' : 'channel_refresh';
-        const payload = activity.operation === 'create'
-          ? { messageId: activity.resourceId }
-          : { channelId: activity.pageId };
-        try {
-          const requestBody = JSON.stringify({
-            channelId: activity.pageId,
-            event,
-            payload,
-          });
-          await fetch(`${process.env.INTERNAL_REALTIME_URL}/api/broadcast`, {
-            method: 'POST',
-            headers: createSignedBroadcastHeaders(requestBody),
-            body: requestBody,
-          });
-        } catch (error) {
-          loggers.api.error('[Rollback:Route] Failed to broadcast channel update', {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
     }
+    await announceUndoneMessages([activity]);
     loggers.api.debug('[Rollback:Route] Broadcast sent', {
       resourceType: activity.resourceType,
     });

@@ -793,7 +793,9 @@ export async function previewFromActivity(
     };
 
     // Check for conflicts and distinguish internal vs external
-    conflictFields = await resolveConflictFields(deps, activity, currentValues, 'message', undoGroupActivityIds);
+    // The entry of an undo also says what it did, and that it cleared the time of the edit: nothing read above
+    const { restored: _restored, deactivated: _deactivated, editedAt: _editedAt, ...recorded } = activity.newValues ?? {};
+    conflictFields = await resolveConflictFields(deps, { ...activity, newValues: activity.newValues && recorded }, currentValues, 'message', undoGroupActivityIds);
 
     if (conflictFields.length > 0) {
       hasConflict = true;

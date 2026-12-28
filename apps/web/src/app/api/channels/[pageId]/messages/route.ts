@@ -114,6 +114,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   // Pagination params
   const { searchParams } = new URL(req.url);
   const cursor = searchParams.get('cursor');
+  // A thread is read from its newest reply back. Without `order` it runs from the oldest on, as builds before #3555 ask.
+  const newestFirst = searchParams.get('order') === 'newest';
   const rawParentId = searchParams.get('parentId');
   const parentId = rawParentId ? rawParentId.trim() : '';
   const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50', 10) || 50, 1), 200);
@@ -123,8 +125,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
   }
 
-  // Thread-replies branch: caller is opening a thread panel and wants the
-  // ascending list of replies to a single top-level parent. The parent must
+  // Thread-replies branch: caller is opening a thread panel and wants one page of
+  // the replies to a single top-level parent, oldest first within the page. The parent must
   // belong to this page, be active, and itself be top-level (depth-1 only).
   if (parentId) {
     const parent = await channelMessageRepository.findChannelMessageInPage({
@@ -144,12 +146,14 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
       channelMessageRepository.listChannelThreadReplies({
         rootId: parentId,
         limit: limit + 1,
-        after: parsedCursor,
+        newestFirst,
+        cursor: parsedCursor,
       }),
       channelMessageRepository.listChannelThreadFollowers(parentId),
     ]);
 
     const { messages: page, nextCursor, hasMore } = pageOf(replies, limit);
+    if (newestFirst) page.reverse();
 
     // Reflect the persisted follower row, not just local state, per PR 5's
     // locked requirement. The follow toggle in the panel header reads this.
@@ -172,11 +176,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     channelMessageRepository.findChannelLastReadAt({ userId, channelId: pageId }),
   ]);
 
-  const { messages: newestFirst, nextCursor, hasMore } = pageOf(messages, limit);
+  const { messages: latest, nextCursor, hasMore } = pageOf(messages, limit);
   // Reverse to chronological order (oldest first) for display.
   // Enrich with denormalized quote snapshots; helper short-circuits when no
   // row carries a quotedMessageId so this is a no-op for quote-free pages.
-  const page = await attachQuotedMessages(newestFirst.reverse(), 'channel');
+  const page = await attachQuotedMessages(latest.reverse(), 'channel');
 
   auditRequest(req, { eventType: 'data.read', userId: auth.userId, resourceType: 'channel', resourceId: pageId, details: { messageCount: page.length } });
 

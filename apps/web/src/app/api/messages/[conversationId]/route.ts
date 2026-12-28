@@ -113,6 +113,8 @@ export async function GET(
     });
     const beforeParam = searchParams.get('before');
     const cursorParam = searchParams.get('cursor');
+    // A thread is read from its newest reply back. Without `order` it runs from the oldest on, as builds before #3555 ask.
+    const newestFirst = searchParams.get('order') === 'newest';
     const rawParentId = searchParams.get('parentId');
     const parentId = rawParentId ? rawParentId.trim() : '';
     let before: Date | undefined;
@@ -143,8 +145,8 @@ export async function GET(
       );
     }
 
-    // Thread-replies branch: caller is opening a thread panel and wants the
-    // ascending list of replies for one parent. The parent must belong to this
+    // Thread-replies branch: caller is opening a thread panel and wants one page
+    // of the replies to one parent, oldest first within the page. The parent must belong to this
     // conversation and itself be top-level. `findActiveMessage` already filters
     // isActive=true, so a soft-deleted parent surfaces as 404 here. Mark-as-read
     // is intentionally NOT triggered — that belongs to the conversation stream,
@@ -171,12 +173,14 @@ export async function GET(
         dmMessageRepository.listDmThreadReplies({
           rootId: parentId,
           limit: limit + 1,
-          after: cursor,
+          newestFirst,
+          cursor,
         }),
         dmMessageRepository.listDmThreadFollowers(parentId),
       ]);
 
       const { messages: page, nextCursor, hasMore } = pageOf(replies, limit);
+      if (newestFirst) page.reverse();
 
       const isFollowing = followers.includes(userId);
 
@@ -204,21 +208,25 @@ export async function GET(
       ? conversation.participant2Id
       : conversation.participant1Id;
 
-    const readAt = new Date();
-    const [markedCount] = await Promise.all([
-      dmMessageRepository.markActiveMessagesRead({
-        conversationId,
-        otherUserId,
-        readAt,
-      }),
-      dmMessageRepository.updateConversationLastRead({
-        conversationId,
-        participantSide: conversation.participant1Id === userId ? 'participant1' : 'participant2',
-        readAt,
-      }),
-    ]);
-
-    const notificationsMarkedRead = await markDmConversationReadAndNotify(userId, conversationId, markedCount);
+    // Opening the conversation reads it. Paging back through it does not: something new may have come in meanwhile,
+    // or the reader may have marked it unread.
+    let notificationsMarkedRead = 0;
+    if (!cursor && !before) {
+      const readAt = new Date();
+      const [markedCount] = await Promise.all([
+        dmMessageRepository.markActiveMessagesRead({
+          conversationId,
+          otherUserId,
+          readAt,
+        }),
+        dmMessageRepository.updateConversationLastRead({
+          conversationId,
+          participantSide: conversation.participant1Id === userId ? 'participant1' : 'participant2',
+          readAt,
+        }),
+      ]);
+      notificationsMarkedRead = await markDmConversationReadAndNotify(userId, conversationId, markedCount);
+    }
 
     // Show oldest first in the response payload.
     messages.reverse();

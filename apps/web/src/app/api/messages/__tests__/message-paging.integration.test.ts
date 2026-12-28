@@ -2,7 +2,8 @@
  * Paging through messages stored within one millisecond (#3547), over a real Postgres and the real routes.
  * Postgres keeps microseconds and a JavaScript Date does not, so only a real database can show a page
  * boundary that falls between two such messages. The four lists: a channel and a DM (newest page first,
- * then older), and the replies of a thread in each (oldest page first, then newer).
+ * then older), and the replies of a thread in each, both ways: oldest page first, as builds before #3555
+ * ask, and newest page first, as a thread is read now.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '@pagespace/db/db';
@@ -44,6 +45,19 @@ const ROWS = [
 ];
 const NAMES = ROWS.map((row) => row.name);
 
+const storeChannelThread = async (prefix: string) => {
+  await db.insert(channelMessages).values({ id: `${prefix}-root`, pageId: channelId, userId: viewerId, content: 'root' });
+  await db.insert(channelMessages).values(ROWS.map(({ name, micros }) => ({
+    id: `${prefix}-${name}`, pageId: channelId, userId: viewerId, content: name, createdAt: storedAt(micros), parentId: `${prefix}-root`,
+  })));
+};
+const storeDmThread = async (prefix: string) => {
+  await db.insert(directMessages).values({ id: `${prefix}-root`, conversationId, senderId: viewerId, content: 'root' });
+  await db.insert(directMessages).values(ROWS.map(({ name, micros }) => ({
+    id: `${prefix}-${name}`, conversationId, senderId: viewerId, content: name, createdAt: storedAt(micros), parentId: `${prefix}-root`,
+  })));
+};
+
 const lists = {
   channel: {
     oldestFirst: false,
@@ -51,37 +65,23 @@ const lists = {
       id: `${prefix}-${name}`, pageId: channelId, userId: viewerId, content: name, createdAt: storedAt(micros),
     }))),
   },
-  'channel thread': {
-    oldestFirst: true,
-    store: async (prefix: string) => {
-      await db.insert(channelMessages).values({ id: `${prefix}-root`, pageId: channelId, userId: viewerId, content: 'root' });
-      await db.insert(channelMessages).values(ROWS.map(({ name, micros }) => ({
-        id: `${prefix}-${name}`, pageId: channelId, userId: viewerId, content: name, createdAt: storedAt(micros), parentId: `${prefix}-root`,
-      })));
-    },
-  },
+  'channel thread': { oldestFirst: true, store: storeChannelThread },
+  'channel thread, newest first': { oldestFirst: false, store: storeChannelThread },
   DM: {
     oldestFirst: false,
     store: (prefix: string) => db.insert(directMessages).values(ROWS.map(({ name, micros }) => ({
       id: `${prefix}-${name}`, conversationId, senderId: viewerId, content: name, createdAt: storedAt(micros),
     }))),
   },
-  'DM thread': {
-    oldestFirst: true,
-    store: async (prefix: string) => {
-      await db.insert(directMessages).values({ id: `${prefix}-root`, conversationId, senderId: viewerId, content: 'root' });
-      await db.insert(directMessages).values(ROWS.map(({ name, micros }) => ({
-        id: `${prefix}-${name}`, conversationId, senderId: viewerId, content: name, createdAt: storedAt(micros), parentId: `${prefix}-root`,
-      })));
-    },
-  },
+  'DM thread': { oldestFirst: true, store: storeDmThread },
+  'DM thread, newest first': { oldestFirst: false, store: storeDmThread },
 } as const;
 type List = keyof typeof lists;
 
 const read = async (list: List, prefix: string, limit: number, cursor: string | null, query = ''): Promise<Page> => {
   const inDm = list.startsWith('DM');
   const path = inDm ? `/api/messages/${conversationId}` : `/api/channels/${channelId}/messages`;
-  const parent = list.endsWith('thread') ? `&parentId=${prefix}-root` : '';
+  const parent = list.includes('thread') ? `&parentId=${prefix}-root${lists[list].oldestFirst ? '' : '&order=newest'}` : '';
   const after = cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`;
   const request = new Request(`http://localhost:3000${path}?limit=${limit}${parent}${after}${query}`, { headers: { cookie } });
   const response = inDm
