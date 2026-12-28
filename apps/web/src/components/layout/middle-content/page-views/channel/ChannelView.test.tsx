@@ -3,7 +3,9 @@ import { createElement, type ComponentProps, type ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { click, mount, unmountAll } from '@/imago/ui/test-support/dom';
+import { click, mount as mountBare, unmountAll } from '@/imago/ui/test-support/dom';
+import { createMockSocket } from '@/test/socket-mocks';
+import { realtimeWrapper } from '@/test/realtime-mocks';
 import { useFindStore } from '@/stores/useFindStore';
 import ChannelView from './ChannelView';
 
@@ -57,6 +59,9 @@ afterEach(() => {
   fixtures.messages = [];
   fixtures.lastReadAt = null;
 });
+
+const Realtime = realtimeWrapper(createMockSocket());
+const mount = (view: ReactNode) => mountBare(createElement(Realtime, null, view));
 
 type ViewProps = ComponentProps<typeof ChannelView>;
 const page = { id: 'c1', driveId: 'd1', title: 'Launch' } as unknown as ViewProps['page'];

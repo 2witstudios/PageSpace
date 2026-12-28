@@ -1,0 +1,1 @@
+- **Channels catch up after a lost connection.** Messages, edits, deletions and reply counts you missed while offline now appear without reopening the channel. Older messages you had loaded, your place in the channel and anything still sending are kept. After a very long gap the channel starts again from its latest messages, and "Load older messages" continues from there.
