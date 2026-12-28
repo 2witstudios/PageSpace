@@ -24,7 +24,9 @@ export type ZoomApiResult<T> =
   | { success: false; error: string; statusCode?: number; requiresReauth?: boolean };
 
 export interface ZoomRecordingFile {
-  id: string;
+  /** Zoom's documentation doesn't promise these two on every file. */
+  id?: string;
+  recording_start?: string;
   file_type: string;
   download_url: string;
 }

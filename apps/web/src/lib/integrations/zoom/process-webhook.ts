@@ -17,7 +17,8 @@ import { parseVtt, vttToHtml } from './parse-vtt';
 import { buildDocumentHtml, type ActionItem } from './build-document';
 import { generateTranscriptSummary } from './generate-summary';
 import { extractActionItems } from './extract-action-items';
-import { inRecordingTurn, recordingFiled, transcriptPageId, zoomEventKey } from './event-once';
+import { inRecordingTurn, recordingFiled, transcriptPageId } from './event-once';
+import { findTranscript, recordingsOf, type EventRecording } from './recording-transcripts';
 import type { SummaryFailures, SummarySkipReason } from './summary-skipped';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
@@ -35,6 +36,7 @@ interface ZoomTranscriptPayload {
       topic: string;
       start_time: string;
       duration: number;
+      recording_files?: unknown;
     };
   };
 }
@@ -86,16 +88,23 @@ export async function processZoomWebhook(
     return;
   }
 
-  // Zoom may deliver a recording again: the first delivery to file it is the only one that does any of the work.
-  const recordingKey = zoomEventKey(event);
-  const target = { connection, targetDriveId: connection.targetDriveId, recordingKey };
-  await takeTurn(target, (lock) => fileRecording(event.payload.object, target, lock));
+  // Zoom may deliver a recording again, on its own or beside another one of the meeting: the first delivery to file it is
+  // the only one that does any of the work.
+  const { object } = event.payload;
+  for (const recording of recordingsOf(event, object.uuid, object.recording_files)) {
+    const target = { connection, targetDriveId: connection.targetDriveId, ...recording };
+    try {
+      await takeTurn(target, (lock) => fileRecording(object, target, lock));
+    } catch (error) {
+      // The meeting's other recordings are still filed.
+      loggers.api.error('Zoom webhook: recording not filed', { userId: connection.userId, ...errorLogFields(error) });
+    }
+  }
 }
 
-interface RecordingTarget {
+interface RecordingTarget extends EventRecording {
   connection: ZoomConnection;
   targetDriveId: string;
-  recordingKey: string;
 }
 
 /** Runs `file` when no other delivery of the recording is at work, and logs it if that never comes. */
@@ -120,7 +129,7 @@ async function fileRecording(
   lock: AbortSignal,
 ): Promise<void> {
   const { uuid: meetingUuid, host_email, topic, start_time, duration } = recording;
-  const { connection, targetDriveId, recordingKey } = target;
+  const { connection, targetDriveId, recordingKey, transcript, alone } = target;
   const alreadyFiled = async (): Promise<boolean> => {
     const filed = await recordingFiled(connection.userId, recordingKey, new Date(start_time));
     if (filed) loggers.api.info('Zoom webhook: recording already filed', { userId: connection.userId, meetingUuid });
@@ -151,9 +160,14 @@ async function fileRecording(
     return;
   }
 
-  const transcriptFile = recordingsResult.data.recording_files.find((f) => f.file_type === 'TRANSCRIPT');
+  const transcriptFile = findTranscript(recordingsResult.data.recording_files, { transcript, alone });
   if (!transcriptFile) {
-    loggers.api.warn('Zoom webhook: no TRANSCRIPT file in recordings response', { topic });
+    loggers.api.warn("Zoom webhook: the recording's transcript is not in the recordings response", {
+      userId: connection.userId,
+      meetingUuid,
+      transcriptId: transcript?.id,
+      listed: recordingsResult.data.recording_files.filter((f) => f.file_type === 'TRANSCRIPT').length,
+    });
     return;
   }
 
