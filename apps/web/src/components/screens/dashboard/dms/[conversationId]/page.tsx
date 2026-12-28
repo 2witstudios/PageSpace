@@ -227,7 +227,9 @@ export default function InboxDMPage() {
   // A refresh still out belongs to the conversation it was asked for.
   useEffect(() => () => { changesSinceRefresh.current = null; }, [conversationId]);
 
-  // Joined before the refresh below asks, so nothing falls between the answer and the live events.
+  // The join goes out before the refresh below asks, but realtime enters the room only after its own
+  // access check and does not say when. A message stored after the refresh has read the list and before
+  // that check ends is in neither; the next refetch (focus, reconnect, reopening) shows it.
   useRoom(DM_ROOM, user ? conversationId : null);
 
   // Whatever was sent, edited or deleted while the socket was down is never sent again: ask for the list.
