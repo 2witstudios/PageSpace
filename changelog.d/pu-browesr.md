@@ -1,0 +1,1 @@
+- The browser tab now says PageSpace instead of Imago.
