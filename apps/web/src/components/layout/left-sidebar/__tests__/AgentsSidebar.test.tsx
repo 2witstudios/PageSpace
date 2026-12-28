@@ -2698,6 +2698,32 @@ describe('AgentsSidebar', () => {
       }
     });
 
+    test.each([
+      { payer: 'a plan without environments', environmentsNeedPro: true, disabled: 'true' },
+      { payer: 'a plan with environments', environmentsNeedPro: undefined, disabled: 'false' },
+    ])('given $payer pays for the drive, both ways to make one say so on both steps', async ({ environmentsNeedPro, disabled }) => {
+      mockUsePageAgents.mockImplementation((driveId, options) => {
+        const base = defaultPageAgents(driveId, options);
+        return { ...base, localEnvsEnabled: true, agentsByDrive: base.agentsByDrive.map((group) => ({ ...group, environmentsNeedPro })) };
+      });
+      const user = userEvent.setup();
+      respondWithSessions([], [{ id: 'env-home', name: 'Home', status: 'running', isHome: true }]);
+      renderSidebar();
+
+      await screen.findByTestId('sidebar-env-env-home');
+      await user.click(screen.getByLabelText('New session'));
+      const expectOffer = async (text: string) => {
+        const option = (await screen.findByText(text)).closest('[role="option"]')!;
+        expect(option.getAttribute('aria-disabled')).toBe(disabled);
+        expect(option.textContent?.endsWith('Pro')).toBe(environmentsNeedPro === true);
+      };
+      await expectOffer('New environment');
+      await expectOffer('Connect this computer');
+      await user.click(screen.getByText('Researcher'));
+      await expectOffer('New environment…');
+      await expectOffer('Connect this computer');
+    });
+
     test('WAITS for the environments listing rather than treating an in-flight fetch as "this drive has none"', async () => {
       const user = userEvent.setup();
       // The listing never settles while the user picks. `envs` is `[]`

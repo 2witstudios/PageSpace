@@ -47,6 +47,8 @@ export interface DriveWithAgents {
   sandboxHomeOnly?: boolean;
   /** Session viewer's owner/admin capability, loaded with the picker roster. */
   canCreateEnvironment?: boolean;
+  /** The payer's plan allows no environment to be created here, cloud or a connected computer. */
+  environmentsNeedPro?: boolean;
   /** Older clients read the deployment flag from each entry. */
   localEnvsEnabled: boolean;
 }

@@ -15,7 +15,10 @@ import { adaptSandboxHandleToExecutableSandbox } from '@pagespace/lib/services/s
 import type { GitSandboxRunDeps } from '@pagespace/lib/services/sandbox/git-tool-runners';
 import type { SandboxActorContext } from '@pagespace/lib/services/sandbox/tool-runners';
 import { defaultBuildEnv } from '@pagespace/lib/services/sandbox/tool-runners';
-import type { SandboxHandle } from '@pagespace/lib/services/sandbox/sandbox-host';
+import { parseLocalEnvSandboxId, type SandboxHandle } from '@pagespace/lib/services/sandbox/sandbox-host';
+import type { MachineActivityPlace } from '@pagespace/lib/services/sandbox/activity/activity-core';
+import { machineActivityMeter } from '@pagespace/lib/services/sandbox/activity/activity-meter';
+import { takeUnfundedAccess } from '@pagespace/lib/services/sandbox/activity/unfunded-access';
 import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-code';
 import { resolveGitHubTokenForSandbox } from '@pagespace/lib/services/sandbox/github-token';
 import {
@@ -49,7 +52,9 @@ export type ResolveSessionSandboxHandleResult =
    * family policy this route surface already follows — but they are distinct
    * here so a caller can audit the one that is a denial rather than a state.
    */
-  | { ok: false; reason: ResolveSessionSandboxHandleDenial };
+  | { ok: false; reason: ResolveSessionSandboxHandleDenial }
+  /** Whoever pays has no credits, and the files were reached as often as is allowed without. `nextAt`: when they can be again. */
+  | { ok: false; reason: 'limited'; nextAt: Date };
 
 /** The denial reasons, named so the routes' status/wire maps stay exhaustive by type. */
 export type ResolveSessionSandboxHandleDenial = 'not_found' | 'not_started' | 'vanished' | 'not_authorized';
@@ -71,6 +76,10 @@ export type ResolveSessionSandboxHandleDenial = 'not_found' | 'not_started' | 'v
  * resolves the ENVIRONMENT's machine: the disk is shared by every session in
  * the drive and outlives all of them, so an un-gated write is a write into
  * other people's working tree, by someone the drive never granted compute to.
+ *
+ * What the machine does through the handle is recorded as `files` activity and charged to whoever pays for the
+ * machine. Without credits it is not charged, and only so many requests are let through; one that is refused never
+ * reaches the machine, which is why that is asked before the attach.
  */
 export async function resolveSessionSandboxHandle(
   workspaceId: string,
@@ -115,10 +124,44 @@ export async function resolveSessionSandboxHandle(
   // session whose environment is running.
   const sandboxId = await resolveSessionLiveSandboxId(session);
   if (sandboxId === null) return { ok: false, reason: 'not_started' };
+  const place: MachineActivityPlace = { machine: sandboxId, driveId: session.driveId, ownerId: session.ownerId, envId: session.envId, workspaceId };
+  const access = await fundFileAccess(place);
+  if (access.kind === 'limited') return { ok: false, reason: 'limited', nextAt: access.nextAt };
   const host = await getSandboxHost();
-  const handle = await host.attach({ sandboxId }).catch(() => null);
-  if (!handle) return { ok: false, reason: 'vanished' };
+  const attached = await host.attach({ sandboxId }).catch(() => null);
+  if (!attached) return { ok: false, reason: 'vanished' };
+  const handle = access.kind === 'charged' ? recordingFileActivity(attached, place) : attached;
   return { ok: true, handle, session: { driveId: session.driveId, envId: session.envId, ownerId: session.ownerId } };
+}
+
+/** `charged`: recorded, and paid for by whoever pays. `free`: someone's own computer, or a payer without credits, within the limit. */
+type FileAccess = { kind: 'charged' } | { kind: 'free' } | { kind: 'limited'; nextAt: Date };
+
+async function fundFileAccess(place: MachineActivityPlace): Promise<FileAccess> {
+  if (parseLocalEnvSandboxId(place.machine) !== null) return { kind: 'free' };
+  const funding = await machineActivityMeter().fund('files', place);
+  // A check that could not be made lets the request through, and what it does is still recorded.
+  if (funding.ok || funding.reason === 'unknown') return { kind: 'charged' };
+  const nextAt = await takeUnfundedAccess(place.machine);
+  return nextAt === null ? { kind: 'free' } : { kind: 'limited', nextAt };
+}
+
+/** `handle`, with the machine recorded as busy while one of its file or command calls runs. */
+function recordingFileActivity(handle: SandboxHandle, place: MachineActivityPlace): SandboxHandle {
+  const during = async <T>(work: () => Promise<T>): Promise<T> => {
+    const end = machineActivityMeter().begin('files', place);
+    try {
+      return await work();
+    } finally {
+      end();
+    }
+  };
+  return {
+    ...handle,
+    exec: (args) => during(() => handle.exec(args)),
+    readFile: (args) => during(() => handle.readFile(args)),
+    writeFiles: (files, options) => during(() => handle.writeFiles(files, options)),
+  };
 }
 
 export interface SessionActorContext {

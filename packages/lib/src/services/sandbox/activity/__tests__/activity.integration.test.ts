@@ -28,6 +28,8 @@ import { ACTIVITY_HOLD_TTL_MS } from '../activity-core';
 import { createActivityMeter } from '../activity-meter';
 import { defaultActivitySettleDeps, settleMachineActivitySerialized } from '../activity-settle';
 import { dbActivityStore } from '../activity-store';
+import { takeUnfundedAccess } from '../unfunded-access';
+import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 
 const userId = createId();
 const driveId = createId();
@@ -85,8 +87,8 @@ function realGate() {
 }
 const holdsOf = () => db.select().from(creditHolds).where(eq(creditHolds.userId, userId));
 
-const stretch = (startedAt: Date, lastSeenAt: Date) =>
-  dbActivityStore.insert({ kind: 'preview', machine, holderKind: 'env', holderId: envId, driveId, userId, startedAt, lastSeenAt });
+const stretch = (startedAt: Date, lastSeenAt: Date, kind: 'preview' | 'files' = 'preview') =>
+  dbActivityStore.insert({ kind, machine, holderKind: 'env', holderId: envId, driveId, userId, startedAt, lastSeenAt });
 const terminal = (endedAt: Date, minutes: number, session: string) =>
   db.insert(aiUsageLogs).values({ userId, provider: 'sprites', model: 'terminal-machine', sessionId: session, driveId, timestamp: endedAt, duration: minutes * 60_000 });
 const previewCharges = () =>
@@ -214,6 +216,36 @@ describe('machine activity', () => {
     await settle();
     expect((await previewCharges()).reduce((sum, c) => sum + c.duration!, 0) / 60_000).toBeCloseTo(18, 1);
   });
+
+  it.each([['preview', 'files'], ['files', 'preview']] as const)('files and a preview open at the same moment are charged once, with %s settled first', async (first, second) => {
+    if (!dbAvailable) return;
+    // The one that started first settles first.
+    const end = minutesAgo(20);
+    await stretch(new Date(minutesAgo(30).getTime() - 1), end, first);
+    await stretch(minutesAgo(30), end, second);
+    await settle();
+    const charges = await db.select().from(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));
+    expect(charges).toHaveLength(1);
+    expect(charges[0]).toMatchObject({ source: first, model: `machine-${first}` });
+    expect(charges[0]!.duration! / 60_000).toBeCloseTo(10, 2);
+    const rows = await db.select().from(machineActivity).where(eq(machineActivity.userId, userId));
+    expect(rows.every((row) => row.settledAt !== null)).toBe(true);
+  });
+
+  it('requests that arrive together, from any process, share one limit, and one that is refused is not counted', async () => {
+    if (!dbAvailable) return;
+    const name = `pgs-${createId()}`;
+    const now = new Date();
+    const answers = await Promise.all(Array.from({ length: 40 }, () => takeUnfundedAccess(name, now)));
+    expect(answers.filter((next) => next === null)).toHaveLength(30);
+    const refused = answers.find((next) => next !== null)!;
+    expect(refused.getTime()).toBeGreaterThan(now.getTime() + 60 * 60_000 - 1);
+    expect(refused.getTime()).toBeLessThanOrEqual(now.getTime() + 65 * 60_000);
+    expect(await takeUnfundedAccess(name, new Date(refused.getTime() - 1))).toEqual(refused);
+    expect(await takeUnfundedAccess(name, refused)).toBeNull();
+    expect(await takeUnfundedAccess(`pgs-${createId()}`, now)).toBeNull();
+    await db.delete(rateLimitBuckets).where(sql`${rateLimitBuckets.key} LIKE 'unfunded-files:%'`);
+  }, 20_000);
 
   it('one that failed waits behind the others', async () => {
     if (!dbAvailable) return;

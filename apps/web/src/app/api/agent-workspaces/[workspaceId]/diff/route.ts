@@ -35,6 +35,7 @@ import {
   resolveSessionSandboxHandle,
   type ResolveSessionSandboxHandleDenial,
 } from '@/lib/agent-workspaces/workspace-sandbox-runtime';
+import { filesLimitedResponse } from '@/lib/agent-workspaces/files-limited-response';
 import { auditSessionAccessDenial } from '@/lib/agent-workspaces/workspace-unavailable-response';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
@@ -125,6 +126,7 @@ export async function GET(request: Request, context: RouteContext) {
 
   const resolved = await resolveSessionSandboxHandle(workspaceId, actorFromAuth(auth));
   if (!resolved.ok) {
+    if (resolved.reason === 'limited') return filesLimitedResponse(resolved.nextAt);
     // Record the one denial that describes a PERSON rather than the sandbox:
     // a member the drive downgraded is the actor closest to succeeding here,
     // and without this they would be the only one not audited — a non-member's

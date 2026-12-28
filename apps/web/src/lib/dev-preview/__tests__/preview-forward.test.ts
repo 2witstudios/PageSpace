@@ -223,6 +223,32 @@ describe('forwardPreviewRequest', () => {
     });
   });
 
+  describe('the error a cut stream ends with: the server that sends it reports any but an AbortError as its own fault', () => {
+    /** An event stream that beats `beats` times and then stays open and quiet, read until it is cut. */
+    async function cutOf(beats: number, over: (visitor: AbortController) => Partial<Parameters<typeof forwardPreviewRequest>[0]>) {
+      const { fetchImpl } = await upstream((_q, res) => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (let i = 0; i < beats; i += 1) res.write('data: beat\n\n');
+      });
+      const visitor = new AbortController();
+      const outcome = await forwardPreviewRequest({ request: new Request('https://x/', { signal: visitor.signal }), pathAndQuery: '/', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, ...over(visitor) });
+      if (outcome.kind !== 'response') throw new Error('expected a response');
+      return new Response(outcome.response.body).text().then(() => 'ended', (error: Error) => error.name);
+    }
+
+    it.each<[string, (visitor: AbortController) => Partial<Parameters<typeof forwardPreviewRequest>[0]>]>([
+      ['the visitor left', (visitor) => { setTimeout(() => visitor.abort(), 60); return {}; }],
+      ['nothing flowed until the idle limit', () => ({ limits: Object.freeze({ ...PREVIEW_PROXY_LIMITS, streamIdleTimeoutMs: 40 }) })],
+      ['the preview may not go on', () => { const from = Date.now(); return { recheckEveryMs: 20, mayContinue: async () => Date.now() - from < 60 }; }],
+    ])('is an AbortError when %s', async (_why, over) => {
+      expect(await cutOf(1, over)).toBe('AbortError');
+    });
+
+    it('stays an ordinary error for a response over the byte cap', async () => {
+      expect(await cutOf(50, () => ({ limits: Object.freeze({ ...PREVIEW_PROXY_LIMITS, maxResponseBodyBytes: 20 }) }))).toBe('Error');
+    });
+  });
+
   it('stops asking when the response has ended', async () => {
     const { fetchImpl } = await upstream((_req, res) => { res.end('done'); });
     let asked = 0;
