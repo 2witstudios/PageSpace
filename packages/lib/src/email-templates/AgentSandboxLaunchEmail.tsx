@@ -169,18 +169,19 @@ export function AgentSandboxLaunchEmail({
 
             <Section style={proNoteCard}>
               <Text style={{ ...calloutText, fontWeight: typography.semibold, color: colors.heading }}>
-                The sandbox is a Pro-plan feature.
+                Free includes one machine. Pro includes the rest.
               </Text>
               <Text style={{ ...calloutText, marginTop: spacing.xs }}>
                 Free gets the full interface — sessions, chat, panes,
-                Workflows — everything except the machine underneath it.
+                Workflows — and runs code in one place: your Home
+                environment. Workflows that run code need Pro.
                 Sandbox access follows whoever pays for the workspace: in a
                 drive owned by a Pro account, every member with edit access
                 gets the sandbox in that drive&apos;s sessions, even members
                 on Free themselves. Your personal Imago sessions
                 run on your own plan. Upgrade to Pro and the sandbox turns on
-                everywhere it already shows up in your workspace, billed from
-                the same credit balance as everything else you do in
+                in every drive you own. On either plan it is billed from the
+                same credit balance as everything else you do in
                 PageSpace — no separate charge.
               </Text>
               <Text style={{ ...calloutText, marginTop: spacing.sm }}>
