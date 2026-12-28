@@ -106,6 +106,8 @@ export interface DuplexExec {
   onExit(listener: (code: number) => void): void;
   onError(listener: (error: unknown) => void): void;
   kill(): void;
+  /** Whether the connection has opened, so the command may be running. Absent where the driver cannot tell. */
+  started?(): boolean;
 }
 
 export interface ExecutableSandbox extends SandboxHandle {

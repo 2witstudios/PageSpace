@@ -145,4 +145,25 @@ describe('runBashInSandbox with an account relay', () => {
     expect(result).toMatchObject({ success: false, reason: 'execution_timeout', accounts: { requests: 1 } });
     expect(guest.isKilled()).toBe(true);
   });
+
+  it.each([
+    [true, 1, 0],
+    [false, 0, 1],
+  ])('given a silent script cut at its time limit with its connection opened: %s, should settle %i and release %i', async (started, settled, released) => {
+    const guest = scriptedDuplex([]);
+    const { deps } = harness({ openDuplexExec: (args) => ({ ...guest.open(args), started: () => started }) });
+    const trackUsage = vi.fn(async () => ({ persisted: true, creditsSettled: true }));
+    const releaseHold = vi.fn(async () => {});
+    deps.billing = {
+      resolveCharge: async ({ ownerId }) => ({ kind: 'user', userId: ownerId }),
+      gate: async () => ({ allowed: true, holdId: 'hold-1' }),
+      trackUsage,
+      releaseHold,
+    };
+    deps.resolveBillingSession = async () => ({ workspaceId: 'ws-1', driveId: 'd1', ownerId: 'owner-42' });
+    const result = await runBashInSandbox({ command: 'sleep 999', timeoutMs: 20, ctx, deps, relay: { accountIds: ['acct_1'], forward: async (request) => ok(request.accountId) } });
+    expect(result).toMatchObject({ success: false, reason: 'execution_timeout' });
+    expect(trackUsage).toHaveBeenCalledTimes(settled);
+    expect(releaseHold).toHaveBeenCalledTimes(released);
+  });
 });

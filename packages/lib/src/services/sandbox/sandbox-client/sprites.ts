@@ -732,7 +732,7 @@ export function runSpawned(
         // command (not the Sprite) and reject. The warm session survives; the
         // runner records the anomaly and fails this run.
         cut();
-        fail(new SandboxCommandTimeoutError(timeoutMs));
+        fail(new SandboxCommandTimeoutError(timeoutMs, opened));
       }, timeoutMs);
     }
   });
@@ -762,6 +762,7 @@ export function openSpawnedDuplex(
   let current: SpriteCommandLike;
   let attempt = 0;
   let killed = false;
+  let everOpened = false;
   const kill = (command: SpriteCommandLike) => {
     try {
       command.kill('SIGKILL');
@@ -778,6 +779,7 @@ export function openSpawnedDuplex(
     const live = () => current === command;
     command.on('spawn', () => {
       opened = true;
+      everOpened = true;
       // A kill sent before the connection was open was dropped, and opening it started the command: end it now.
       if (killed) kill(command);
     });
@@ -820,6 +822,7 @@ export function openSpawnedDuplex(
     onStderr: (listener) => void listeners.stderr.push(listener),
     onExit: (listener) => void listeners.exit.push(listener),
     onError: (listener) => void listeners.error.push(listener),
+    started: () => everOpened,
     kill() {
       killed = true;
       kill(current);
@@ -967,7 +970,7 @@ function runSpawnedWithWakeRetry(
 function withTimeout<T>(p: Promise<T>, ms: number, _label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new SandboxCommandTimeoutError(ms)),
+      () => reject(new SandboxCommandTimeoutError(ms, true)),
       ms,
     );
     p.then(
