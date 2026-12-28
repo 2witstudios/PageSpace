@@ -2,7 +2,6 @@ import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { zoomConnections, type ZoomConnection } from '@pagespace/db/schema/zoom';
 import { CREDIT_HOLD_ESTIMATE_CENTS } from '@pagespace/lib/billing/credit-pricing';
-import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import type { SpendRefusal } from '@pagespace/lib/billing/credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { pageService } from '@/services/api';
@@ -17,6 +16,7 @@ import { parseVtt, vttToHtml } from './parse-vtt';
 import { buildDocumentHtml } from './build-document';
 import { generateTranscriptSummary } from './generate-summary';
 import { extractActionItems } from './extract-action-items';
+import type { SummarySkipReason } from './summary-skipped';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import { DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
@@ -193,7 +193,7 @@ interface TranscriptEnrichment {
    * Set when the credit gate refused the enrichment calls, could not be checked, or
    * reserved no drive wallet for them (SPEND-6, fail closed), and when the drive is in the trash.
    */
-  skippedReason?: GateReason | 'gate_error' | 'no_drive_wallet' | typeof DRIVE_TRASHED_TRIGGER_REASON;
+  skippedReason?: SummarySkipReason;
   /** Why a named source refused, when it did — e.g. source_cap_reached once the connection owner's cap is spent ([D-OW-34]). */
   skippedRefusal?: SpendRefusal['reason'];
 }

@@ -14,7 +14,7 @@ import { NextRequest } from 'next/server';
 
 const { mockGenerateText, mockHold } = vi.hoisted(() => ({
   mockGenerateText: vi.fn(),
-  mockHold: vi.fn(async () => ({ allowed: true, walletId: 'wallet-1', release: () => {} })),
+  mockHold: vi.fn(async (): Promise<Record<string, unknown>> => ({ allowed: true, walletId: 'wallet-1', release: () => {} })),
 }));
 
 vi.mock('ai', async (importOriginal) => ({ ...(await importOriginal<typeof import('ai')>()), generateText: mockGenerateText }));
@@ -64,6 +64,7 @@ import { ensureTestDb } from '@/test/ensure-test-db';
 import { DELETE as trashDrive } from '@/app/api/drives/[driveId]/route';
 import { POST as restoreDrive } from '@/app/api/drives/[driveId]/restore/route';
 import { GET as listPages } from '@/app/api/drives/[driveId]/pages/route';
+import { GET as openPage } from '@/app/api/pages/[pageId]/route';
 import { processZoomWebhook } from '../process-webhook';
 
 let userId: string;
@@ -99,6 +100,16 @@ const call = async (route: typeof trashDrive | typeof restoreDrive | typeof list
   return response;
 };
 
+/** The page as the app loads it, for the line under a document's title. */
+async function opened(pageId: string): Promise<{ content: string; summarySkipped?: string }> {
+  const response = await openPage(
+    new NextRequest(`http://localhost/api/pages/${pageId}`, { headers: { authorization: `Bearer ${token}` } }),
+    { params: Promise.resolve({ pageId }) },
+  );
+  expect(response.status, await response.clone().text()).toBe(200);
+  return response.json();
+}
+
 async function finishRecording(driveId: string, folderId: string | null) {
   const connection = {
     id: createId(), userId, zoomUserId: 'host', zoomAccountId: 'acct', targetDriveId: driveId, targetFolderId: folderId,
@@ -121,6 +132,37 @@ async function targetDrive() {
   const folder = await factories.createPage(drive.id, { type: 'FOLDER', title: 'Recordings', content: '' });
   return { driveId: drive.id, folderId: folder.id };
 }
+
+describe('a transcript without a summary (#3572)', () => {
+  const TRASHED = 'No AI summary or action items. Skipped: this drive was in the trash when the recording was ready.';
+
+  it('should say why when it is opened, and keep it out of the text an agent reads', async () => {
+    const { driveId, folderId } = await targetDrive();
+    await call(trashDrive, driveId, 'DELETE');
+    const { page } = await finishRecording(driveId, folderId);
+    await call(restoreDrive, driveId, 'POST');
+
+    const shown = await opened(page.id);
+    expect(shown.summarySkipped).toBe(TRASHED);
+    expect(shown.content).toContain('We ship Friday');
+    expect(shown.content).not.toMatch(/skipped|trash/i);
+  });
+
+  it('should give the reason the credit gate gave', async () => {
+    mockHold.mockResolvedValueOnce({ allowed: false, reason: 'source_refused', refusal: { source: 'drive_wallet', reason: 'drive_wallet_empty', options: [] } });
+    const { driveId, folderId } = await targetDrive();
+    const { page } = await finishRecording(driveId, folderId);
+    expect((await opened(page.id)).summarySkipped).toBe('No AI summary or action items. Skipped: the drive wallet was empty.');
+  });
+
+  it('should say nothing on a summarised transcript or an ordinary document', async () => {
+    const { driveId, folderId } = await targetDrive();
+    const { page } = await finishRecording(driveId, folderId);
+    const document = await factories.createPage(driveId, { type: 'DOCUMENT', title: 'Notes', content: '<p>Hi</p>' });
+    expect(await opened(page.id)).not.toHaveProperty('summarySkipped');
+    expect(await opened(document.id)).not.toHaveProperty('summarySkipped');
+  });
+});
 
 describe('a Zoom recording whose target drive is in the trash', () => {
   it.each([['a folder', true], ['the top of the drive', false]])('filed in %s: should spend nothing, keep the transcript and say why', async (_where, inFolder) => {

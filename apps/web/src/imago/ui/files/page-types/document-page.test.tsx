@@ -155,6 +155,18 @@ describe('DocumentTitle (IMC-3.2)', () => {
     });
   });
 
+  test('a transcript that has no summary says why (#3572)', () => {
+    const why = 'No AI summary or action items. Skipped: the drive wallet was empty.';
+    pageState.data = { updatedAt: MINUTES_AGO(2), summarySkipped: why };
+    const root = mount(<DocumentTitle pageId={PAGE_ID} />);
+    assert({
+      given: 'a transcript whose summary was skipped',
+      should: 'show the reason once, between the title and the text',
+      actual: [...root.querySelectorAll('h1, p')].map((element) => element.textContent).slice(1),
+      expected: ['Q4 Launch Plan', why],
+    });
+  });
+
   test('no meta line before the page has loaded its updatedAt', () => {
     const root = mount(<DocumentTitle pageId={PAGE_ID} />);
     assert({
