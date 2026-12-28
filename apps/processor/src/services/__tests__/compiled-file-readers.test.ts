@@ -46,6 +46,11 @@ describe('the compiled readers', () => {
     expect((await readWordInChild(buildDocx(['Hello']))).text.trim()).toBe('Hello');
   }, 30_000);
 
+  it('convert a Word document', async () => {
+    const { renderWordInChild } = compiled<typeof import('../word-renderer')>('word-renderer');
+    expect((await renderWordInChild(buildDocx(['Hello']))).html).toBe('<p>Hello</p>');
+  }, 30_000);
+
   it('resize an image', async () => {
     const { renderImageInChild } = compiled<typeof import('../image-renderer')>('image-renderer');
     const png = await sharp({ create: { width: 300, height: 300, channels: 3, background: '#123456' } }).png().toBuffer();

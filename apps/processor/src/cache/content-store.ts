@@ -560,7 +560,7 @@ export class ContentStore {
 
   // Loads the entire file into memory (up to ORIGINAL_MAX_BYTES = 2 GB).
   // Avoid for large files; use streamOriginalToFile instead.
-  async getOriginal(contentHash: string): Promise<Buffer | null> {
+  async getOriginal(contentHash: string, abortSignal?: AbortSignal): Promise<Buffer | null> {
     let normalizedHash: string;
     try {
       normalizedHash = this.normalizeContentHash(contentHash);
@@ -572,6 +572,7 @@ export class ContentStore {
     try {
       const resp = await this.s3.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: this.originalKey(normalizedHash) }),
+        { abortSignal },
       );
       return this.decryptBytes(await streamToBuffer(resp.Body, ORIGINAL_MAX_BYTES));
     } catch {

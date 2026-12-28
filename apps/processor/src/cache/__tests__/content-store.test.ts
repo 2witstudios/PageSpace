@@ -282,6 +282,14 @@ describe('ContentStore', () => {
   });
 
   describe('getOriginal', () => {
+    it('lets the caller cancel the download', async () => {
+      const { store, send } = createStore();
+      send.mockResolvedValueOnce({ Body: makeBody(Buffer.from('x')) });
+      const { signal } = new AbortController();
+      await store.getOriginal(VALID_HASH, signal);
+      expect(send).toHaveBeenCalledWith(expect.anything(), { abortSignal: signal });
+    });
+
     it('returns buffer when object exists', async () => {
       const { store, send } = createStore();
       const data = Buffer.from('original-data');

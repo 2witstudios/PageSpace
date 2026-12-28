@@ -1,5 +1,5 @@
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth/principal-permissions';
-import { refuseRemovedContent } from '@/lib/content-safety/removed-response';
+import { contentRemovedResponse, refuseRemovedContent } from '@/lib/content-safety/removed-response';
 import { toContentHash } from '@/lib/presigned-url';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
@@ -10,12 +10,19 @@ import { PageType } from '@pagespace/lib/utils/enums'
 import { canConvertToType } from '@pagespace/lib/content/page-type-validators'
 
 import { createPageServiceToken } from '@pagespace/lib/services/validated-service-token';
-import mammoth from 'mammoth';
 import { createId } from '@paralleldrive/cuid2';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo, logFileActivity, logPageActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
+
+/**
+ * A proxy in front of this server may close a request that has been silent for
+ * 60 seconds. The processor gives itself 45 (CONVERSION_WAIT_MS and
+ * CONVERSION_TIME_LIMIT_MS in its word-renderer), so its own answer comes first
+ * unless it is down.
+ */
+const PROCESSOR_TIMEOUT_MS = 50_000;
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -94,16 +101,6 @@ export async function POST(
     const removed = await refuseRemovedContent(toContentHash(filePage.filePath));
     if (removed) return removed;
 
-    // Fetch file from processor service using content hash
-    const PROCESSOR_URL = process.env.PROCESSOR_URL || 'http://processor:3003';
-    const contentHash = filePage.filePath; // filePath stores the content hash
-
-    console.log('[Convert] Fetching file from processor:', {
-      pageId: filePage.id,
-      contentHash,
-      processorUrl: `${PROCESSOR_URL}/cache/${contentHash}/original`,
-    });
-
     // Create opaque service token for processor authentication (validates page permissions)
     const { token: serviceToken } = await createPageServiceToken(
       actor,
@@ -112,34 +109,26 @@ export async function POST(
       '5m'
     );
 
-    // Request the original file from processor service
-    const fileResponse = await fetch(`${PROCESSOR_URL}/cache/${contentHash}/original`, {
-      headers: {
-        'Authorization': `Bearer ${serviceToken}`
-      },
-      signal: AbortSignal.timeout(30000), // 30 second timeout
+    // The processor reads the Word file: doing it here would hold up everyone else's requests.
+    // Hanging up, because the person left or time ran out, makes it stop.
+    const processorUrl = process.env.PROCESSOR_URL || 'http://processor:3003';
+    const conversion = await fetch(`${processorUrl}/api/convert/word/${encodeURIComponent(filePage.id)}`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${serviceToken}` },
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(PROCESSOR_TIMEOUT_MS)]),
     });
 
-    if (!fileResponse.ok) {
-      throw new Error(`Processor returned ${fileResponse.status}: ${fileResponse.statusText}`);
+    if (conversion.status === 410) return contentRemovedResponse();
+    // Busy, or out of time: these reasons are written for the person waiting.
+    if (conversion.status === 503 || conversion.status === 504) {
+      const { error } = (await conversion.json()) as { error: string };
+      return NextResponse.json({ error }, { status: conversion.status });
+    }
+    if (!conversion.ok) {
+      throw new Error(`Processor returned ${conversion.status}: ${await conversion.text()}`);
     }
 
-    // Get the file buffer from response
-    const fileBuffer = Buffer.from(await fileResponse.arrayBuffer());
-    console.log('[Convert] Successfully fetched from processor, size:', fileBuffer.length);
-
-    // Convert DOCX to HTML using mammoth
-    const result = await mammoth.convertToHtml({ buffer: fileBuffer });
-    
-    if (result.messages && result.messages.length > 0) {
-      console.warn('Conversion messages:', result.messages);
-    }
-
-    // Clean up the HTML content
-    // Remove excessive whitespace and normalize line breaks
-    const htmlContent = result.value
-      .replace(/\n\s*\n\s*\n/g, '\n\n') // Remove excessive line breaks
-      .trim();
+    const htmlContent = await conversion.text();
 
     // Create a new DOCUMENT page with the converted content
     const newPageId = createId();
@@ -203,6 +192,12 @@ export async function POST(
     });
 
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'TimeoutError') {
+      return NextResponse.json(
+        { error: 'Converting this document took too long, so it was stopped. Please try again later.' },
+        { status: 504 }
+      );
+    }
     console.error('Document conversion error:', error);
     return NextResponse.json(
       { error: 'Failed to convert document' },

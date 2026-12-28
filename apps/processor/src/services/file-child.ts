@@ -5,14 +5,19 @@ import type { ChildMessage, ValueHandled } from './file-child-main';
 
 /** What the file is called, and what was being done with it, in messages people read. */
 export type FileKind = 'PDF' | 'Word document' | 'image';
-export type FileVerb = 'read' | 'process';
+export type FileVerb = 'read' | 'process' | 'convert';
+
+const inWords = (ms: number): string => {
+  if (ms < 60_000) return `${Math.round(ms / 1000)} seconds`;
+  const minutes = Math.round(ms / 60_000);
+  return minutes > 1 ? `${minutes} minutes` : 'a minute';
+};
 
 /** The file took too long. Trying again would take as long, so callers should not. */
 export class FileTimeLimitError extends Error {
   constructor(file: FileKind, verb: FileVerb, limitMs: number) {
-    const minutes = Math.round(limitMs / 60_000);
     super(
-      `This ${file} took longer than ${minutes > 1 ? `${minutes} minutes` : 'a minute'} to ${verb}, so processing was stopped. The file itself is kept.`,
+      `This ${file} took longer than ${inWords(limitMs)} to ${verb}, so processing was stopped. The file itself is kept.`,
     );
     this.name = 'FileTimeLimitError';
   }
@@ -26,6 +31,8 @@ export interface FileChildRun<Value> {
   args: string[];
   bytes: Buffer;
   timeLimitMs: number;
+  /** Ends the process early, with the signal's reason as the error. */
+  signal?: AbortSignal;
   /** Called with each thing the program finds, one at a time. It waits until this is done. */
   onValue: (value: Value) => void | Promise<void>;
 }
@@ -53,9 +60,10 @@ const loaderFor = (childPath: string) =>
  * memory behind, and a file that needs more memory than there is ends only it.
  */
 export function runFileChild<Value>(run: FileChildRun<Value>): Promise<void> {
-  const { file, verb, childPath, args, bytes, timeLimitMs, onValue } = run;
+  const { file, verb, childPath, args, bytes, timeLimitMs, signal, onValue } = run;
 
   return new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const child = fork(childPath, [String(bytes.length), ...args], {
       // Nothing of ours: it handles untrusted files and needs no secrets.
       env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV },
@@ -71,11 +79,14 @@ export function runFileChild<Value>(run: FileChildRun<Value>): Promise<void> {
       settled = true;
       clearTimeout(timer);
       process.off('exit', kill);
+      signal?.removeEventListener('abort', stop);
       kill();
       if (error) reject(error);
       else resolve();
     };
 
+    const stop = () => settle(signal?.reason);
+    signal?.addEventListener('abort', stop, { once: true });
     const timer = setTimeout(() => settle(new FileTimeLimitError(file, verb, timeLimitMs)), timeLimitMs);
     // A child stuck in a loop would not notice the processor leaving.
     process.on('exit', kill);

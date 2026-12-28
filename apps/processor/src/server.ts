@@ -10,6 +10,7 @@ import { imageRouter } from './api/optimize';
 import { cacheRouter } from './api/serve';
 import { QueueManager } from './workers/queue-manager';
 import { ingestRouter } from './api/ingest';
+import { convertRouter } from './api/convert';
 import { verifyRouter } from './api/verify';
 import { storeOriginalRouter } from './api/store-original';
 import avatarRouter from './api/avatar';
@@ -215,6 +216,9 @@ app.get('/health', async (req, res) => {
 // API Routes
 app.use('/api/optimize', authenticateService, requireScope('files:optimize'), requireResourceBinding('body'), imageRouter);
 app.use('/api/ingest', authenticateService, requireScope('files:ingest'), requirePageBinding(), ingestRouter);
+// A page's Word file as HTML ("Convert to document"). The handler takes only a
+// token bound to that page.
+app.use('/api/convert', authenticateService, requireScope('files:read'), convertRouter);
 // Attachment byte-verify (channel/DM direct-to-S3). NOT page-bound — accepts a
 // conversation- or page-bound files:write token; the handler validates the binding
 // and re-hashes the stored object supplied by the trusted web service.
