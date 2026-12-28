@@ -12,6 +12,8 @@
  * gap is visible and retryable via the reprocess route.
  */
 
+import { identifier } from '../utils/error-label';
+
 export type StuckPageStatus = 'pending' | 'processing';
 
 /** Everything the shell learned about one candidate page. */
@@ -86,10 +88,6 @@ export interface LastJob {
 
 const asRecord = (value: unknown): Record<string, unknown> =>
   typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : {};
-
-/** A short identifier, or null: error names and codes are fixed words, never file data. */
-const identifier = (value: unknown): string | null =>
-  typeof value === 'string' && /^[A-Za-z0-9_]{1,40}$/.test(value) ? value : null;
 
 /**
  * Why a page's last ingestion attempt left it without a final status, in words

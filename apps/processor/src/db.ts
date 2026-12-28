@@ -5,6 +5,7 @@ export interface PgPoolClient {
 }
 
 interface PgPool {
+  on(event: 'error', listener: (error: unknown) => void): unknown;
   connect(): Promise<PgPoolClient>;
   end(): Promise<void>;
 }
@@ -12,6 +13,7 @@ interface PgPool {
 import pg from 'pg';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildAdminPgTypes, type PgTypesConfig } from './admin-pg-types';
+import { databaseErrorLabel } from './utils/error-label';
 import { toStorableText } from './utils/storable-text';
 import { decideExtractionWrite, EXTRACTABLE_PAGE_TYPE } from './extraction-write-guard';
 const { Pool } = pg as unknown as {
@@ -20,13 +22,25 @@ const { Pool } = pg as unknown as {
 
 let pool: PgPool | null = null;
 
+/**
+ * A pool reports a lost idle connection as an `error` event, and one nobody
+ * listens for ends the process. The pool has already dropped the connection and
+ * opens another when next asked, so there is nothing to do but say so (#3561).
+ */
+function surviveLostConnections(target: PgPool, name: string): PgPool {
+  target.on('error', (error) => {
+    loggers.processor.warn(`${name} database pool lost an idle connection: ${databaseErrorLabel(error)}`);
+  });
+  return target;
+}
+
 function getPool(): PgPool {
   if (!pool) {
     const connectionString = process.env.DATABASE_URL;
     if (!connectionString) {
       throw new Error('DATABASE_URL is not configured');
     }
-    pool = new Pool({ connectionString, max: 5 });
+    pool = surviveLostConnections(new Pool({ connectionString, max: 5 }), 'main');
   }
   return pool;
 }
@@ -50,7 +64,7 @@ export function getAdminPoolForWorker(): PgPool {
     if (!connectionString) {
       throw new Error('ADMIN_DATABASE_URL is not configured');
     }
-    adminPool = new Pool({ connectionString, max: 2, types: buildAdminPgTypes() });
+    adminPool = surviveLostConnections(new Pool({ connectionString, max: 2, types: buildAdminPgTypes() }), 'admin');
   }
   return adminPool;
 }

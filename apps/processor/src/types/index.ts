@@ -151,7 +151,7 @@ export type QueueName = keyof JobDataMap;
 // Job results (what comes OUT of each worker)
 export interface IngestResult {
   success: boolean;
-  status: 'visual' | 'completed';
+  status: 'visual' | 'completed' | 'failed';
   textLength?: number;
 }
 

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
+const poolListeners = vi.hoisted(() => new Map<string, (error: unknown) => void>());
 const mockQuery = vi.fn().mockResolvedValue({ rows: [], rowCount: 0 });
 const mockRelease = vi.fn();
 const mockConnect = vi.fn(() =>
@@ -21,6 +22,10 @@ vi.hoisted(() => {
 // Mock pg - the module uses require('pg') but vitest transforms it
 vi.mock('pg', () => {
   class MockPool {
+    on(event: string, listener: (error: unknown) => void) {
+      poolListeners.set(event, listener);
+      return this;
+    }
     connect() {
       return mockConnect();
     }
@@ -284,5 +289,17 @@ describe('getPool throws when DATABASE_URL is not set', () => {
 
     if (savedUrl !== undefined) process.env.DATABASE_URL = savedUrl;
     vi.resetModules();
+  });
+});
+
+describe('a lost idle connection', () => {
+  it('is logged by its code, not left to end the process', async () => {
+    const warn = vi.spyOn(loggers.processor, 'warn').mockImplementation(() => undefined);
+    await setPageProcessing('page-1');
+
+    poolListeners.get('error')?.(Object.assign(new Error('postgresql://user:hunter2@db'), { code: '57P01' }));
+
+    expect(warn).toHaveBeenCalledWith('main database pool lost an idle connection: 57P01');
+    warn.mockRestore();
   });
 });
