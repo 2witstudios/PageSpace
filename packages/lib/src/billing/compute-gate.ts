@@ -124,10 +124,11 @@ export async function holdMatchesCharge(input: { holdId: string; charge: Compute
  */
 export const UNSETTLED_COMPUTE: UsageTrackingOutcome = Object.freeze({ persisted: false, creditsSettled: false });
 
-/** Read-only: could this charge's wallet fund a published-app wake right now? Never holds. */
+/** Read-only: does the wallet {@link gateComputeCharge} would reserve on have anything to spend right now? Never holds. */
 export async function hasSpendableComputeBalance(charge: ComputeCharge): Promise<boolean> {
   if (charge.kind === 'org') return hasSpendableOrgPool(charge.orgId);
-  return hasSpendableBalance(charge.userId, await personalTier(charge.userId));
+  const payer = await resolveOwnCreditsPayer({ userId: charge.userId, tier: await personalTier(charge.userId) });
+  return hasSpendableBalance(payer.payerId, payer.tier);
 }
 
 /** Why a drive's new billable compute is refused: the org lapsed (SEAT-9), or the member's cap is spent (WAL-2). */

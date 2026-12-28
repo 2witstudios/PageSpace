@@ -145,6 +145,15 @@ describe('hasSpendableComputeBalance', () => {
     expect(await hasSpendableComputeBalance(PERSON)).toBe(true);
     expect(gate.hasSpendableBalance).toHaveBeenCalledWith('owner-1', expected);
   });
+
+  it("asks the owner's balance, on the owner's tier, for an agent whose owner pays", async () => {
+    tierRow('free');
+    gate.hasSpendableBalance.mockResolvedValue(true);
+    resolveOwnCreditsPayer.mockResolvedValueOnce({ payerId: 'agent-owner', tier: 'pro', viaAgentOwner: true });
+    expect(await hasSpendableComputeBalance({ kind: 'user', userId: 'agent-1' })).toBe(true);
+    expect(resolveOwnCreditsPayer).toHaveBeenLastCalledWith({ userId: 'agent-1', tier: 'free' });
+    expect(gate.hasSpendableBalance).toHaveBeenCalledWith('agent-owner', 'pro');
+  });
 });
 
 describe('resolveComputeChargeTier', () => {

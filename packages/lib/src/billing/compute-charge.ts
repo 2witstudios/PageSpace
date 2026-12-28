@@ -138,6 +138,27 @@ export function orgComputeRefusalOf(answer: CreditGateResult): OrgComputeGateRef
   return 'org_wallet_empty';
 }
 
+/** Said when a run or terminal is refused only because too many are open at once: waiting clears it, credits do not. */
+export const TOO_MANY_RUNS_MESSAGE = 'Too many concurrent runs. Wait for a run to finish and retry.';
+
+/**
+ * The reason a refused compute gate gives the person or agent who asked: the org's state, too many
+ * runs at once, or credits that cannot cover it. The one place a refusal is read, so a command, a
+ * git tool, a browser and a terminal never name different reasons for the same answer.
+ */
+export function computeRefusalOf(gate: { reason?: string; orgRefusal?: string }): OrgComputeRefusal | 'concurrency_limit' | 'credit_exhausted' {
+  if (gate.orgRefusal !== undefined && isOrgComputeRefusal(gate.orgRefusal)) return gate.orgRefusal;
+  if (gate.orgRefusal === 'concurrency_limit' || gate.reason === 'too_many_in_flight') return 'concurrency_limit';
+  return 'credit_exhausted';
+}
+
+/** What to say for {@link computeRefusalOf}; undefined for credits, which each caller words for what was refused. */
+export function computeRefusalMessage(gate: { reason?: string; orgRefusal?: string }): string | undefined {
+  const refusal = computeRefusalOf(gate);
+  if (refusal === 'credit_exhausted') return undefined;
+  return refusal === 'concurrency_limit' ? TOO_MANY_RUNS_MESSAGE : ORG_COMPUTE_REFUSAL_MESSAGES[refusal];
+}
+
 /**
  * What a BACKGROUND accrual on an org pool — machine storage, settled by the reconcile cron after
  * the fact, with no person waiting to be refused — does with the pool it lands on (WAL-9). The

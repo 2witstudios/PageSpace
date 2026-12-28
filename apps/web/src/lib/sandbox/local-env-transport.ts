@@ -111,7 +111,7 @@ export function createLocalEnvTransport(options: { principal?: GrantPrincipal; a
               // An approval revoke the machine has not acknowledged (Codex P1, review round 1): the server's refusal, typed.
               if (error instanceof EnvBridgeError && error.kind === 'revoke_pending') throw new LocalEnvServerDeniedError(envId, 'revoke_pending');
               if (error instanceof EnvBridgeError && error.kind === 'timeout') {
-                throw new SandboxCommandTimeoutError(typeof error.detail?.timeoutMs === 'number' ? error.detail.timeoutMs : 0);
+                throw new SandboxCommandTimeoutError(typeof error.detail?.timeoutMs === 'number' ? error.detail.timeoutMs : 0, false);
               }
               if (error instanceof EnvBridgeError && (error.kind === 'not_connected' || error.kind === 'send_failed')) {
                 throw asPreOpenDrop(error);

@@ -16,6 +16,7 @@ import { wallets } from '@pagespace/db/schema/wallets';
 import { deleteDrives } from '@pagespace/db/test/cleanup';
 import { factories } from '@pagespace/db/test/factories';
 import { dbSkipExplicitlyAllowed, requireDb } from '@pagespace/db/test/require-db';
+import { hasSpendableComputeBalance } from '../../../billing/compute-gate';
 import { defaultAppBillingDeps } from '../app-billing';
 import { defaultAppLifecycleMeteringDeps, passThroughSettleLock, stopPublishedApp, wakePublishedApp, type AppLifecycleMeteringDeps } from '../app-lifecycle-metering';
 import { defaultAwakeMeterDeps, meterAwakePublishedApps, type AwakeMeterDeps } from '../awake-meter';
@@ -116,6 +117,8 @@ describe.skipIf(dbSkipExplicitlyAllowed())('a published app of an agent whose ow
   it("wakes on the owner's credits, and its heartbeat and its stop each settle their own time there once", async () => {
     expect(await wakePublishedApp(appId, lifecycle)).toMatchObject({ outcome: 'woken' });
     expect(await holds()).toEqual([{ walletId: ownerWalletId }]);
+    // What the router asks before it serves the app.
+    expect(await hasSpendableComputeBalance({ kind: 'user', userId: agentId })).toBe(true);
 
     now += 10 * MINUTE;
     expect(await meterAwakePublishedApps(meter)).toMatchObject({ settled: 1, failed: 0, parked: 0 });
@@ -145,6 +148,7 @@ describe.skipIf(dbSkipExplicitlyAllowed())('a published app of an agent whose ow
 
   it("is parked, and not started, once the owner's credits are gone", async () => {
     await db.update(wallets).set({ topupRemainingCents: 0 }).where(eq(wallets.id, ownerWalletId));
+    expect(await hasSpendableComputeBalance({ kind: 'user', userId: agentId })).toBe(false);
     expect(await wakePublishedApp(appId, lifecycle)).toMatchObject({ outcome: 'parked' });
     expect(await holds()).toEqual([]);
     expect(await charges()).toEqual([]);

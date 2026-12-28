@@ -90,7 +90,13 @@ describe('createLocalEnvTransport', () => {
     await expect(transport.sendGrant({ envId: ENV_ID, frame: FRAME })).rejects.toMatchObject({ envId: ENV_ID, reason: 'revoke_pending' });
   });
 
-  it('given any OTHER bridge failure (not_connected, timeout, unverified), should pass it through unchanged', async () => {
+  it('given no answer in time, should say no machine of ours was running it', async () => {
+    sendGrant.mockRejectedValueOnce(new EnvBridgeError('timeout', 'no answer', { envId: ENV_ID, timeoutMs: 30_000 }));
+    const transport = createLocalEnvTransport({ principal: PRINCIPAL });
+    await expect(transport.sendGrant({ envId: ENV_ID, frame: FRAME })).rejects.toMatchObject({ name: 'SandboxCommandTimeoutError', timeoutMs: 30_000, started: false });
+  });
+
+  it('given any OTHER bridge failure (not_connected, unverified), should pass it through unchanged', async () => {
     const original = new EnvBridgeError('not_connected', 'no socket', { envId: ENV_ID });
     sendGrant.mockRejectedValueOnce(original);
     const transport = createLocalEnvTransport({ principal: PRINCIPAL });
