@@ -1,2 +1,2 @@
-- **Undoing a channel message change now puts everything back.** The number of replies on a thread is right again after a reply's deletion is undone or redone, a message whose edit is undone no longer says "(edited)", and a reply that was also sent to the channel changes in both places. Open channels and threads show it without a reload.
+- **Undoing the deletion of a thread reply now corrects the thread's reply count.** So does redoing it, and open channels show the new count without a reload.
 - **The inbox no longer skips or repeats conversations and channels** when more of it is loaded and several were last written in at the same moment.
