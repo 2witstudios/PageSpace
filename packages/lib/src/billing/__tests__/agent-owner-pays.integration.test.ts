@@ -32,6 +32,7 @@ import { PERSONAL_SPEND, driveSpend } from '../spend-target';
 import { listSpendChoices } from '../spend-resolution';
 import { getOwnCreditsBalance } from '../own-credits-balance';
 import { getCreditBalance } from '../credit-balance';
+import { defaultSandboxBillingDeps } from '../../services/sandbox/sandbox-billing';
 
 let dbAvailable = false;
 const originalMode = process.env.DEPLOYMENT_MODE;
@@ -265,5 +266,19 @@ describe("owner pays — what a claimed agent is SHOWN is its owner's own credit
     expect(unclaimedBalance.billedTo).toBeNull();
     const [own] = await listSpendChoices(unclaimed, null);
     expect(own).toMatchObject({ source: 'own_credits', remainingCents: 0, label: 'Your credits' });
+  });
+
+  it("tells an agent whose owner pays that too many runs are open, and that credits are gone only when the owner's are", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId } = await seedOwner('pro');
+    const agentId = await seedAgent(ownerId);
+    await seedAgentBareWallet(agentId);
+    const charge = { kind: 'user' as const, userId: agentId };
+    let refused = await defaultSandboxBillingDeps.gate({ charge });
+    for (let open = 0; refused.allowed && open < 100; open += 1) refused = await defaultSandboxBillingDeps.gate({ charge });
+    expect(refused).toMatchObject({ allowed: false, reason: 'too_many_in_flight' });
+
+    await db.update(wallets).set({ topupRemainingCents: 0 }).where(eq(wallets.id, ownerWalletId));
+    expect(await defaultSandboxBillingDeps.gate({ charge })).toMatchObject({ allowed: false, reason: 'out_of_credits' });
   });
 });

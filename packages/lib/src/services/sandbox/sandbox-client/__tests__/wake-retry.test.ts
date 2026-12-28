@@ -28,7 +28,7 @@ describe('isPreOpenWakeError', () => {
     assert({
       given: 'a command timeout (the command may already have run)',
       should: 'NOT be retryable',
-      actual: isPreOpenWakeError(new SandboxCommandTimeoutError(30_000)),
+      actual: isPreOpenWakeError(new SandboxCommandTimeoutError(30_000, true)),
       expected: false,
     });
 
