@@ -62,6 +62,15 @@ export const AGENT_LEFT_DRIVE_TEXT = 'Its agent and its workflow are no longer i
 export const TASK_TRASHED_TRIGGER_REASON = 'Task moved to trash';
 export const DRIVE_TRASHED_TRIGGER_REASON = 'Drive moved to trash';
 
+/** What a run stores when its own drive is not in the trash, but that of an agent it uses is. */
+export const AGENT_DRIVE_TRASHED_REASON = "Agent's drive moved to trash";
+
+/** The sentence people read for it. */
+export const AGENT_DRIVE_TRASHED_TEXT = "Its agent's drive is in the trash.";
+
+/** The answer to an agent's message, or a wakeup, for an agent whose drive is in the trash. */
+export const AGENT_DRIVE_TRASHED_TURN_TEXT = "This agent's drive is in the trash. Restore it to use the agent.";
+
 /** The answer to whoever presses Run on a workflow of a drive in the trash. */
 export const DRIVE_TRASHED_RUN_TEXT = 'This drive is in the trash. Restore it to run its workflows.';
 

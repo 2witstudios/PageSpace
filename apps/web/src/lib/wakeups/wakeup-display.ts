@@ -69,6 +69,7 @@ export function pendingWakeupsChipLabel(agentName: string, items: WakeupListItem
 
 /** Why a watch gets no changes at present, said to the person and to the agent. */
 export const QUIET_TEXT: Record<WatchBar, string> = {
+  'in-trash': 'its drive is in the trash',
   'imago-off': 'Imago is off in that drive',
   'not-their-imago': 'this Imago works only for the person it belongs to',
   'not-in-drive': "the agent isn't in that drive",

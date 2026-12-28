@@ -46,6 +46,7 @@ import {
 } from '@/lib/channels/build-recent-image-file-parts';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
+import { agentsInTrashedDrives, findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -255,11 +256,12 @@ export async function resolveMentionedAgents(content: string): Promise<Mentioned
   }
 
   const pageLookup = new Map(pagesById.map((page) => [page.id, page]));
+  const inTrashedDrives = await agentsInTrashedDrives(pagesById.map(({ id }) => id));
   const orderedAgents: MentionedAgent[] = [];
 
   for (const pageId of mentionOrder) {
     const page = pageLookup.get(pageId);
-    if (!page) {
+    if (!page || inTrashedDrives.has(page.id)) {
       continue;
     }
     orderedAgents.push({
@@ -676,6 +678,11 @@ export async function triggerMentionedAgentResponses(
 
     const mentionedAgents = await resolveMentionedAgents(params.content);
     if (mentionedAgents.length === 0) {
+      return;
+    }
+
+    // Nothing answers in a drive that is in the trash, from whichever drive the agent is.
+    if (params.driveId && (await findDriveTrashedReason(params.driveId))) {
       return;
     }
 

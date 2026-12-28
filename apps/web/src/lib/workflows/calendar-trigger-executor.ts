@@ -7,7 +7,7 @@ import { eventAttendees } from '@pagespace/db/schema/calendar'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { AGENT_LEFT_DRIVE_ERROR, AUTOMATION_OWNER_LEFT_ERROR, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
-import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
+import { findWorkflowTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository';
 import type { CalendarEvent } from '@pagespace/db/schema/calendar'
 import { calendarTriggers, type CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
@@ -78,44 +78,35 @@ export async function executeCalendarTrigger(
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error };
     }
 
-    // Read as due just before its drive went to the trash. Settled like one that came due in there.
-    const trashedReason = await findDriveTrashedReason(workflow.driveId);
-    if (trashedReason) {
-      await recordUnstartedRun(trigger, 'cancelled', trashedReason);
-      logger.info('Calendar trigger: skipped (drive in the trash)', { triggerId: trigger.id, workflowId: workflow.id });
-      return { success: false, skipped: true, durationMs: Date.now() - startTime, error: trashedReason };
-    }
+    // Settled with one cancelled run that says why: an occurrence with no run is due again on every tick.
+    const settle = async (error: string): Promise<WorkflowExecutionResult> => {
+      await recordUnstartedRun(trigger, 'cancelled', error);
+      logger.info('Calendar trigger: skipped', { triggerId: trigger.id, workflowId: workflow.id, reason: error });
+      return { success: false, skipped: true, durationMs: Date.now() - startTime, error };
+    };
+
+    // Read as due just before its drive went to the trash, or its agent is in another drive that is in there.
+    const trashedReason = await findWorkflowTrashedReason(workflow.driveId, workflow.agentPageId ? [workflow.agentPageId] : []);
+    if (trashedReason) return settle(trashedReason);
 
     // A move switched it off when its agent left the drive. Each day that comes is settled once, like an owner-left one.
-    if (!workflow.isEnabled) {
-      await recordUnstartedRun(trigger, 'cancelled', AGENT_LEFT_DRIVE_ERROR);
-      logger.info('Calendar trigger: skipped (switched off)', { triggerId: trigger.id, workflowId: workflow.id });
-      return { success: false, skipped: true, durationMs: Date.now() - startTime, error: AGENT_LEFT_DRIVE_ERROR };
-    }
+    if (!workflow.isEnabled) return settle(AGENT_LEFT_DRIVE_ERROR);
 
     // Verify the scheduling user still has drive access (may have been removed since scheduling)
     // An automation runs as its scheduler (D-OW-34): membership applies, sign-in policy does not.
     const hasDriveAccess = await isUserDriveMember(automationActor(scheduledById, 'calendar-trigger', inDrives(trigger.driveId)), trigger.driveId);
-    if (!hasDriveAccess) {
-      const error = 'Scheduling user no longer has access to the drive';
-      return { success: false, durationMs: Date.now() - startTime, error };
-    }
+    if (!hasDriveAccess) return settle('Scheduling user no longer has access to the drive');
 
     // 3. Cheap preflight: verify agent page still exists. Calendar triggers
     //    are AI-only — a step-based workflow without an agent cannot run here.
-    if (!workflow.agentPageId) {
-      const error = 'Workflow has no agent page (step-based workflows are not supported by calendar triggers)';
-      return { success: false, durationMs: Date.now() - startTime, error };
-    }
+    if (!workflow.agentPageId) return settle('Workflow has no agent page (step-based workflows are not supported by calendar triggers)');
     const [agentPage] = await db
       .select({ id: pages.id, isTrashed: pages.isTrashed })
       .from(pages)
       .where(eq(pages.id, workflow.agentPageId));
 
-    if (!agentPage || agentPage.isTrashed) {
-      const error = `Trigger agent page ${workflow.agentPageId} not found or trashed`;
-      return { success: false, durationMs: Date.now() - startTime, error };
-    }
+    if (!agentPage) return settle('Agent page not found');
+    if (agentPage.isTrashed) return settle('Agent page is in trash');
 
     // 4. Credit gate — blocks out-of-credits users before the model is invoked.
     //    Looks up the scheduling user's tier for accurate allowance comparison.

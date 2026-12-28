@@ -13,7 +13,7 @@ import { db, pool } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { conversations } from '@pagespace/db/schema/conversations';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { imagoDriveAccess } from '@pagespace/db/schema/imago-drive-access';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { organizations } from '@pagespace/db/schema/organizations';
@@ -21,7 +21,9 @@ import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { agentWakeups, type AgentWakeup } from '@pagespace/db/schema/agent-wakeups';
 import { factories } from '@pagespace/db/test/factories';
-import { logActivity, setActivityTriggerHook, setWorkflowTriggerHook } from '@pagespace/lib/monitoring/activity-logger';
+import { logActivity, setActivityTriggerHook, setWorkflowTriggerHook, type WorkflowTriggerEvent } from '@pagespace/lib/monitoring/activity-logger';
+import { restoreDrive, trashDrive } from '@pagespace/lib/services/drive-service';
+import { listWakeups } from '../wakeup-service';
 import { installWatchMatcher, matchActivityToWatches, WATCH_HOOK_NAME, type WatchMatcherDeps } from '../watch-matcher';
 import { deliverDueWakeupsStep, type WakeupDeliveryDeps } from '../wakeup-engine';
 import type { WakeupDispatchInput } from '../wakeup-dispatch';
@@ -334,6 +336,29 @@ describe('whose watch a change reaches', () => {
     await join(id);
     expect(await reached(watch)).toEqual([1]);
     expect((await deliver(chat)).calls).toHaveLength(1);
+  });
+
+  it.each([
+    ['the drive of the pages', () => driveId],
+    ['the drive of the agent', async (agent: string) => (await db.select({ id: pages.driveId }).from(pages).where(eq(pages.id, agent)))[0].id],
+  ] as [string, (agent: string) => string | Promise<string>][])('none while %s is in the trash, and the list says why; it gets later changes after a restore', async (_name, find) => {
+    const { id, chat, watch } = await visitor();
+    await join(id);
+    const trashed = await find(id);
+    const update = () => matchActivityToWatches({ operation: 'update', resourceType: 'page', resourceId: docId, pageId: docId, driveId } as WorkflowTriggerEvent);
+    const quiet = async () => (await listWakeups({ userId: owner.id, conversationId: chat })).map((item) => item.quiet);
+
+    await trashDrive(trashed);
+    try {
+      await update();
+      expect((await reload(watch.id)).pendingChanges).toEqual([]);
+      expect(await quiet()).toEqual(['in-trash']);
+    } finally {
+      await restoreDrive(trashed);
+    }
+    await update();
+    expect((await reload(watch.id)).pendingChanges).toHaveLength(1);
+    expect(await quiet()).toEqual([null]);
   });
 
   it('asks about all of them at once, however many watch the page', async () => {

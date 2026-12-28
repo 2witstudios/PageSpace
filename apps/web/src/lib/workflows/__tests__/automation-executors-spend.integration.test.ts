@@ -67,6 +67,12 @@ import { restoreDrive } from '@pagespace/lib/services/drive-service';
 import { triggerMentionedAgentResponses } from '@/lib/channels/agent-mention-responder';
 import { encodeAutomationRef } from '@pagespace/lib/billing/automation-attribution';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { signAgentDispatch } from '@pagespace/lib/auth/agent-dispatch-payload';
+import { v0Scheme } from '@pagespace/lib/security/webhook-signature';
+import { conversations, messages } from '@pagespace/db/schema/conversations';
+import { channelMessages } from '@pagespace/db/schema/chat';
+import { POST as agentDispatch } from '@/app/api/internal/agent-dispatch/route';
+import { POST as pageWebhook } from '@/app/api/webhooks/[token]/route';
 
 const originalMode = process.env.DEPLOYMENT_MODE;
 const DAY = 86_400_000;
@@ -378,6 +384,166 @@ describe('SPEND-6 automations, triggers and scheduled workflows spend the drive 
       await cronWorkflows(cronRequest());
       await cronWorkflows(cronRequest());
       expect(await runsOf(w.hourlyId)).toMatchObject([{ status: 'success' }]);
+    });
+  });
+
+  describe('an agent whose own drive is in the trash, used from a drive that is not', () => {
+    const AGENT_REASON = "Agent's drive moved to trash";
+    const AGENT_TEXT = "Its agent's drive is in the trash.";
+    /** Moves Ops Agent to a drive of Lena's, where Marcus and Priya are members, and trashes that drive. It stays a member of Product. */
+    async function trashAgentDrive(w: World): Promise<string> {
+      const home = await factories.createDrive(w.lenaId, { name: 'Agents' });
+      await factories.createDriveMember(home.id, w.marcusId);
+      await factories.createDriveMember(home.id, w.priyaId);
+      agentHomes.push(home.id);
+      await db.update(pages).set({ driveId: home.id }).where(eq(pages.id, w.agentId));
+      await db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, home.id));
+      return home.id;
+    }
+    const agentHomes: string[] = [];
+    afterEach(async () => {
+      if (agentHomes.length > 0) await deleteDrives(inArray(drives.id, agentHomes.splice(0)));
+    });
+    async function expectNothingSpent(w: World): Promise<void> {
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await usageRows(w)).toEqual([]);
+      expect(await liveHolds(w)).toEqual([]);
+    }
+
+    it('the workflows cron, the task-trigger cron, a calendar trigger and a Zoom event are refused with the reason', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashAgentDrive(w);
+      const [zoomTrigger] = await db.select().from(webhookTriggers).where(eq(webhookTriggers.id, w.webhookTriggerId));
+
+      const ran = await runEveryAutomation(w);
+      const zoom = await executeWebhookTrigger(zoomTrigger, { event: 'recording.completed', payload: {} }, { userId: w.marcusId } as Parameters<typeof executeWebhookTrigger>[2]);
+
+      const refused = { status: 'cancelled', error: AGENT_REASON };
+      expect(await lastRun(w.hourlyId)).toMatchObject(refused);
+      expect(await lastRun(w.taskWorkflowId)).toMatchObject(refused);
+      expect(await lastRun(w.calendarWorkflowId)).toMatchObject(refused);
+      expect(ran.calendar).toMatchObject({ success: false, skipped: true, error: AGENT_REASON });
+      expect(zoom).toMatchObject({ success: false, skipped: true, error: AGENT_REASON });
+      // A page webhook already refuses an agent of another drive.
+      expect(ran.webhook).toMatchObject({ success: false });
+      expect(await db.$count(workflowRuns, eq(workflowRuns.workflowId, w.webhookWorkflowId))).toBe(0);
+      await expectNothingSpent(w);
+    });
+
+    it('Run is refused in words, and a restore lets it run', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      const homeId = await trashAgentDrive(w);
+      session.userId = w.priyaId;
+      const press = async () => (await manualRun(new Request(`https://example.com/api/workflows/${w.hourlyId}/run`, { method: 'POST' }), { params: Promise.resolve({ workflowId: w.hourlyId }) })).json();
+
+      expect(await press()).toMatchObject({ success: false, error: AGENT_TEXT });
+      await expectNothingSpent(w);
+
+      await restoreDrive(homeId);
+      expect(await press()).toMatchObject({ success: true });
+    });
+
+    it('is refused before it is admitted, or any step starts, when only a later step names the agent', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashAgentDrive(w);
+      const live = await factories.createPage(w.productId, { title: 'Live', type: 'AI_CHAT' });
+      const admit = vi.fn();
+
+      const result = await executeWorkflow({
+        workflowId: w.hourlyId, workflowName: 'Hourly digest', driveId: w.productId, createdBy: w.marcusId, agentPageId: live.id,
+        prompt: '', contextPageIds: [], instructionPageId: null, timezone: 'UTC',
+        steps: [{ kind: 'ai', prompt: 'first' }, { kind: 'ai', prompt: 'second', agentPageId: w.agentId }],
+        source: { table: 'cron', id: null, triggerAt: new Date() },
+      }, { admit });
+
+      expect(result).toMatchObject({ success: false, skipped: true, error: AGENT_REASON });
+      expect(admit).not.toHaveBeenCalled();
+      await expectNothingSpent(w);
+    });
+
+    it('does not answer a mention', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      const homeId = await trashAgentDrive(w);
+
+      await mention(w, w.priyaId);
+      expect(await db.$count(channelMessages, eq(channelMessages.pageId, w.channelId))).toBe(0);
+      await expectNothingSpent(w);
+
+      await restoreDrive(homeId);
+      await mention(w, w.priyaId);
+      expect(generateTextMock).toHaveBeenCalled();
+    });
+
+    it('is not run by another agent\'s message to it', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashAgentDrive(w);
+      vi.stubEnv('REALTIME_BROADCAST_SECRET', 'test-realtime-broadcast-secret-32-chars-minimum-length');
+      const conversationId = createId();
+      await db.insert(conversations).values({ id: conversationId, userId: w.lenaId, type: 'page', contextId: w.agentId, updatedAt: new Date() });
+      const { body, signatureHeader } = signAgentDispatch({
+        v: 2, actingUserId: w.lenaId, conversationId, chatId: w.agentId, depth: 1, allowedDriveIds: [],
+        browserSessionId: 'agent-dispatch-test', messageId: createId(), text: 'look into it', authentication: null,
+      });
+
+      const response = await agentDispatch(new Request('https://example.com/api/internal/agent-dispatch', { method: 'POST', headers: { 'x-broadcast-signature': signatureHeader }, body }));
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: "This agent's drive is in the trash. Restore it to use the agent." });
+      expect(await db.$count(messages, eq(messages.conversationId, conversationId))).toBe(0);
+      await expectNothingSpent(w);
+    });
+  });
+
+  describe('a channel of a drive in the trash', () => {
+    const trashDrive = (w: World) => db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, w.productId));
+    const written = (w: World) => db.select().from(channelMessages).where(eq(channelMessages.pageId, w.channelId));
+
+    it.each(['what broke?', '/[help](builtin:help:command)'])('no agent answers a mention in it, at the top or in a thread (%s)', async (text) => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+      const [root] = await db.insert(channelMessages).values({ pageId: w.channelId, userId: w.priyaId, content: 'root' }).returning();
+      for (const parentId of [undefined, root.id]) {
+        await triggerMentionedAgentResponses({
+          sender: credentialActor(w.priyaId, null), channelId: w.channelId, channelTitle: 'ops', sourceMessageId: createId(),
+          content: `@[Ops Agent](${w.agentId}:page) ${text}`, driveId: w.productId, driveName: 'Product', parentId,
+        });
+      }
+      expect(await written(w)).toHaveLength(1);
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await usageRows(w)).toEqual([]);
+      expect(await liveHolds(w)).toEqual([]);
+    });
+
+    it('its webhook answers as an unknown one does and writes nothing; after a restore it posts', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      const [hook] = await db.select().from(pageWebhooks).where(eq(pageWebhooks.pageId, w.channelId));
+      await db.delete(webhookTriggers).where(eq(webhookTriggers.pageWebhookId, hook.id));
+      const deliver = async (token: string, body: string) => {
+        const timestamp = Math.floor(Date.now() / 1000);
+        const response = await pageWebhook(new Request(`https://example.com/api/webhooks/${token}`, {
+          method: 'POST', body, headers: { 'x-pagespace-timestamp': String(timestamp), 'x-pagespace-signature': v0Scheme.sign('enc', timestamp, body) },
+        }), { params: Promise.resolve({ token }) });
+        return { status: response.status, body: await response.json() };
+      };
+      const unknown = await deliver('no-such-token', '{"content":"red"}');
+      expect(unknown.status).toBe(404);
+      await trashDrive(w);
+
+      expect(await deliver(hook.webhookToken, '{"content":"red"}')).toEqual(unknown);
+      expect(await deliver(hook.webhookToken, 'not json')).toEqual(unknown);
+      expect(await written(w)).toEqual([]);
+      expect((await db.select().from(pageWebhooks).where(eq(pageWebhooks.id, hook.id)))[0]).toEqual(hook);
+
+      await restoreDrive(w.productId);
+      expect((await deliver(hook.webhookToken, '{"content":"red"}')).status).toBe(200);
+      expect(await written(w)).toHaveLength(1);
     });
   });
 

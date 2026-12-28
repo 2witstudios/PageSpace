@@ -4,15 +4,18 @@
  *
  * A task's trigger is switched off instead (trashed-task-triggers.ts): it fires once, for one task. A schedule is a
  * standing setting that recurs, so it goes on when its drive comes back.
+ *
+ * An agent does not run by itself while its own drive is in the trash either, whatever would start it: a workflow of
+ * another drive, a wakeup, a watch, a mention, or another agent's message.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, isNotNull, lte, sql, type SQL } from '@pagespace/db/operators';
+import { and, eq, inArray, isNotNull, lte, sql, type SQL } from '@pagespace/db/operators';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { loggers } from '../logging/logger-config';
-import { DRIVE_TRASHED_TRIGGER_REASON } from '../permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, DRIVE_TRASHED_TRIGGER_REASON } from '../permissions/automation-ownership';
 import { getNextRunDate } from './next-run-date';
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert'>;
@@ -24,6 +27,24 @@ const CHUNK = 1000;
 export async function findDriveTrashedReason(driveId: string): Promise<string | null> {
   const [drive] = await db.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, driveId));
   return drive?.isTrashed ? DRIVE_TRASHED_TRIGGER_REASON : null;
+}
+
+/** Those of these agents whose drive is in the trash, read now. Trashing a drive does not mark its pages. */
+export async function agentsInTrashedDrives(agentPageIds: readonly string[]): Promise<Set<string>> {
+  if (agentPageIds.length === 0) return new Set();
+  const rows = await db
+    .select({ id: pages.id })
+    .from(pages)
+    .innerJoin(drives, eq(drives.id, pages.driveId))
+    .where(and(inArray(pages.id, [...agentPageIds]), eq(drives.isTrashed, true)));
+  return new Set(rows.map(({ id }) => id));
+}
+
+/** Why a workflow of `driveId` that uses these agents may not run, or null: its drive, or that of an agent, is in the trash. */
+export async function findWorkflowTrashedReason(driveId: string, agentPageIds: readonly string[]): Promise<string | null> {
+  const ofDrive = await findDriveTrashedReason(driveId);
+  if (ofDrive) return ofDrive;
+  return (await agentsInTrashedDrives(agentPageIds)).size > 0 ? AGENT_DRIVE_TRASHED_REASON : null;
 }
 
 /** For a cron's query over `workflows`: only those whose drive is not in the trash. */

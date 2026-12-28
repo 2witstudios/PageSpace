@@ -34,8 +34,8 @@ export interface WakeupTurnData {
   targetTitles: string[];
 }
 
-/** Why an agent may not watch a drive: Imago is off there, it is someone else's Imago, or it isn't in the drive. */
-export type WatchBar = 'imago-off' | 'not-their-imago' | 'not-in-drive';
+/** Why an agent may not watch a drive: that drive or its own is in the trash, Imago is off there, it is someone else's Imago, or it isn't in the drive. */
+export type WatchBar = 'in-trash' | 'imago-off' | 'not-their-imago' | 'not-in-drive';
 
 /** One pending wakeup or active watch, as `GET /api/wakeups` lists it. */
 export interface WakeupListItem {

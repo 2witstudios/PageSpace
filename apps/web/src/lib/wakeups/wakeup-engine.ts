@@ -24,6 +24,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { users } from '@pagespace/db/schema/auth';
 import { canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
+import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { WAKEUP_LIMITS, decideWatchFireWindow } from './wakeup-policy';
 import { composeWakeupTurn } from './wakeup-message';
@@ -324,7 +325,7 @@ type Outcome =
   | { kind: 'skipped' }
   /** Access is gone: the row is terminal whatever its kind. */
   | { kind: 'revoked'; error: string }
-  /** The pipeline refused this fire (credits, rate limit, bad request). */
+  /** This fire is refused (credits, rate limit, bad request, the agent's drive in the trash): a timed wakeup is over, a watch stays. */
   | { kind: 'refused'; error: string }
   /** Could not reach the pipeline, or it errored: retry within the attempt budget. */
   | { kind: 'transient'; error: string }
@@ -436,10 +437,14 @@ async function attemptDelivery(wakeup: ClaimedWakeup, deps: WakeupDeliveryDeps, 
     return { kind: 'revoked', error: 'The owner can no longer open this agent, so the wakeup was not delivered.' };
   }
 
+  // Passed over with the reason, like a run of a workflow that comes due in the trash: nothing fires late after a restore.
+  const trashedReason = await findDriveTrashedReason(agent.driveId);
+  if (trashedReason) return { kind: 'refused', error: trashedReason };
+
   if (wakeup.kind === 'watch' && wakeup.claimedChanges.length === 0 && wakeup.claimedOverflow === 0) {
     return { kind: 'skipped' };
   }
-  // The agent may have left the drive, or Imago been turned off there, since the changes were collected: they are dropped, and the watch stays.
+  // The agent may have left the drive, Imago been turned off there, or the drive been trashed, since the changes were collected: they are dropped, and the watch stays.
   if (wakeup.kind === 'watch' && wakeup.driveId && (await watchBar({ agentPageId, userId: wakeup.userId }, wakeup.driveId))) {
     return { kind: 'skipped' };
   }

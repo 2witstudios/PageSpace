@@ -34,6 +34,7 @@ const refusal = (error: string): Refusal => ({ success: false, error });
 
 /** What a barred agent is told, with a way out only where there is one. */
 async function barText(bar: WatchBar, driveId: string): Promise<string> {
+  if (bar === 'in-trash') return 'The drive of those pages, or your own, is in the trash, so you cannot watch them.';
   if (bar === 'imago-off') return 'The user has turned Imago off in the drive of those pages, so you cannot watch them.';
   if (bar === 'not-their-imago') return 'An Imago works only for the person it belongs to, so it cannot watch pages for this user.';
   const outside = 'This agent is not in the drive of those pages.';

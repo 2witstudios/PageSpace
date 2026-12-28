@@ -39,6 +39,7 @@ const {
   mockResolveSandboxToolEligibility: vi.fn(),
 }));
 
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ agentsInTrashedDrives: async () => new Set() }));
 vi.mock('@/lib/ai/core/sandbox-tool-eligibility', () => ({
   resolveSandboxToolEligibility: (...args: unknown[]) => mockResolveSandboxToolEligibility(...args),
 }));
