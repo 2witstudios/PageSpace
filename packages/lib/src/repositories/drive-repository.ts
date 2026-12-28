@@ -97,6 +97,7 @@ export const driveRepository = {
     driveId: string
   ): Promise<{ id: string; name: string; slug: string }> => {
     return db.transaction(async (tx) => {
+      await passOverRunsMissedInTrash(tx, driveId);
       const [restoredDrive] = await tx
         .update(drives)
         .set({
@@ -106,7 +107,6 @@ export const driveRepository = {
         })
         .where(eq(drives.id, driveId))
         .returning({ id: drives.id, name: drives.name, slug: drives.slug });
-      await passOverRunsMissedInTrash(tx, driveId);
 
       return restoredDrive;
     });

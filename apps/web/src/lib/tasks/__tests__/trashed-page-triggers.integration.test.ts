@@ -20,6 +20,7 @@ import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
+import { restoreDrive } from '@pagespace/lib/services/drive-service';
 import type { AuthResult } from '@/lib/auth';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 
@@ -356,12 +357,13 @@ describe('the schedules and calendar triggers of a drive that comes back', () =>
     const elsewhere = await schedule(PAST);
     driveId = here;
 
+    const restoredAt = Date.now();
     await restore();
 
     expect(await driveTrashed()).toBe(false);
     const next = await scheduleOf(missed);
     expect(next.isEnabled).toBe(true);
-    expect(next.nextRunAt!.getTime()).toBeGreaterThan(Date.now());
+    expect(next.nextRunAt!.getTime()).toBeGreaterThan(restoredAt);
     expect(next.nextRunAt!.getTime()).toBeLessThanOrEqual(Date.now() + 25 * 3_600_000);
     expect(await scheduleOf(ahead)).toEqual({ isEnabled: true, nextRunAt: LATER });
     expect(await scheduleOf(off)).toEqual({ isEnabled: false, nextRunAt: null });
@@ -370,6 +372,25 @@ describe('the schedules and calendar triggers of a drive that comes back', () =>
     expect(await runsOf(missedDay)).toEqual([{ status: 'cancelled', error: DRIVE_REASON }]);
     expect(await runsOf(dayAhead)).toEqual([]);
     expect(await runsOf(dayThatRan)).toEqual([{ status: 'success', error: null }]);
+  });
+
+  it('restoring a drive that is back already leaves what is due alone', async () => {
+    // Switched off, so no cron of another file takes it.
+    const due = await schedule(PAST, { isEnabled: false });
+    await restoreDrive(driveId);
+    expect(await scheduleOf(due)).toEqual({ isEnabled: false, nextRunAt: PAST });
+  });
+
+  it('a drive with more missed days than one insert holds comes back, each day passed over', async () => {
+    const first = await occurrence(LATER);
+    const [{ workflowId, calendarEventId }] = await db.select().from(calendarTriggers).where(eq(calendarTriggers.id, first));
+    await ok(await deleteDriveRoute(request('DELETE'), params({ driveId })));
+    const days = Array.from({ length: 1001 }, (_, day) => new Date(PAST.getTime() - day * 60_000));
+    await db.insert(calendarTriggers).values(days.map((at) => ({ workflowId, calendarEventId, driveId, scheduledById: owner, triggerAt: at, occurrenceDate: at })));
+
+    await ok(await restoreDriveRoute(request('POST'), params({ driveId })));
+
+    expect(await db.$count(workflowRuns, eq(workflowRuns.workflowId, workflowId))).toBe(1001);
   });
 });
 

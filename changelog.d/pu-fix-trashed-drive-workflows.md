@@ -1,2 +1,2 @@
 - **Workflows stop while their drive is in the trash.** A workflow in a trashed drive no longer runs or spends credits, whether a schedule, a webhook, a calendar event, a Zoom event or a task would have started it. This also covers drives trashed before this change. Pressing Run there tells you to restore the drive first.
-  - **Restoring the drive starts them again.** Schedules pick up at their next time. Runs missed while the drive was in the trash are not made up.
+  - **Restoring the drive brings them back.** Schedules, calendar events, webhooks and Zoom events work again, and schedules pick up at their next time. Runs missed while the drive was in the trash are not made up. A task's trigger stays off until you save it again.

@@ -70,6 +70,7 @@ export async function POST(
     }
 
     await db.transaction(async (tx) => {
+      await passOverRunsMissedInTrash(tx, drive.id);
       await tx
         .update(drives)
         .set({
@@ -78,7 +79,6 @@ export async function POST(
           updatedAt: new Date(),
         })
         .where(eq(drives.id, drive.id));
-      await passOverRunsMissedInTrash(tx, drive.id);
     });
 
     // Bring the published site (subdomain and custom domains) back AFTER the flag is clear, so the reconcile sweep

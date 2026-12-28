@@ -683,6 +683,7 @@ export async function getHomeDrive(userId: string): Promise<typeof drives.$infer
  */
 export async function restoreDrive(driveId: string): Promise<typeof drives.$inferSelect | null> {
   return db.transaction(async (tx) => {
+    await passOverRunsMissedInTrash(tx, driveId);
     const [updated] = await tx
       .update(drives)
       .set({
@@ -692,10 +693,8 @@ export async function restoreDrive(driveId: string): Promise<typeof drives.$infe
       })
       .where(eq(drives.id, driveId))
       .returning();
-    if (!updated) return null;
 
-    await passOverRunsMissedInTrash(tx, driveId);
-    return updated;
+    return updated || null;
   });
 }
 

@@ -17,6 +17,9 @@ import { getNextRunDate } from './next-run-date';
 
 type Executor = Pick<typeof db, 'select' | 'update' | 'insert'>;
 
+/** Rows per insert: Postgres takes a bounded number of values in one statement. */
+const CHUNK = 1000;
+
 /** Why no workflow of this drive may run, read now, or null when the drive is not in the trash. */
 export async function findDriveTrashedReason(driveId: string): Promise<string | null> {
   const [drive] = await db.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, driveId));
@@ -46,11 +49,14 @@ function nextRunOf(workflow: { id: string; cronExpression: string | null; timezo
 /**
  * Pass over the runs a drive missed in the trash, so that none of them starts once it is back: a schedule moves to its
  * next time from now, and a calendar trigger that came due gets a skipped run that says why. Call it in the transaction
- * that restores the drive: until that commits, the crons still leave its workflows alone.
+ * that restores the drive, before the drive is written: one that is not in the trash has missed nothing, and is left as
+ * it is. Until the transaction commits, the crons still leave its workflows alone.
  */
 export async function passOverRunsMissedInTrash(executor: Executor, driveId: string): Promise<void> {
-  const now = new Date();
+  const [drive] = await executor.select({ isTrashed: drives.isTrashed }).from(drives).where(eq(drives.id, driveId)).for('no key update');
+  if (!drive?.isTrashed) return;
 
+  const now = new Date();
   const overdue = await executor
     .select({ id: workflows.id, cronExpression: workflows.cronExpression, timezone: workflows.timezone })
     .from(workflows)
@@ -74,8 +80,7 @@ export async function passOverRunsMissedInTrash(executor: Executor, driveId: str
           AND ${workflowRuns.sourceId} = ${calendarTriggers.id}
       )`,
     ));
-  if (missed.length === 0) return;
-  await executor.insert(workflowRuns).values(missed.map(({ id, workflowId, triggerAt }) => ({
+  const skipped = missed.map(({ id, workflowId, triggerAt }) => ({
     workflowId,
     sourceTable: 'calendarTriggers' as const,
     sourceId: id,
@@ -83,5 +88,6 @@ export async function passOverRunsMissedInTrash(executor: Executor, driveId: str
     status: 'cancelled' as const,
     endedAt: now,
     error: DRIVE_TRASHED_TRIGGER_REASON,
-  })));
+  }));
+  for (let i = 0; i < skipped.length; i += CHUNK) await executor.insert(workflowRuns).values(skipped.slice(i, i + CHUNK));
 }
