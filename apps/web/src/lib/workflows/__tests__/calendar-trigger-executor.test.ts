@@ -93,6 +93,8 @@ vi.mock('@pagespace/db/schema/workflows', () => ({
   },
 }));
 
+const mockFindDriveTrashedReason = vi.hoisted(() => vi.fn<(driveId: string) => Promise<string | null>>(async () => null));
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ findDriveTrashedReason: mockFindDriveTrashedReason }));
 vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: mockExecuteWorkflow,
 }));

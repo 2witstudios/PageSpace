@@ -558,6 +558,7 @@
         "@paralleldrive/cuid2": "^2.2.2",
         "@react-email/components": "^0.5.5",
         "@simplewebauthn/server": "^13.2.2",
+        "cron-parser": "^5.5.0",
         "diff-match-patch": "^1.0.5",
         "drizzle-orm": "^0.45.2",
         "free-email-domains": "1.12.18",

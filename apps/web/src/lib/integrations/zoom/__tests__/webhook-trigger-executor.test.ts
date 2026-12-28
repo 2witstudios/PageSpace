@@ -36,6 +36,8 @@ vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
 vi.mock('@pagespace/db/schema/auth', () => ({ users: { id: 'id', subscriptionTier: 'subscriptionTier' } }));
 vi.mock('@pagespace/db/schema/core', () => ({ pages: { id: 'id', isTrashed: 'isTrashed' } }));
 vi.mock('@pagespace/db/schema/workflows', () => ({ workflows: { id: 'id' } }));
+const mockFindDriveTrashedReason = vi.hoisted(() => vi.fn<(driveId: string) => Promise<string | null>>(async () => null));
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ findDriveTrashedReason: mockFindDriveTrashedReason }));
 vi.mock('@/lib/workflows/workflow-executor', () => ({ executeWorkflow: mockExecuteWorkflow }));
 vi.mock('@pagespace/lib/billing/credit-gate', () => ({ canConsumeAI: mockCanConsumeAI }));
 vi.mock('@pagespace/lib/billing/credit-consume', () => ({ releaseHold: mockReleaseHold }));
@@ -110,6 +112,14 @@ describe('executeWebhookTrigger (Zoom)', () => {
     expect(mockIsUserDriveMember).toHaveBeenCalledWith(automationActor('user-marcus', 'zoom-webhook-trigger', inDrives('drive-product')), 'drive-product');
     expect(mockCanConsumeAI).toHaveBeenCalledWith('user-lena', 'free', { spend: PRODUCT_AUTOMATION, skipDailyCap: true });
     expect(mockExecuteWorkflow.mock.calls[0][0]).toMatchObject({ createdBy: 'user-lena' });
+  });
+
+  it('skips a workflow whose drive is in the trash before any check, gate or hold', async () => {
+    mockFindDriveTrashedReason.mockResolvedValueOnce('Drive moved to trash');
+    expect(await executeWebhookTrigger(TRIGGER, EVENT, CONNECTION)).toMatchObject({ success: false, skipped: true, error: 'Drive moved to trash' });
+    expect(mockIsUserDriveMember).not.toHaveBeenCalled();
+    expect(mockCanConsumeAI).not.toHaveBeenCalled();
+    expect(mockExecuteWorkflow).not.toHaveBeenCalled();
   });
 
   it('keeps the values of a failed query out of the error it returns', async () => {

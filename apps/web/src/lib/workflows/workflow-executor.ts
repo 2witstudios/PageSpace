@@ -53,7 +53,7 @@ import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
 import {
@@ -275,11 +275,14 @@ export async function executeWorkflow(
     const owner = ownership
       ? claimedRunOwner(ownership, input.source.table === 'calendarTriggers' ? null : input.createdBy)
       : null;
+    // Nothing runs in a drive that is in the trash, a manual Run included. This is the one place every run passes, and
+    // the same fresh read, so a drive trashed after the run was scheduled is seen too.
     // POL-9: an org can turn agents' autonomous runs off. A run with no person asking (every source but a manual
     // run) in an org drive is skipped before any credit is reserved or any model is built; the run row is finalized
     // as cancelled with the policy's message. Read now, every run: no cache, no restart.
     const autonomy = owner && !owner.runs
       ? { ok: false as const, message: owner.error }
+      : ownership?.driveTrashed ? { ok: false as const, message: DRIVE_TRASHED_TRIGGER_REASON }
       : input.source.table === 'manual' ? { ok: true as const } : agentsAutonomousDecision((await getDrivePolicies(input.driveId))?.policies ?? null);
     let admission: RunAdmission | undefined;
     if (autonomy.ok && options.admit) {

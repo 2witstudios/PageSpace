@@ -9,6 +9,7 @@ import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executo
 import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 import { refillEventTrigger } from '@/lib/workflows/calendar-trigger-helpers';
 import type { WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
+import { calendarTriggerDriveIsLive } from '@pagespace/lib/services/trashed-drive-workflows';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
@@ -72,6 +73,8 @@ export async function POST(req: Request) {
       .from(calendarTriggers)
       .where(and(
         lte(calendarTriggers.triggerAt, now),
+        // Left alone while its drive is in the trash; restoring the drive settles what came due meanwhile.
+        calendarTriggerDriveIsLive(),
         sql`NOT EXISTS (
           SELECT 1 FROM ${workflowRuns}
           WHERE ${workflowRuns.sourceTable} = 'calendarTriggers'

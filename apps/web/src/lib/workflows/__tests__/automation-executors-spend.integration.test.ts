@@ -38,6 +38,7 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
+import { workflowRunSteps } from '@pagespace/db/schema/workflow-run-steps';
 import { pageWebhooks } from '@pagespace/db/schema/page-webhooks';
 import { webhookTriggers, PAGE_WEBHOOK_EVENT_TYPE } from '@pagespace/db/schema/webhook-triggers';
 import { calendarEvents } from '@pagespace/db/schema/calendar';
@@ -59,7 +60,10 @@ import { POST as cronWorkflows } from '@/app/api/cron/workflows/route';
 import { POST as cronTaskTriggers } from '@/app/api/cron/task-triggers/route';
 import { POST as manualRun } from '@/app/api/workflows/[workflowId]/run/route';
 import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-executor';
+import { executeWebhookTrigger } from '@/lib/integrations/zoom/webhook-trigger-executor';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
+import { executeWorkflow, type WorkflowRunSource } from '@/lib/workflows/workflow-executor';
+import { restoreDrive } from '@pagespace/lib/services/drive-service';
 import { triggerMentionedAgentResponses } from '@/lib/channels/agent-mention-responder';
 import { encodeAutomationRef } from '@pagespace/lib/billing/automation-attribution';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
@@ -267,6 +271,113 @@ describe('SPEND-6 automations, triggers and scheduled workflows spend the drive 
       expect(await lastRun(w.taskWorkflowId)).toBeNull();
       expect((await db.select().from(taskTriggers).where(eq(taskTriggers.id, w.taskTriggerId)))[0]).toMatchObject({ isEnabled: false, lastFireError: reason });
       expect(await usageRows(w)).toEqual([]);
+    });
+  });
+
+  describe('a drive in the trash', () => {
+    const DRIVE_REASON = 'Drive moved to trash';
+    const trashDrive = (w: World) => db.update(drives).set({ isTrashed: true, trashedAt: new Date() }).where(eq(drives.id, w.productId));
+    const workflowRow = async (id: string) => (await db.select().from(workflows).where(eq(workflows.id, id)))[0];
+    const runsOf = (workflowId: string) => db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, workflowId));
+    const pressRun = (w: World) => {
+      session.userId = w.priyaId;
+      return manualRun(new Request(`https://example.com/api/workflows/${w.hourlyId}/run`, { method: 'POST' }), { params: Promise.resolve({ workflowId: w.hourlyId }) });
+    };
+    async function expectNothingSpent(w: World): Promise<void> {
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await usageRows(w)).toEqual([]);
+      expect(await liveHolds(w)).toEqual([]);
+      expect(await leadSkipReasons(w)).toEqual([]);
+    }
+
+    it('the cron leaves its schedules alone: nothing is claimed, tick after tick', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+      const due = (await workflowRow(w.hourlyId)).nextRunAt;
+
+      for (let tick = 0; tick < 2; tick++) {
+        expect((await cronWorkflows(cronRequest())).status).toBe(200);
+      }
+
+      expect(await runsOf(w.hourlyId)).toEqual([]);
+      expect(await workflowRow(w.hourlyId)).toMatchObject({ isEnabled: true, nextRunAt: due });
+      await expectNothingSpent(w);
+    });
+
+    it('a page webhook, a Zoom event and a calendar trigger that was already read as due are refused before the credit gate, and say why', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+      const [webhookTrigger] = await db.select().from(webhookTriggers).where(eq(webhookTriggers.id, w.webhookTriggerId));
+      const [calendarTrigger] = await db.select().from(calendarTriggers).where(eq(calendarTriggers.id, w.calendarTriggerId));
+      const [event] = await db.select().from(calendarEvents).where(eq(calendarEvents.id, calendarTrigger.calendarEventId));
+      const refused = { success: false, skipped: true, error: DRIVE_REASON };
+
+      expect(await executePageWebhookTrigger(webhookTrigger, { build: 'red' })).toMatchObject(refused);
+      const connection = { userId: w.marcusId } as Parameters<typeof executeWebhookTrigger>[2];
+      expect(await executeWebhookTrigger(webhookTrigger, { event: 'recording.completed', payload: {} }, connection)).toMatchObject(refused);
+      expect(await executeCalendarTrigger(calendarTrigger, event)).toMatchObject(refused);
+
+      expect(await runsOf(w.calendarWorkflowId)).toMatchObject([{ status: 'cancelled', error: DRIVE_REASON, sourceId: w.calendarTriggerId }]);
+      await expectNothingSpent(w);
+    });
+
+    it('Run is refused with a readable reason', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+
+      const response = await pressRun(w);
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({ error: 'This drive is in the trash. Restore it to run its workflows.' });
+      expect(await runsOf(w.hourlyId)).toEqual([]);
+      await expectNothingSpent(w);
+    });
+
+    it.each([
+      ['cron', null], ['manual', null], ['taskTriggers', 'source'], ['calendarTriggers', 'source'], ['webhookTriggers', 'source'],
+    ] as const)('a claimed %s run is cancelled with the reason before it is admitted or any of its steps starts', async (table, id) => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+      const admit = vi.fn();
+
+      const result = await executeWorkflow({
+        workflowId: w.hourlyId, workflowName: 'Hourly digest', driveId: w.productId, createdBy: w.marcusId, agentPageId: w.agentId,
+        prompt: '', contextPageIds: [], instructionPageId: null, timezone: 'UTC',
+        steps: [
+          { kind: 'tool', toolName: 'send_channel_message', args: { channelId: w.channelId, content: 'hi' } },
+          { kind: 'ai', prompt: 'summarize' },
+        ],
+        source: { table, id, triggerAt: table === 'manual' ? null : new Date() } as WorkflowRunSource,
+      }, { admit });
+
+      expect(result).toMatchObject({ success: false, skipped: true, error: DRIVE_REASON });
+      expect(admit).not.toHaveBeenCalled();
+      const [run, ...others] = await runsOf(w.hourlyId);
+      expect(others).toEqual([]);
+      expect(run).toMatchObject({ status: 'cancelled', error: DRIVE_REASON });
+      expect(run.endedAt).not.toBeNull();
+      expect(await db.select().from(workflowRunSteps).where(eq(workflowRunSteps.runId, run.id))).toEqual([]);
+      await expectNothingSpent(w);
+    });
+
+    it('once restored, nothing it missed runs; its next due time does, once', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await trashDrive(w);
+      await restoreDrive(w.productId);
+
+      await cronWorkflows(cronRequest());
+      expect(await runsOf(w.hourlyId)).toEqual([]);
+      expect(generateTextMock).not.toHaveBeenCalled();
+
+      await db.update(workflows).set({ nextRunAt: new Date(Date.now() - 1000) }).where(eq(workflows.id, w.hourlyId));
+      await cronWorkflows(cronRequest());
+      await cronWorkflows(cronRequest());
+      expect(await runsOf(w.hourlyId)).toMatchObject([{ status: 'success' }]);
     });
   });
 

@@ -22,6 +22,8 @@ vi.mock('@pagespace/db/schema/workflows', () => ({ workflows: { id: 'w.id' } }))
 vi.mock('@pagespace/db/schema/page-webhooks', () => ({ pageWebhooks: { id: 'pw.id', pageId: 'pw.pageId' } }));
 
 const mockExecuteWorkflow = vi.fn();
+const mockFindDriveTrashedReason = vi.hoisted(() => vi.fn<(driveId: string) => Promise<string | null>>(async () => null));
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ findDriveTrashedReason: mockFindDriveTrashedReason }));
 vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: (...args: unknown[]) => mockExecuteWorkflow(...args),
 }));
@@ -222,6 +224,14 @@ describe('executePageWebhookTrigger', () => {
     const result = await executePageWebhookTrigger(TRIGGER, ENVELOPE);
     expect(result).toMatchObject({ success: false, skipped: true });
     expect(result.error).toContain('owner_left');
+    expect(mockIsMember).not.toHaveBeenCalled();
+    expect(mockCanConsume).not.toHaveBeenCalled();
+    expect(mockExecuteWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('skips a workflow whose drive is in the trash before any guard, gate or hold', async () => {
+    mockFindDriveTrashedReason.mockResolvedValueOnce('Drive moved to trash');
+    expect(await executePageWebhookTrigger(TRIGGER, ENVELOPE)).toMatchObject({ success: false, skipped: true, error: 'Drive moved to trash' });
     expect(mockIsMember).not.toHaveBeenCalled();
     expect(mockCanConsume).not.toHaveBeenCalled();
     expect(mockExecuteWorkflow).not.toHaveBeenCalled();

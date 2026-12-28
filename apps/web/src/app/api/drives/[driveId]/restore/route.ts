@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
 import { eq } from '@pagespace/db/operators'
 import { drives } from '@pagespace/db/schema/core';
+import { passOverRunsMissedInTrash } from '@pagespace/lib/services/trashed-drive-workflows';
 import { isHomeDrive, homeDriveActionError } from '@pagespace/lib/services/drive-guards';
 import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -68,14 +69,17 @@ export async function POST(
       return NextResponse.json({ error: 'Drive is not in trash' }, { status: 400 });
     }
 
-    await db
-      .update(drives)
-      .set({
-        isTrashed: false,
-        trashedAt: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(drives.id, drive.id));
+    await db.transaction(async (tx) => {
+      await tx
+        .update(drives)
+        .set({
+          isTrashed: false,
+          trashedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(drives.id, drive.id));
+      await passOverRunsMissedInTrash(tx, drive.id);
+    });
 
     // Bring the published site (subdomain and custom domains) back AFTER the flag is clear, so the reconcile sweep
     // cannot re-hold it. Never throws; another hold (a takedown or a suspension) keeps the site offline.
