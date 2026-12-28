@@ -18,6 +18,8 @@ import { buildDocumentHtml } from './build-document';
 import { generateTranscriptSummary } from './generate-summary';
 import { extractActionItems } from './extract-action-items';
 import { automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
+import { DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 
 interface ZoomTranscriptPayload {
   event: string;
@@ -189,9 +191,9 @@ interface TranscriptEnrichment {
   actionItems: Awaited<ReturnType<typeof extractActionItems>>;
   /**
    * Set when the credit gate refused the enrichment calls, could not be checked, or
-   * reserved no drive wallet for them (SPEND-6, fail closed).
+   * reserved no drive wallet for them (SPEND-6, fail closed), and when the drive is in the trash.
    */
-  skippedReason?: GateReason | 'gate_error' | 'no_drive_wallet';
+  skippedReason?: GateReason | 'gate_error' | 'no_drive_wallet' | typeof DRIVE_TRASHED_TRIGGER_REASON;
   /** Why a named source refused, when it did — e.g. source_cap_reached once the connection owner's cap is spent ([D-OW-34]). */
   skippedRefusal?: SpendRefusal['reason'];
 }
@@ -207,7 +209,8 @@ interface TranscriptEnrichment {
  * drive's wallet only (automationSpend), run on behalf of the connection's owner, whose caps
  * bind it ([D-OW-34]) — on an org drive and on a personal drive alike, exactly as a workflow
  * does. Empty, paused or missing, it is skipped (the lead is told) before any model call; it
- * never falls to anyone's own credits.
+ * never falls to anyone's own credits. A drive in the trash spends nothing either: its page is
+ * still filed, and is there when the drive is restored.
  */
 async function enrichTranscript(
   connection: ZoomConnection,
@@ -222,6 +225,10 @@ async function enrichTranscript(
   const billing = { userId: connection.userId, spend: automationSpend(targetDriveId) };
   let hold: Awaited<ReturnType<typeof acquireUserCreditHold>>;
   try {
+    if (await findDriveTrashedReason(targetDriveId)) {
+      loggers.api.info('Zoom webhook: AI enrichment skipped (drive in the trash)', { userId: connection.userId, driveId: targetDriveId });
+      return { summary: '', actionItems: [], skippedReason: DRIVE_TRASHED_TRIGGER_REASON };
+    }
     // A destination that vanished since the connection was set up is a gate that cannot be checked.
     if (!(await lookupDriveBillingFacts(targetDriveId))) throw new Error(`destination drive ${targetDriveId} not found`);
     hold = await acquireUserCreditHold(billing.userId, {

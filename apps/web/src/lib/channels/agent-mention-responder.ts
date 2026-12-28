@@ -22,6 +22,7 @@ import {
 } from '@/lib/ai/core/command-processor';
 import { planCommandExecutions } from '@/lib/ai/core/command-resolver';
 import { gateCommandPlansForAgent } from '@/lib/ai/core/agent-skill-gate';
+import { agentRunSkillSettings } from '@/lib/commands/agent-skill-settings-loader';
 import { agentSkillSettings, type AgentSkillSettings } from '@pagespace/lib/commands/skill-access';
 import { commandsForModel } from '@/lib/ai/core/command-model-policy';
 import { agentRunModel, toolModelContext, type AgentRunModel } from '@/lib/ai/core/tool-model-context';
@@ -62,7 +63,7 @@ export interface MentionedAgent {
   id: string;
   title: string;
   enabledTools: string[] | null;
-  /** The agent's skill settings: a chip in the mention reaches it only if allowed (skill-access). */
+  /** The agent's stored skill settings. What a chip in the mention answers to also depends on the sender (agentRunSkillSettings). */
   skills: AgentSkillSettings;
   /** Whether this agent's configured model (falling back to DEFAULT_MODEL) supports vision. */
   hasVision: boolean;
@@ -826,7 +827,7 @@ export async function triggerMentionedAgentResponses(
             // POL-8: a command's pages reach this agent's model only when their org allows the model its reply runs —
             // and, on the sender's own key, never from an org's drive (ADR 0009 I6). Judged once the gate decided the key.
             const agentCommands = await commandsForModel(
-              gateCommandPlansForAgent(commandPlans, agent.skills),
+              gateCommandPlansForAgent(commandPlans, await agentRunSkillSettings({ id: agent.id, ...agent.skills }, params.sender.userId)),
               toolModelContext({ ...agent.runModel, keySource: hold.keySource }),
             );
             const commandContext = agentCommands.prompt;

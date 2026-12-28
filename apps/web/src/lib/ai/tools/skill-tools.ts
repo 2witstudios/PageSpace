@@ -54,10 +54,10 @@ function planToResult(plan: CommandExecutionPlan, name: string): string {
 }
 
 /**
- * The skill access this load answers to. A chat turn and a consult hand it
- * over precomputed. Any other path that runs a PAGE agent (workflows, the
- * completions API) answers to that agent's stored settings, with its tool
- * allowlist standing in for its tools — never to full access.
+ * The skill access this load answers to. Every path that runs a page agent
+ * hands it over precomputed (page chat, voice, agentRunSkillAccess). One that
+ * did not answers to that agent's stored settings, with its tool allowlist
+ * standing in for its tools — never to full access.
  * Full access is for the Global Assistant and the owner's Imago only.
  */
 async function skillAccessFor(

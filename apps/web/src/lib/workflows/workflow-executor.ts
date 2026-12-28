@@ -21,6 +21,7 @@ import { spawnSession, createConversationInSession, endSession } from '@/lib/age
 import { buildTimestampSystemPrompt } from '@/lib/ai/core/timestamp-utils';
 import { DEFAULT_PROVIDER, DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
+import { agentRunSkillAccess } from '@/lib/commands/agent-skill-settings-loader';
 import { messageRepository } from '@/lib/repositories/message-repository';
 import { buildAssistantPersistencePayloadFromSteps } from '@/lib/ai/core/persistAssistantParts';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
@@ -1040,6 +1041,8 @@ async function runExecution(
         agentPageId: agent.id,
         agentTitle: agent.title ?? undefined,
       },
+      // Whoever this run acts as: the person who pressed Run, else the workflow's creator.
+      skillAccess: await agentRunSkillAccess(agent, { userId: agentActor.userId, toolNames: Object.keys(availableTools) }),
       locationContext: {
         currentPage: {
           id: agent.id,

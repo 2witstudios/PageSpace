@@ -65,8 +65,8 @@ export interface ToolExecutionContext {
   enabledTools?: string[] | null;
 
   // The skills this agent may load (listPermittedSkills): its owner's skill
-  // settings and the tools it can reach this turn. A consult sets the consulted
-  // agent's own, never the caller's (consultedAgentSkillAccess). Absent = full access (the
+  // settings and the tools it can reach this turn. Every run of a page agent sets that
+  // agent's own, never a caller's (agentRunSkillAccess). Absent = full access (the
   // Global Assistant, Imago, and contexts with no agent behind them).
   skillAccess?: {
     settings: AgentSkillSettings;
