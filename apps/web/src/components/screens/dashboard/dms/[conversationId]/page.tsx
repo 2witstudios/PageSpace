@@ -18,9 +18,10 @@ import type { FileAttachment } from '@/hooks/useAttachmentUpload';
 import { MessageAttachments } from '@/components/shared/MessageAttachments';
 import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
-import { reconcileOptimistic, sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
-import { mergeSnapshot } from '@/lib/messages/merge-snapshot';
-import { hideDeleted, isGone, isOnScreen, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
+import { sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
+import { useMessageHistory } from '@/hooks/useMessageHistory';
+import { LoadOlderMessages } from '@/components/messages/LoadOlderMessages';
+import { hideDeleted, isGone, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 import { MessageReactions, type Reaction } from '@/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/components/shared/MessageHoverToolbar';
 import { RichText, addHardLineBreaks } from '@/components/messages/RichText';
@@ -29,7 +30,7 @@ import type { AttachmentMeta } from '@/lib/attachment-utils';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useSocket } from '@/hooks/useSocket';
-import { DM_ROOM, useRoom, useSocketEvent } from '@/imago/realtime/realtime-provider';
+import { DM_ROOM, useRoom } from '@/imago/realtime/realtime-provider';
 import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { mayKeepFor } from '@/lib/auth/current-person';
 import { refetchNotificationsIfMarkedRead } from '@/stores/useNotificationStore';
@@ -47,7 +48,7 @@ import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
 import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
 import { cn } from '@/lib/utils';
 import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
-import { unreadMarkerOf, type UnreadMarker } from '@/lib/messages/unread-divider';
+import { unreadMarkerOf } from '@/lib/messages/unread-divider';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 
 interface MessageAttachmentBearing {
@@ -112,10 +113,9 @@ interface Message extends UnsavedMarks {
 
 interface MessagesResponse {
   messages: Message[];
+  nextCursor?: string | null;
   notificationsMarkedRead?: number;
 }
-
-type MessagesChange = (messages: Message[]) => Message[];
 
 interface DmConversation {
   id: string;
@@ -138,12 +138,6 @@ export default function InboxDMPage() {
   const params = useParams();
   const conversationId = params.conversationId as string;
   const { user } = useAuth();
-  const [held, setMessages] = useState<Message[]>([]);
-  // This conversation's only: until its own are loaded, or when a send answers late, `held` has another's.
-  const messages = useMemo(
-    () => held.filter((m) => m.conversationId === conversationId && isOnScreen(m)),
-    [held, conversationId],
-  );
   const { draft: inputValue, setDraft: setInputValue, clearDraft: clearInputDraft } = useDraft(
     conversationId ? buildDraftKey('dm', conversationId) : '',
   );
@@ -182,8 +176,6 @@ export default function InboxDMPage() {
     // cannot leak its messageId into the next conversation's POST.
     setQuotedMessageId(null);
     setActiveQuotedSnapshot(null);
-    unreadTaken.current = false;
-    setUnreadMarker(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [conversationId]);
 
@@ -201,86 +193,21 @@ export default function InboxDMPage() {
 
   const conversation = conversationData?.conversation;
 
-  // Fetch messages
-  const messagesUrl = conversationId ? `/api/messages/${conversationId}` : null;
-  const { data: messagesData, mutate: mutateMessages } = useSWR<MessagesResponse>(
-    messagesUrl,
-    fetcher,
-    {
-      refreshInterval: 0,
-    }
-  );
-
-  // The changes made to the list since a refresh went out. Its answer may predate them, so they are
-  // made again on top of it; each one is safe to make twice. Null while no refresh is out.
-  const changesSinceRefresh = useRef<MessagesChange[] | null>(null);
-  const changeMessages = useCallback((change: MessagesChange) => {
-    changesSinceRefresh.current?.push(change);
-    setMessages(change);
-  }, []);
-
-  /** Puts the server's list on screen, keeping this conversation's unfinished sends. */
-  const showSnapshot = useCallback((snapshot: Message[], since: readonly MessagesChange[] = []) => {
-    setMessages((prev) => since.reduce(
-      (list, change) => change(list),
-      mergeSnapshot(prev.filter((m) => m.conversationId === conversationId), snapshot, senderOf, looksLikeSameSend),
-    ));
-  }, [conversationId]);
-
-  // The answer a refresh has already put on screen, with what happened since.
-  const shownRefresh = useRef<MessagesResponse | null>(null);
-  useEffect(() => {
-    if (messagesData?.messages && messagesData !== shownRefresh.current) showSnapshot(messagesData.messages);
-  }, [messagesData, showSnapshot]);
-
-  // A refresh still out belongs to the conversation it was asked for.
-  useEffect(() => () => { changesSinceRefresh.current = null; }, [conversationId]);
-
-  // The join goes out before the refresh below asks, but realtime enters the room only after its own
-  // access check and does not say when. A message stored after the refresh has read the list and before
-  // that check ends is in neither; the next refetch (focus, reconnect, reopening) shows it.
   useRoom(DM_ROOM, user ? conversationId : null);
+  const { messages, opened, hasMore, loadingOlder, loadOlder, changeMessages, changeWhile, addPending, confirm, receive } =
+    useMessageHistory<Message, MessagesResponse>(conversationId ? `/api/messages/${conversationId}` : null, {
+      authorOf: senderOf,
+      looksLikeSameSend,
+      // The GET marks the conversation read server-side; when it actually cleared unread notifications, refetch
+      // so the bell/nav badge correct without a page reload (useSidebarBadges watches unreadCount for this).
+      onLatest: (answer) => refetchNotificationsIfMarkedRead(answer.notificationsMarkedRead),
+      // Nothing tells that the other one has read a message.
+      refreshOnFocus: true,
+    });
 
-  // Whatever was sent, edited or deleted while the socket was down is never sent again: ask for the list.
-  const refreshMessages = async () => {
-    // The load still in flight is the server's answer.
-    if (!messagesUrl || !messagesData) return;
-    const since: MessagesChange[] = [];
-    changesSinceRefresh.current = since;
-    try {
-      const fresh: MessagesResponse = await fetcher(messagesUrl);
-      if (changesSinceRefresh.current !== since) return;
-      shownRefresh.current = fresh;
-      showSnapshot(fresh.messages, since);
-      refetchNotificationsIfMarkedRead(fresh.notificationsMarkedRead);
-      // Also drops a focus refetch that is still out and would bring back an older list.
-      void mutateMessages(fresh, { revalidate: false });
-    } catch {
-      // SWR asks again, with its own retries.
-      if (changesSinceRefresh.current === since) void mutateMessages();
-    } finally {
-      if (changesSinceRefresh.current === since) changesSinceRefresh.current = null;
-    }
-  };
-  useSocketEvent('connect', () => void refreshMessages());
-
-  // The "N new" divider marks what was unread when the conversation opened. The GET
-  // reports messages as they were before it marked them read, so the first load is
-  // taken once; a later revalidation would read them all as read.
-  const [unreadMarker, setUnreadMarker] = useState<UnreadMarker | null>(null);
-  const unreadTaken = useRef(false);
-  useEffect(() => {
-    if (unreadTaken.current || !messagesData?.messages || !user?.id) return;
-    unreadTaken.current = true;
-    setUnreadMarker(unreadMarkerOf(messagesData.messages, user.id));
-  }, [messagesData, user?.id]);
-
-  // The GET above marks the conversation read server-side; when it actually
-  // cleared unread notifications, refetch so the bell/nav badge correct
-  // without a page reload (useSidebarBadges watches unreadCount for this).
-  useEffect(() => {
-    refetchNotificationsIfMarkedRead(messagesData?.notificationsMarkedRead);
-  }, [messagesData?.notificationsMarkedRead]);
+  // The "N new" divider marks what was unread when the conversation opened: the GET reports messages as they
+  // were before it marked them read.
+  const unreadMarker = useMemo(() => (opened ? unreadMarkerOf(opened.messages, user?.id) : null), [opened, user?.id]);
 
   // Live updates from the room
   useEffect(() => {
@@ -293,9 +220,7 @@ export default function InboxDMPage() {
       // pollute the live DM view of older clients.
       if (message.parentId) return;
       if (message.conversationId === conversationId) {
-        changeMessages((prev) =>
-          reconcileOptimistic(prev, message, senderOf, looksLikeSameSend),
-        );
+        receive(message);
 
         if (message.senderId !== user.id) {
           patch<{ success: boolean; notificationsMarkedRead: number }>(`/api/messages/${conversationId}`)
@@ -380,7 +305,7 @@ export default function InboxDMPage() {
       socket.off('message_edited', handleMessageEdited);
       socket.off('message_deleted', handleMessageDeleted);
     };
-  }, [conversationId, user, socket, changeMessages]);
+  }, [conversationId, user, socket, changeMessages, receive]);
 
   const handleAddReaction = useCallback(async (messageId: string, emoji: string) => {
     if (!user) return;
@@ -395,20 +320,22 @@ export default function InboxDMPage() {
       user: { id: user.id, name: user.name || 'You' },
     };
 
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId) return m;
-        return {
-          ...m,
-          reactions: [...(m.reactions || []), optimisticReaction],
-        };
-      })
-    );
-
     try {
-      await post(`/api/messages/${conversationId}/${messageId}/reactions`, { emoji });
+      await changeWhile(
+        (prev) =>
+          prev.map((m) => {
+            if (m.id !== messageId) return m;
+            // Made again over a refresh, the server's list may already have it.
+            if (m.reactions?.some((r) => r.emoji === emoji && r.userId === user.id)) return m;
+            return {
+              ...m,
+              reactions: [...(m.reactions || []), optimisticReaction],
+            };
+          }),
+        () => post(`/api/messages/${conversationId}/${messageId}/reactions`, { emoji }),
+      );
     } catch {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== messageId) return m;
           return {
@@ -419,34 +346,29 @@ export default function InboxDMPage() {
       );
       toast.error('Failed to add reaction');
     }
-  }, [conversationId, user]);
+  }, [conversationId, user, changeMessages, changeWhile]);
 
   const handleRemoveReaction = useCallback(async (messageId: string, emoji: string) => {
     if (!user) return;
 
     let removed: Reaction | undefined;
-    setMessages((prev) =>
-      prev.map((m) => {
-        if (m.id !== messageId) return m;
-        const next = (m.reactions || []).filter((r) => {
-          if (r.emoji === emoji && r.userId === user.id) {
-            removed = r;
-            return false;
-          }
-          return true;
-        });
-        return { ...m, reactions: next };
-      })
-    );
-
     try {
-      await del(`/api/messages/${conversationId}/${messageId}/reactions`, { emoji });
+      await changeWhile(
+        (prev) =>
+          prev.map((m) => {
+            if (m.id !== messageId) return m;
+            const isIt = (r: Reaction) => r.emoji === emoji && r.userId === user.id;
+            removed ??= m.reactions?.find(isIt);
+            return { ...m, reactions: (m.reactions || []).filter((r) => !isIt(r)) };
+          }),
+        () => del(`/api/messages/${conversationId}/${messageId}/reactions`, { emoji }),
+      );
     } catch {
       if (removed) {
         const restored = removed;
-        setMessages((prev) =>
+        changeMessages((prev) =>
           prev.map((m) =>
-            m.id === messageId
+            m.id === messageId && !m.reactions?.some((r) => r.id === restored.id)
               ? { ...m, reactions: [...(m.reactions || []), restored] }
               : m
           )
@@ -454,25 +376,29 @@ export default function InboxDMPage() {
       }
       toast.error('Failed to remove reaction');
     }
-  }, [conversationId, user]);
+  }, [conversationId, user, changeMessages, changeWhile]);
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
     const edit = createId();
     const editedAt = new Date().toISOString();
-    changeMessages((prev) => showEdit(prev, messageId, edit, { content, isEdited: true, editedAt }));
     setEditingMessageId(null);
     try {
-      await patch(`/api/messages/${conversationId}/${messageId}`, { content });
+      await changeWhile(
+        (prev) => showEdit(prev, messageId, edit, { content, isEdited: true, editedAt }),
+        () => patch(`/api/messages/${conversationId}/${messageId}`, { content }),
+      );
     } catch {
       changeMessages((prev) => undoEdit(prev, messageId, edit));
       toast.error('Failed to edit message');
     }
-  }, [conversationId, changeMessages]);
+  }, [conversationId, changeMessages, changeWhile]);
 
   const handleDeleteMessage = useCallback(async (messageId: string) => {
-    changeMessages((prev) => hideDeleted(prev, messageId));
     try {
-      await del(`/api/messages/${conversationId}/${messageId}`, {});
+      await changeWhile(
+        (prev) => hideDeleted(prev, messageId),
+        () => del(`/api/messages/${conversationId}/${messageId}`, {}),
+      );
       changeMessages((prev) => withoutMessage(prev, messageId));
     } catch (error) {
       if (isGone(error)) {
@@ -482,7 +408,7 @@ export default function InboxDMPage() {
       changeMessages((prev) => undoDelete(prev, messageId));
       toast.error('Failed to delete message');
     }
-  }, [conversationId, changeMessages]);
+  }, [conversationId, changeMessages, changeWhile]);
 
   const handleStartQuote = useCallback((m: Message) => {
     if (m.id.startsWith('temp-')) return;
@@ -564,7 +490,7 @@ export default function InboxDMPage() {
       // immediately; the server's enriched payload will replace it.
       quotedMessage: activeQuoteSnapshot ?? null,
     };
-    setMessages((prev) => [...prev, optimistic]);
+    addPending(optimistic);
 
     try {
       const body: {
@@ -582,15 +508,11 @@ export default function InboxDMPage() {
       }
       const response = await post<{ message?: Message }>(`/api/messages/${conversationId}`, body);
       const persistedMessage = response.message;
-      if (persistedMessage) {
-        changeMessages((prev) =>
-          reconcileOptimistic(prev, persistedMessage, senderOf, looksLikeSameSend),
-        );
-      }
+      if (persistedMessage) confirm(persistedMessage);
     } catch (error) {
       toast.error('Failed to send message');
       console.error('Error sending message:', error);
-      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      changeMessages((prev) => prev.filter((m) => m.id !== tempId));
       // Someone else's field now.
       if (!mayKeepFor(user.id)) return;
       // To this conversation's draft, wherever the viewer is by now.
@@ -724,6 +646,7 @@ export default function InboxDMPage() {
       <div className="flex-grow overflow-hidden relative">
         <Conversation className="h-full">
           <ConversationContent className="max-w-4xl mx-auto p-4">
+            <LoadOlderMessages hasMore={hasMore} loading={loadingOlder} onLoad={loadOlder} />
             {messages.map((message, i) => {
               const isOwnMessage = message.senderId === user?.id;
               const senderName = isOwnMessage ? 'You' : displayName;

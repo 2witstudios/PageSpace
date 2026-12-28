@@ -3,9 +3,11 @@ import { createElement, useState, type ReactNode } from 'react';
 import { act } from 'react';
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { SWRConfig } from 'swr';
 import { click, mount, press, typeInto, unmountAll } from '@/imago/ui/test-support/dom';
 import { del, patch } from '@/lib/auth/auth-fetch';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+import { connectSocket, dropSocket } from '@/test/realtime-mocks';
+import { createMockSocket } from '@/test/socket-mocks';
 import { useSocketStore } from '@/stores/useSocketStore';
 import { useThreadInboxStore } from '@/stores/useThreadInboxStore';
 import { useThreadPanelStore } from '@/stores/useThreadPanelStore';
@@ -90,6 +92,10 @@ const listing = (overrides: Partial<Listing> = {}): Listing => ({
   ...overrides,
 });
 
+/** The tab's one connection, which the panel hears of a reconnect from. */
+const tab = createMockSocket();
+const realtime = { socket: () => tab, disconnect: () => {} };
+
 const parentSlot = createElement('p', null, 'Parent post body');
 
 const renderPanel = (
@@ -100,10 +106,8 @@ const renderPanel = (
   const onClose = vi.fn();
   const fetcher = vi.fn(async () => data);
   mount(
-    createElement(
-      SWRConfig,
-      { value: { provider: () => new Map(), dedupingInterval: 0 } },
-      host(createElement(ThreadPanel, {
+    <RealtimeProvider client={realtime}>
+      {host(createElement(ThreadPanel, {
         source: 'channel',
         contextId: 'page-1',
         parentId: 'root-1',
@@ -120,8 +124,8 @@ const renderPanel = (
         onClose,
         fetcher,
         ...overrides,
-      })),
-    ),
+      }))}
+    </RealtimeProvider>,
   );
   return { onClose, fetcher };
 };
@@ -451,7 +455,8 @@ describe('ThreadPanel text of a reply being edited', () => {
     clickOn('Edit reply');
     typeInto(field() as HTMLTextAreaElement, 'My reply, longer');
     fetcher.mockResolvedValue({ ...mine, messages: [...mine.messages, { ...CHANNEL_REPLY, id: 'missed', content: 'Sent while away' }] });
-    act(() => listeners.get('connect')?.({}));
+    act(() => dropSocket(tab));
+    act(() => connectSocket(tab));
     await flush();
     assert({
       given: 'a reply sent while the socket was down, and an edit open when it reconnects',
@@ -561,10 +566,10 @@ describe('ThreadPanel, a change the server refuses', () => {
       return createElement(ThreadPanel, {
         source: 'channel', contextId: 'page-1', parentId, currentUserId: 'me', driveId: 'd', parentSlot,
         resolveAuthor: () => ({ name: 'Member', image: null }), contextLabel: '#x', alsoSendToParentLabel: 'x', onClose: () => {},
-        fetcher: async (url: string) => listing({ messages: threads.get(url.split('parentId=')[1]) ?? [] }),
+        fetcher: async (url: string) => listing({ messages: threads.get(new URL(url, 'http://x.test').searchParams.get('parentId') ?? '') ?? [] }),
       });
     };
-    mount(createElement(SWRConfig, { value: { provider: () => new Map(), dedupingInterval: 0 } }, createElement(Host)));
+    mount(<RealtimeProvider client={realtime}><Host /></RealtimeProvider>);
     await flush();
   };
   const save = (text: string) => {
@@ -664,14 +669,32 @@ describe('ThreadPanel, a change the server refuses', () => {
     await flush();
     await refuse();
     const open = [replies(), document.body.textContent?.includes('Failed')];
-    // Its replies as this page holds them, before the server is asked again.
-    threads.delete('root-1');
     showThread('root-1');
+    await flush();
     assert({
       given: 'an edit refused once another thread is open',
-      should: 'say nothing there, and undo it in the thread it was made in',
+      should: 'say nothing there, and show the old text in the thread it was made in',
       actual: [open, replies()],
       expected: [[['Another thread'], false], ['Screens are in the doc', 'My reply', 'Last']],
+    });
+  });
+
+  test('after coming back to its thread, an edit still on its way is shown, and undone', async () => {
+    const { request, refuse } = refusal();
+    vi.mocked(patch).mockReturnValueOnce(request);
+    await openThread();
+    save('Changed');
+    showThread('root-2');
+    await flush();
+    showThread('root-1');
+    await flush();
+    const back = replies()[1];
+    await refuse();
+    assert({
+      given: 'an edit not yet answered, another thread and back, and then a refusal',
+      should: 'show the edit until it is refused',
+      actual: [back, replies()[1]],
+      expected: ['Changed', 'My reply'],
     });
   });
 

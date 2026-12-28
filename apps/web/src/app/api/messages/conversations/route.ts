@@ -7,7 +7,6 @@ import { loggers } from '@pagespace/lib/logging/logger-config'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isEmailVerified } from '@pagespace/lib/auth/verification-utils';
 import { decryptUsersByIdOnce } from '@pagespace/lib/auth/user-repository';
-import { pageOf } from '@pagespace/lib/services/message-cursor';
 import { usersShareDrive } from '@pagespace/lib/permissions/permissions';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { toISOTimestamp } from '@/lib/utils/timestamp';
@@ -101,7 +100,10 @@ export async function GET(request: Request) {
       LEFT JOIN unread_counts uc ON uc."conversationId" = cd.id
       ORDER BY cd."lastMessageAt" DESC NULLS LAST, cd.id DESC
     `);
-    const { messages: rows, hasMore, nextCursor } = pageOf(conversationDetails.rows, limit);
+    // One row more than the page was asked for, to know whether there is another.
+    const rows = conversationDetails.rows.slice(0, limit);
+    const hasMore = conversationDetails.rows.length > limit;
+    const nextCursor = hasMore ? rows[limit - 1].cursor : null;
 
     // Decrypt PII at the edge so the DM list shows plaintext name/email —
     // batched once per request per unique counterpart, not once per row.

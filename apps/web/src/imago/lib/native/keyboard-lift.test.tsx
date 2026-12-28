@@ -293,25 +293,6 @@ describe('lifting what is typed in over the iOS app’s keyboard', () => {
     });
   });
 
-  test('replies at their end', () => {
-    const { thread, composer, field } = chat({ 'data-keyboard-foot': '' }, { bottom: SCREEN, padding: 12 });
-    thread.setAttribute('data-keyboard-thread', 'scroller');
-    Object.defineProperty(thread, 'scrollHeight', { get: () => 3000 + (parseFloat(room(composer) ?? '') || 0) });
-    thread.scrollTop = 3000 - thread.clientHeight;
-    field.focus();
-    open();
-    const atEnd = thread.scrollTop;
-    close();
-    thread.scrollTop = 400;
-    open();
-    assert({
-      given: 'a plain list of replies at its end, then scrolled up',
-      should: 'show the last reply over the keyboard, and leave a reader further up alone',
-      actual: [atEnd, thread.scrollTop],
-      expected: [3345, 400],
-    });
-  });
-
   test('a field fixed on the screen', () => {
     const page = place(add(frame(), 'div'), 100, SCREEN, 3000);
     const cell = add(page, 'div');

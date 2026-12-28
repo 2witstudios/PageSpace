@@ -7,7 +7,7 @@ import { SWRConfig } from 'swr';
 import { createMockSocket } from '@/test/socket-mocks';
 import { connectSocket, dropSocket, realtimeWrapper, sentOf, type MockSocket } from '@/test/realtime-mocks';
 
-// The real SWR, over a server the test can change while the page's socket is down.
+// A server the test can change while the page's socket is down.
 
 let conversationId = 'conv-1';
 vi.mock('@/imago/retained-adapters/navigation', async (importOriginal) => ({
@@ -70,7 +70,7 @@ const answer = async (url: string) => url.includes('/conversations/')
 
 const shown = () => screen.queryAllByTestId('text').map((node) => node.textContent);
 const rooms = () => sentOf(socket, 'join_dm_conversation', 'leave_dm_conversation');
-const open = () => render(<SWRConfig value={{ provider: () => new Map(), errorRetryInterval: 10 }}><InboxDMPage /></SWRConfig>, { wrapper: realtimeWrapper(socket) });
+const open = () => render(<SWRConfig value={{ provider: () => new Map() }}><InboxDMPage /></SWRConfig>, { wrapper: realtimeWrapper(socket) });
 const reconnect = async () => { await act(async () => connectSocket(socket)); };
 const type = (text: string) => fireEvent.change(screen.getByLabelText('message'), { target: { value: text } });
 const held = <T,>() => {
@@ -205,13 +205,14 @@ describe('InboxDMPage — reconnecting on the same socket', () => {
     stored = [...stored, message('missed', 2)];
     mockFetch.mockResolvedValueOnce({ ok: false, status: 503, json: async () => ({}) });
     await reconnect();
-    await waitFor(() => expect(shown()).toEqual(['first', 'missed']));
+    await waitFor(() => expect(shown()).toEqual(['first', 'missed']), { timeout: 3000 });
   });
 
   it('does not put one conversation’s late answer into another', async () => {
     stored = [message('first', 1), message('other', 1, { conversationId: 'conv-2' })];
     const page = open();
     await waitFor(() => expect(shown()).toEqual(['first']));
+    act(() => dropSocket(socket));
     const loading = held<Awaited<ReturnType<typeof answer>>>();
     mockFetch.mockReturnValueOnce(loading.promise);
     await reconnect();

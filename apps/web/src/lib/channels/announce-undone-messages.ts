@@ -3,17 +3,10 @@ import { inArray } from '@pagespace/db/operators';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import type { MessageRestoredPayload } from './message-restored';
 
 /** How many are sent at a time: a rollback to a point can go through hundreds of messages. */
 const BATCH = 10;
-
-/** A channel message that an undo or redo brought back or changed. A tab of an older build ignores the event. */
-export interface MessageRestoredPayload {
-  messageId: string;
-  channelId: string;
-  /** The thread it is a reply in. */
-  parentId: string | null;
-}
 
 /**
  * Tells the open channels about the channel messages among those an undo or redo went through, once it is committed.

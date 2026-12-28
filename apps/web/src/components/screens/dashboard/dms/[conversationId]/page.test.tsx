@@ -72,12 +72,13 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
   post: (url: string, body?: unknown) => mockPost(url, body),
   patch: (url: string, body?: unknown) => mockPatch(url, body),
   del: (url: string, body?: unknown) => mockDel(url, body),
-  fetchWithAuth: vi.fn(async () => ({ ok: true, json: async () => ({}) })),
+  fetchWithAuth: vi.fn(async (url: string) => ({ ok: true, json: async () => (url === '/api/messages/conv-1' ? storedMessages : {}) })),
 }));
 
 // SWR — return controllable data per URL
-type SwrData = { messages: unknown[] } | { conversation: unknown } | undefined;
-let swrMessages: SwrData = { messages: [] };
+type SwrData = { conversation: unknown };
+/** What the server has of the conversation. */
+let storedMessages: { messages: unknown[] } = { messages: [] };
 const swrConversation: SwrData = {
   conversation: {
     id: 'conv-1',
@@ -98,7 +99,7 @@ vi.mock('swr', () => ({
   default: (key: string | null) => {
     if (!key) return { data: undefined };
     if (key.includes('/conversations/')) return { data: swrConversation };
-    return { data: swrMessages };
+    return { data: undefined };
   },
 }));
 
@@ -210,7 +211,7 @@ describe('InboxDMPage — attachments', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     Object.keys(socketHandlers).forEach((k) => delete socketHandlers[k]);
-    swrMessages = { messages: [] };
+    storedMessages = { messages: [] };
     lastChannelInputPropsRef.current = null;
   });
 
@@ -282,7 +283,7 @@ describe('InboxDMPage — attachments', () => {
   });
 
   it('sendWithoutAttachment_postsBodyOmitsFileFields', async () => {
-    swrMessages = { messages: [] };
+    storedMessages = { messages: [] };
     await act(async () => {
       renderPage();
     });
@@ -307,7 +308,7 @@ describe('InboxDMPage — attachments', () => {
   it('given the other participant is an AI agent account, should mark the conversation heading and their messages (Phase 2b)', async () => {
     const otherUser = (swrConversation as { conversation: { otherUser: Record<string, unknown> } }).conversation.otherUser;
     otherUser.accountType = 'agent';
-    swrMessages = {
+    storedMessages = {
       messages: [
         {
           id: 'msg-agent', conversationId: 'conv-1', senderId: 'user-other', content: 'hello from the agent',
@@ -329,7 +330,7 @@ describe('InboxDMPage — attachments', () => {
   });
 
   it('given a human other participant, should not mark anything', async () => {
-    swrMessages = { messages: [] };
+    storedMessages = { messages: [] };
     await act(async () => {
       renderPage();
     });
@@ -337,7 +338,7 @@ describe('InboxDMPage — attachments', () => {
   });
 
   it('renders the current user avatar for own DM messages', async () => {
-    swrMessages = {
+    storedMessages = {
       messages: [
         {
           id: 'msg-own',
@@ -364,7 +365,7 @@ describe('InboxDMPage — attachments', () => {
   });
 
   it('renderMessage_withFileId_rendersMessageAttachment', async () => {
-    swrMessages = {
+    storedMessages = {
       messages: [
         {
           id: 'm1',
@@ -395,7 +396,7 @@ describe('InboxDMPage — attachments', () => {
   });
 
   it('renderMessage_withoutFileId_doesNotRenderMessageAttachment', async () => {
-    swrMessages = {
+    storedMessages = {
       messages: [
         {
           id: 'm2',

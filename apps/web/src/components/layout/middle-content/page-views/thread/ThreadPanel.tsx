@@ -12,6 +12,9 @@
  *   - Channel replies: GET/POST /api/channels/<contextId>/messages?parentId=<root>
  *   - DM replies:      GET/POST /api/messages/<contextId>?parentId=<root>
  *
+ * It opens at the newest replies, as the channel or DM beside it does, and older ones are loaded above
+ * them (useMessageHistory).
+ *
  * Realtime: subscribes to the same channel/DM room the page already joined
  * and filters incoming new_message / new_dm_message by parentId === root.
  * The page is responsible for parent-footer reply-count updates;
@@ -23,7 +26,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import useSWR, { useSWRConfig } from 'swr';
 import { AgentOrb } from '@/imago/ui/metal/agent-orb/agent-orb';
 import { Bell, BellOff, Check, X } from 'lucide-react';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -39,6 +41,9 @@ import { createId } from '@paralleldrive/cuid2';
 import { MessageInput } from '@/components/shared/MessageInput';
 import { MessageReactions, type Reaction } from '@/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/components/shared/MessageHoverToolbar';
+import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai/ui/conversation';
+import { LoadOlderMessages } from '@/components/messages/LoadOlderMessages';
+import { useMessageHistory } from '@/hooks/useMessageHistory';
 import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { mayKeepFor } from '@/lib/auth/current-person';
 import { useSocketStore } from '@/stores/useSocketStore';
@@ -49,7 +54,9 @@ import { useMobileKeyboard } from '@/hooks/useMobileKeyboard';
 import { cn } from '@/lib/utils';
 import { useDraft } from '@/hooks/useDraft';
 import { buildDraftKey, putBack } from '@/lib/draft/draft';
-import { hideDeleted, isGone, isOnScreen, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
+import type { MessageRestoredPayload } from '@/lib/channels/message-restored';
+import { sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
+import { hideDeleted, isGone, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 import { AgentBadge } from '@/components/shared/AgentBadge';
 
 export type ThreadSource = 'channel' | 'dm';
@@ -115,9 +122,8 @@ export interface ThreadPanelProps {
   alsoSendToParentLabel: string;
   onClose: () => void;
   /**
-   * Test seam: lets tests inject a synchronous fetcher / SWR stub so the
-   * harness does not need to wire up a global fetcher. Production callers
-   * leave this undefined.
+   * Test seam: lets tests inject a synchronous fetcher so the harness does
+   * not need to wire up a global one. Production callers leave this undefined.
    */
   fetcher?: (url: string) => Promise<unknown>;
 }
@@ -165,20 +171,20 @@ interface RawReply extends UnsavedMarks {
   file?: FileRelation | null;
   reactions?: Reaction[];
   parentId?: string | null;
+  /** Names an unfinished send; the server echoes it and never stores it. */
+  clientNonce?: string;
 }
 
-const defaultFetcher = async (url: string) => {
-  const res = await fetchWithAuth(url);
-  if (!res.ok) {
-    throw new Error(`Failed to fetch: ${res.status}`);
-  }
-  return res.json();
-};
+const authorIdOf = (reply: RawReply) => reply.userId ?? reply.senderId ?? null;
+
+/** For an answer without the nonce, from a server that predates it. */
+const looksLikeSameSend = (pending: RawReply, confirmed: RawReply) =>
+  pending.content === confirmed.content && sameAttachmentBatch(pending, confirmed);
 
 const buildListUrl = (source: ThreadSource, contextId: string, parentId: string) =>
   source === 'channel'
-    ? `/api/channels/${contextId}/messages?parentId=${encodeURIComponent(parentId)}`
-    : `/api/messages/${contextId}?parentId=${encodeURIComponent(parentId)}`;
+    ? `/api/channels/${contextId}/messages?parentId=${encodeURIComponent(parentId)}&order=newest`
+    : `/api/messages/${contextId}?parentId=${encodeURIComponent(parentId)}&order=newest`;
 
 const buildPostUrl = (source: ThreadSource, contextId: string) =>
   source === 'channel'
@@ -193,7 +199,7 @@ const normalizeReply = (raw: RawReply): ThreadReply => ({
   // Channel rows carry { userId, user }; DM rows carry { senderId, sender }.
   // The two pairs travel together — a row never has `user` from one side and
   // `senderId` from the other. The fallback chains below assume that invariant.
-  authorId: raw.userId ?? raw.senderId ?? null,
+  authorId: authorIdOf(raw),
   authorName: raw.user?.name ?? raw.sender?.name ?? raw.aiMeta?.senderName ?? null,
   authorImage: raw.user?.image ?? raw.sender?.image ?? null,
   authorAccountType: raw.user?.accountType ?? raw.sender?.accountType ?? null,
@@ -237,9 +243,10 @@ export function ThreadPanel({
   const { draft, setDraft, clearDraft } = useDraft(
     buildDraftKey(source, contextId, parentId),
   );
-  const [optimisticReplies, setOptimisticReplies] = useState<ThreadReply[]>([]);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  // Optimistic follow state: starts undefined until SWR returns. Once we have
+  // The follow state as the server last gave it; undefined until it has.
+  const [storedFollowing, setStoredFollowing] = useState<boolean | undefined>(undefined);
+  // Optimistic follow state: starts undefined until the replies load. Once we have
   // the server truth, optimistic updates lead the UI and the toggle reverts on
   // POST/DELETE failure (mirrors the reaction toggle pattern elsewhere).
   const [optimisticFollowing, setOptimisticFollowing] = useState<boolean | undefined>(undefined);
@@ -272,34 +279,53 @@ export function ThreadPanel({
     activeThreadKeyRef.current = `${source}:${contextId}:${parentId}`;
   }, [source, contextId, parentId]);
 
+  // Per-reply endpoints. Replies are ordinary message rows, so the same id-addressed routes the main
+  // channel/DM views use apply here.
+  const buildReplyUrl = useCallback(
+    (id: string) =>
+      source === 'channel'
+        ? `/api/channels/${contextId}/messages/${id}`
+        : `/api/messages/${contextId}/${id}`,
+    [source, contextId],
+  );
+
   const listUrl = buildListUrl(source, contextId, parentId);
-  const swrFetcher = useMemo(() => fetcher ?? defaultFetcher, [fetcher]);
-
-  const { data, error, mutate, isLoading } = useSWR<ListResponse>(listUrl, swrFetcher);
-
-  const { mutate: mutateCache } = useSWRConfig();
-  /** Changes this thread's replies, also once another one is open: `mutate` would then reach that one. */
-  const changeReplies = useCallback((change: (replies: RawReply[]) => RawReply[]) => {
-    void mutateCache<ListResponse>(
-      listUrl,
-      (current) => (current ? { ...current, messages: change(current.messages) } : current),
-      { revalidate: false },
-    );
-  }, [mutateCache, listUrl]);
+  const {
+    messages,
+    opened,
+    failed,
+    retry,
+    hasMore,
+    loadingOlder,
+    loadOlder,
+    changeMessages,
+    changeWhile,
+    addPending,
+    confirm,
+    receive,
+    restore,
+  } = useMessageHistory<RawReply, ListResponse>(listUrl, {
+    authorOf: authorIdOf,
+    looksLikeSameSend,
+    onLatest: ({ isFollowing }) => setStoredFollowing(isFollowing),
+    refreshOnFocus: true,
+    messageUrl: buildReplyUrl,
+    fetcher,
+  });
 
   // Reset optimistic state when the open thread switches.
   useEffect(() => {
-    setOptimisticReplies([]);
     setSubmitError(null);
+    setStoredFollowing(undefined);
     setOptimisticFollowing(undefined);
     setFollowError(null);
     setFollowInFlight(false);
   }, [parentId, contextId, source]);
 
   // Effective follow state: optimistic value wins while the toggle is
-  // settling, otherwise the server-truth from SWR.
-  const isFollowing = optimisticFollowing ?? data?.isFollowing ?? false;
-  const followStateKnown = optimisticFollowing !== undefined || data?.isFollowing !== undefined;
+  // settling, otherwise the server-truth from the last load.
+  const isFollowing = optimisticFollowing ?? storedFollowing ?? false;
+  const followStateKnown = optimisticFollowing !== undefined || storedFollowing !== undefined;
 
   const buildFollowUrl = useCallback(() => {
     return source === 'channel'
@@ -328,13 +354,7 @@ export function ThreadPanel({
         throw new Error(`Follow toggle failed: ${res.status}`);
       }
       if (activeThreadKeyRef.current !== submitThreadKey) return;
-      // Refresh SWR so the server-truth replaces the optimistic value on the
-      // next render; mutate without revalidate is enough since we already
-      // know the new state.
-      mutate(
-        (current) => (current ? { ...current, isFollowing: next } : current),
-        { revalidate: false },
-      );
+      setStoredFollowing(next);
       setOptimisticFollowing(undefined);
     } catch (err) {
       console.error('Follow toggle failed', err);
@@ -346,18 +366,10 @@ export function ThreadPanel({
         setFollowInFlight(false);
       }
     }
-  }, [followInFlight, followStateKnown, isFollowing, buildFollowUrl, mutate]);
+  }, [followInFlight, followStateKnown, isFollowing, buildFollowUrl]);
 
   const socket = useSocketStore((state) => state.socket);
   const connectionStatus = useSocketStore((state) => state.connectionStatus);
-
-  // Replies sent while the socket was down are never sent again: ask for the list.
-  useEffect(() => {
-    if (!socket) return;
-    const refetch = () => void mutate();
-    socket.on('connect', refetch);
-    return () => { socket.off('connect', refetch); };
-  }, [socket, mutate]);
 
   // Realtime: append matching thread replies as they arrive on the room the
   // page already joined. Filtering by `parentId === root` keeps us scoped to
@@ -369,63 +381,35 @@ export function ThreadPanel({
     const handler = (raw: RawReply) => {
       if (!raw || raw.parentId !== parentId) return;
       if ((source === 'channel' ? raw.pageId : raw.conversationId) !== contextId) return;
-      // The reply may have been seen via SWR already; mutate dedupes by id.
-      mutate(
-        (current) => {
-          if (!current) return current;
-          if (current.messages.some((m) => m.id === raw.id)) return current;
-          return { ...current, messages: [...current.messages, raw] };
-        },
-        { revalidate: false },
-      );
-      // Drop ONE matching optimistic temp row when the server-confirmed
-      // version arrives — content+author. Filtering by content alone would
-      // wipe both rows when the user fires the same reply twice in a row.
-      setOptimisticReplies((prev) => {
-        const idx = prev.findIndex(
-          (r) =>
-            r.id.startsWith('temp-') &&
-            r.content === raw.content &&
-            (r.authorId ?? null) === (raw.userId ?? raw.senderId ?? null),
-        );
-        if (idx === -1) return prev;
-        return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
-      });
+      receive(raw);
     };
 
     const handleEdited = (data: { messageId: string; content: string; editedAt: string }) => {
-      changeReplies((prev) => showStoredEdit(prev, data.messageId, { content: data.content, editedAt: data.editedAt }));
+      changeMessages((prev) => showStoredEdit(prev, data.messageId, { content: data.content, editedAt: data.editedAt }));
     };
 
     const handleDeleted = (data: { messageId: string }) => {
       editReply(data.messageId, null);
-      changeReplies((prev) => withoutMessage(prev, data.messageId));
+      changeMessages((prev) => withoutMessage(prev, data.messageId));
     };
 
     const handleReactionAdded = (payload: { messageId: string; reaction: Reaction }) => {
-      mutate(
-        (current) => {
-          if (!current) return current;
-          let touched = false;
-          const next = current.messages.map((m) => {
-            if (m.id !== payload.messageId) return m;
-            if (m.reactions?.some((r) => r.id === payload.reaction.id)) return m;
-            // Drop a matching optimistic temp reaction so the broadcast row
-            // replaces it rather than duplicating.
-            const filtered = (m.reactions ?? []).filter(
-              (r) =>
-                !(
-                  r.id.startsWith('temp-') &&
-                  r.emoji === payload.reaction.emoji &&
-                  r.userId === payload.reaction.userId
-                ),
-            );
-            touched = true;
-            return { ...m, reactions: [...filtered, payload.reaction] };
-          });
-          return touched ? { ...current, messages: next } : current;
-        },
-        { revalidate: false },
+      changeMessages((prev) =>
+        prev.map((m) => {
+          if (m.id !== payload.messageId) return m;
+          if (m.reactions?.some((r) => r.id === payload.reaction.id)) return m;
+          // Drop a matching optimistic temp reaction so the broadcast row
+          // replaces it rather than duplicating.
+          const filtered = (m.reactions ?? []).filter(
+            (r) =>
+              !(
+                r.id.startsWith('temp-') &&
+                r.emoji === payload.reaction.emoji &&
+                r.userId === payload.reaction.userId
+              ),
+          );
+          return { ...m, reactions: [...filtered, payload.reaction] };
+        }),
       );
     };
 
@@ -434,46 +418,37 @@ export function ThreadPanel({
       emoji: string;
       userId: string;
     }) => {
-      mutate(
-        (current) => {
-          if (!current) return current;
-          let touched = false;
-          const next = current.messages.map((m) => {
-            if (m.id !== payload.messageId) return m;
-            touched = true;
-            return {
-              ...m,
-              reactions: (m.reactions ?? []).filter(
-                (r) => !(r.emoji === payload.emoji && r.userId === payload.userId),
-              ),
-            };
-          });
-          return touched ? { ...current, messages: next } : current;
-        },
-        { revalidate: false },
+      changeMessages((prev) =>
+        prev.map((m) =>
+          m.id === payload.messageId
+            ? { ...m, reactions: (m.reactions ?? []).filter((r) => !(r.emoji === payload.emoji && r.userId === payload.userId)) }
+            : m,
+        ),
       );
+    };
+
+    // Only channels can be undone, so a DM never hears this.
+    const handleRestored = (data: MessageRestoredPayload) => {
+      if (source === 'channel' && data.channelId === contextId && data.parentId === parentId) void restore(data.messageId);
     };
 
     socket.on(eventName, handler);
     socket.on('message_edited', handleEdited);
     socket.on('message_deleted', handleDeleted);
+    socket.on('message_restored', handleRestored);
     socket.on('reaction_added', handleReactionAdded);
     socket.on('reaction_removed', handleReactionRemoved);
     return () => {
       socket.off(eventName, handler);
       socket.off('message_edited', handleEdited);
       socket.off('message_deleted', handleDeleted);
+      socket.off('message_restored', handleRestored);
       socket.off('reaction_added', handleReactionAdded);
       socket.off('reaction_removed', handleReactionRemoved);
     };
-  }, [socket, connectionStatus, source, contextId, parentId, mutate, changeReplies, editReply]);
+  }, [socket, connectionStatus, source, contextId, parentId, receive, restore, changeMessages, editReply]);
 
-  const replies = useMemo<ThreadReply[]>(() => {
-    const fromServer = (data?.messages ?? []).filter(isOnScreen).map(normalizeReply);
-    const seen = new Set(fromServer.map((r) => r.id));
-    const merged = [...fromServer, ...optimisticReplies.filter((r) => !seen.has(r.id))];
-    return merged;
-  }, [data, optimisticReplies]);
+  const replies = useMemo<ThreadReply[]>(() => messages.map(normalizeReply), [messages]);
 
   const handleSubmit = useCallback(
     async ({
@@ -494,15 +469,16 @@ export function ThreadPanel({
       // Snapshot the thread identity at send time so async results bound to
       // the OLD thread can't leak state into a thread the user switched to.
       const submitThreadKey = `${source}:${contextId}:${parentId}`;
-      const tempId = `temp-${createId()}`;
-      const optimistic: ThreadReply = {
+      const clientNonce = createId();
+      const tempId = `temp-${clientNonce}`;
+      addPending({
         id: tempId,
         content,
         createdAt: new Date().toISOString(),
-        authorId: currentUserId,
+        ...(source === 'channel' ? { userId: currentUserId } : { senderId: currentUserId }),
         parentId,
-      };
-      setOptimisticReplies((prev) => [...prev, optimistic]);
+        clientNonce,
+      });
       clearDraft();
       setSubmitError(null);
 
@@ -510,9 +486,9 @@ export function ThreadPanel({
         const response = (await post(buildPostUrl(source, contextId), {
           content,
           parentId,
+          clientNonce,
           ...(alsoSendToParent ? { alsoSendToParent: true } : {}),
         })) as RawReply | { message: RawReply } | undefined;
-        if (activeThreadKeyRef.current !== submitThreadKey) return;
         // Use the POST response to upsert the persisted reply directly.
         // Without this the temp row would stay stuck on "sending…" whenever
         // realtime broadcast is unavailable (e.g. INTERNAL_REALTIME_URL unset
@@ -524,24 +500,11 @@ export function ThreadPanel({
             ? ((response as { message: RawReply }).message ?? null)
             : ((response as RawReply).id ? (response as RawReply) : null)
           : null;
-        if (persisted) {
-          mutate(
-            (current) => {
-              const base: ListResponse = current ?? { messages: [], hasMore: false, nextCursor: null };
-              if (base.messages.some((m) => m.id === persisted.id)) return base;
-              return { ...base, messages: [...base.messages, persisted] };
-            },
-            { revalidate: false },
-          );
-          // Remove the specific optimistic row we created for this send;
-          // realtime echo may also fire and target the same tempId, but a
-          // double-removal is a no-op.
-          setOptimisticReplies((prev) => prev.filter((r) => r.id !== tempId));
-        }
+        if (persisted) confirm(persisted);
       } catch (err) {
         console.error('Thread reply failed', err);
         const stillOpen = activeThreadKeyRef.current === submitThreadKey;
-        if (stillOpen) setOptimisticReplies((prev) => prev.filter((r) => r.id !== tempId));
+        changeMessages((prev) => withoutMessage(prev, tempId));
         // Someone else's field now.
         if (!mayKeepFor(currentUserId)) return;
         // To this thread's draft, whichever one is open by now.
@@ -550,17 +513,7 @@ export function ThreadPanel({
         setSubmitError('Failed to send reply');
       }
     },
-    [currentUserId, source, contextId, parentId, mutate, setDraft, clearDraft],
-  );
-
-  // Per-reply mutation endpoints. Replies are ordinary message rows, so the
-  // same id-addressed routes the main channel/DM views use apply here.
-  const buildReplyUrl = useCallback(
-    (id: string) =>
-      source === 'channel'
-        ? `/api/channels/${contextId}/messages/${id}`
-        : `/api/messages/${contextId}/${id}`,
-    [source, contextId],
+    [currentUserId, source, contextId, parentId, addPending, confirm, changeMessages, setDraft, clearDraft],
   );
 
   const buildReactionUrl = useCallback(
@@ -576,38 +529,39 @@ export function ThreadPanel({
       const editThreadKey = activeThreadKeyRef.current;
       const edit = createId();
       const editedAt = new Date().toISOString();
-      changeReplies((prev) => showEdit(prev, id, edit, { content, editedAt }));
       editReply(id, null);
       try {
-        await patch(buildReplyUrl(id), { content });
+        await changeWhile(
+          (prev) => showEdit(prev, id, edit, { content, editedAt }),
+          () => patch(buildReplyUrl(id), { content }),
+        );
       } catch (err) {
         console.error('Thread reply edit failed', err);
-        changeReplies((prev) => undoEdit(prev, id, edit));
+        changeMessages((prev) => undoEdit(prev, id, edit));
         if (activeThreadKeyRef.current === editThreadKey) setSubmitError('Failed to edit reply');
       }
     },
-    [changeReplies, buildReplyUrl, editReply],
+    [changeMessages, changeWhile, buildReplyUrl, editReply],
   );
 
   const handleDeleteReply = useCallback(
     async (id: string) => {
       editReply(id, null);
       const deleteThreadKey = activeThreadKeyRef.current;
-      changeReplies((prev) => hideDeleted(prev, id));
       try {
-        await del(buildReplyUrl(id), {});
-        changeReplies((prev) => withoutMessage(prev, id));
+        await changeWhile((prev) => hideDeleted(prev, id), () => del(buildReplyUrl(id), {}));
+        changeMessages((prev) => withoutMessage(prev, id));
       } catch (err) {
         if (isGone(err)) {
-          changeReplies((prev) => withoutMessage(prev, id));
+          changeMessages((prev) => withoutMessage(prev, id));
           return;
         }
         console.error('Thread reply delete failed', err);
-        changeReplies((prev) => undoDelete(prev, id));
+        changeMessages((prev) => undoDelete(prev, id));
         if (activeThreadKeyRef.current === deleteThreadKey) setSubmitError('Failed to delete reply');
       }
     },
-    [changeReplies, buildReplyUrl, editReply],
+    [changeMessages, changeWhile, buildReplyUrl, editReply],
   );
 
   const handleAddReaction = useCallback(
@@ -620,102 +574,59 @@ export function ThreadPanel({
         userId: currentUserId,
         user: { id: currentUserId, name: null },
       };
-      mutate(
-        (current) =>
-          current
-            ? {
-                ...current,
-                messages: current.messages.map((m) =>
-                  m.id === id
-                    ? { ...m, reactions: [...(m.reactions ?? []), optimistic] }
-                    : m,
-                ),
-              }
-            : current,
-        { revalidate: false },
-      );
       try {
-        await post(buildReactionUrl(id), { emoji });
+        await changeWhile(
+          (prev) =>
+            prev.map((m) =>
+              // Made again over a refresh, the server's list may already have it.
+              m.id === id && !m.reactions?.some((r) => r.emoji === emoji && r.userId === currentUserId)
+                ? { ...m, reactions: [...(m.reactions ?? []), optimistic] }
+                : m,
+            ),
+          () => post(buildReactionUrl(id), { emoji }),
+        );
       } catch (err) {
         console.error('Thread reaction add failed', err);
-        mutate(
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  messages: current.messages.map((m) =>
-                    m.id === id
-                      ? {
-                          ...m,
-                          reactions: (m.reactions ?? []).filter(
-                            (r) => r.id !== tempId,
-                          ),
-                        }
-                      : m,
-                  ),
-                }
-              : current,
-          { revalidate: false },
+        changeMessages((prev) =>
+          prev.map((m) => (m.id === id ? { ...m, reactions: (m.reactions ?? []).filter((r) => r.id !== tempId) } : m)),
         );
       }
     },
-    [currentUserId, mutate, buildReactionUrl],
+    [currentUserId, changeMessages, changeWhile, buildReactionUrl],
   );
 
   const handleRemoveReaction = useCallback(
     async (id: string, emoji: string) => {
       if (!currentUserId) return;
+      const isIt = (r: Reaction) => r.emoji === emoji && r.userId === currentUserId;
       let removed: Reaction | undefined;
-      mutate(
-        (current) => {
-          if (!current) return current;
-          return {
-            ...current,
-            messages: current.messages.map((m) => {
-              if (m.id !== id) return m;
-              const next = (m.reactions ?? []).filter((r) => {
-                if (r.emoji === emoji && r.userId === currentUserId) {
-                  removed = r;
-                  return false;
-                }
-                return true;
-              });
-              return { ...m, reactions: next };
-            }),
-          };
-        },
-        { revalidate: false },
-      );
       try {
-        await del(buildReactionUrl(id), { emoji });
+        await changeWhile(
+          (prev) =>
+            prev.map((m) => {
+              if (m.id !== id) return m;
+              removed ??= m.reactions?.find(isIt);
+              return { ...m, reactions: (m.reactions ?? []).filter((r) => !isIt(r)) };
+            }),
+          () => del(buildReactionUrl(id), { emoji }),
+        );
       } catch (err) {
         console.error('Thread reaction remove failed', err);
-        if (removed) {
-          const restore = removed;
-          mutate(
-            (current) =>
-              current
-                ? {
-                    ...current,
-                    messages: current.messages.map((m) =>
-                      m.id === id
-                        ? { ...m, reactions: [...(m.reactions ?? []), restore] }
-                        : m,
-                    ),
-                  }
-                : current,
-            { revalidate: false },
-          );
-        }
+        if (!removed) return;
+        const back = removed;
+        changeMessages((prev) =>
+          prev.map((m) => (m.id === id && !m.reactions?.some((r) => r.id === back.id) ? { ...m, reactions: [...(m.reactions ?? []), back] } : m)),
+        );
       }
     },
-    [currentUserId, mutate, buildReactionUrl],
+    [currentUserId, changeMessages, changeWhile, buildReactionUrl],
   );
 
-  // Once we have a fetch response, count the actual visible rows (server +
-  // optimistic temps); before the first response, fall back to the parent's
-  // hint so the header doesn't flash "0 replies" then jump to N.
-  const replyCount = data ? replies.length : replyCountHint ?? 0;
+  // Before the first answer the parent's count, so the header doesn't flash "0 replies" then jump to N. After it
+  // the rows on screen (with those being sent), unless there are older ones, which only the parent's count has.
+  const parentCount = replyCountHint ?? 0;
+  const replyCount = !opened ? parentCount : hasMore ? Math.max(parentCount, replies.length) : replies.length;
+  const isLoading = !opened && !failed;
 
   return (
     <aside
@@ -761,196 +672,201 @@ export function ThreadPanel({
       </div>
 
       {/* Body */}
-      <div data-keyboard-thread="scroller" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <div className="px-4 py-3">{parentSlot}</div>
+      <Conversation key={listUrl} resize="instant" className="min-h-0">
+        <ConversationContent data-keyboard-thread="" className="gap-0 p-0">
+          <div className="px-4 py-3">{parentSlot}</div>
 
-        <div className="flex items-center gap-3 px-4 py-2 text-xs text-muted-foreground">
-          <span className="h-px flex-1 bg-border" />
-          <span data-testid="thread-divider-count">
-            {replyCount} {replyCount === 1 ? 'reply' : 'replies'}
-          </span>
-          <span className="h-px flex-1 bg-border" />
-        </div>
+          <div className="flex items-center gap-3 px-4 py-2 text-xs text-muted-foreground">
+            <span className="h-px flex-1 bg-border" />
+            <span data-testid="thread-divider-count">
+              {replyCount} {replyCount === 1 ? 'reply' : 'replies'}
+            </span>
+            <span className="h-px flex-1 bg-border" />
+          </div>
 
-        {error && (
-          <div className="mx-4 mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            <div className="flex items-center justify-between gap-3">
-              <span>Failed to load replies</span>
-              <button
-                type="button"
-                onClick={() => mutate()}
-                className="rounded px-2 py-1 text-xs hover:bg-destructive/20"
-              >
-                Retry
-              </button>
+          {failed && (
+            <div className="mx-4 mb-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <div className="flex items-center justify-between gap-3">
+                <span>Failed to load replies</span>
+                <button
+                  type="button"
+                  onClick={retry}
+                  className="rounded px-2 py-1 text-xs hover:bg-destructive/20"
+                >
+                  Retry
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {isLoading && !error && (
-          <div className="flex flex-col gap-3 px-4 py-2" data-testid="thread-loading">
-            <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
-            <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
-          </div>
-        )}
+          {isLoading && (
+            <div className="flex flex-col gap-3 px-4 py-2" data-testid="thread-loading">
+              <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+              <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
+            </div>
+          )}
 
-        {!isLoading && !error && replies.length === 0 && (
-          <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-            Start the thread
-          </div>
-        )}
+          {opened && replies.length === 0 && (
+            <div className="px-4 py-6 text-center text-sm text-muted-foreground">
+              Start the thread
+            </div>
+          )}
 
-        <div className="flex flex-col gap-3 px-4 pt-4 pb-3">
-          {replies.map((reply) => {
-            const fallback = resolveAuthor(reply.authorId, reply.aiSenderName);
-            const author: ThreadAuthor = {
-              name: reply.authorName ?? fallback.name,
-              image: reply.authorImage ?? fallback.image,
-            };
-            const isOwn = reply.authorId === currentUserId;
-            const isAi = !!reply.aiSenderName;
-            const isTemp = reply.id.startsWith('temp-');
-            const editContent = replyEditOf({ replyEdits }, currentUserId, reply.id);
-            const isEditing = editContent !== undefined;
-            // Mirror the main channel/DM list: actions only on persisted,
-            // non-editing rows; owner controls only on the user's own
-            // (non-AI) replies.
-            const isReal = !isTemp && !isEditing;
-            const showOwnerActions = isOwn && !isAi && isReal;
-            const initial = author.name?.charAt(0).toUpperCase() ?? '?';
-            return (
-              <div
-                key={reply.id}
-                className="group/msg relative flex items-start gap-3"
-                data-testid="thread-reply"
-              >
-                {reply.aiSenderType === 'agent' && reply.aiAgentPageId ? (
-                  <AgentOrb agentId={reply.aiAgentPageId} size="glyph" className="h-8 w-8 shrink-0" />
-                ) : (
-                  <Avatar className="h-8 w-8 shrink-0">
-                    {author.image && <AvatarImage src={author.image} />}
-                    <AvatarFallback>{initial}</AvatarFallback>
-                  </Avatar>
-                )}
-                <div className={cn("min-w-0 flex-1", "[@media(hover:none)]:pr-28 touch:pr-28")}>
-                  <div className="flex items-center gap-2">
-                    <span className="text-sm font-semibold">{author.name}</span>
-                    {!isAi && <AgentBadge accountType={reply.authorAccountType} />}
-                    {isAi && (
-                      <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                        {reply.aiSenderType === 'global_assistant'
-                          ? 'Imago'
-                          : reply.aiSenderType === 'webhook'
-                            ? 'Webhook'
-                            : 'Agent'}
+          <LoadOlderMessages hasMore={hasMore} loading={loadingOlder} onLoad={loadOlder} label="Load older replies" />
+
+          <div className="flex flex-col gap-3 px-4 pt-4 pb-3">
+            {replies.map((reply) => {
+              const fallback = resolveAuthor(reply.authorId, reply.aiSenderName);
+              const author: ThreadAuthor = {
+                name: reply.authorName ?? fallback.name,
+                image: reply.authorImage ?? fallback.image,
+              };
+              const isOwn = reply.authorId === currentUserId;
+              const isAi = !!reply.aiSenderName;
+              const isTemp = reply.id.startsWith('temp-');
+              const editContent = replyEditOf({ replyEdits }, currentUserId, reply.id);
+              const isEditing = editContent !== undefined;
+              // Mirror the main channel/DM list: actions only on persisted,
+              // non-editing rows; owner controls only on the user's own
+              // (non-AI) replies.
+              const isReal = !isTemp && !isEditing;
+              const showOwnerActions = isOwn && !isAi && isReal;
+              const initial = author.name?.charAt(0).toUpperCase() ?? '?';
+              return (
+                <div
+                  key={reply.id}
+                  className="group/msg relative flex items-start gap-3"
+                  data-testid="thread-reply"
+                >
+                  {reply.aiSenderType === 'agent' && reply.aiAgentPageId ? (
+                    <AgentOrb agentId={reply.aiAgentPageId} size="glyph" className="h-8 w-8 shrink-0" />
+                  ) : (
+                    <Avatar className="h-8 w-8 shrink-0">
+                      {author.image && <AvatarImage src={author.image} />}
+                      <AvatarFallback>{initial}</AvatarFallback>
+                    </Avatar>
+                  )}
+                  <div className={cn("min-w-0 flex-1", "[@media(hover:none)]:pr-28 touch:pr-28")}>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold">{author.name}</span>
+                      {!isAi && <AgentBadge accountType={reply.authorAccountType} />}
+                      {isAi && (
+                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                          {reply.aiSenderType === 'global_assistant'
+                            ? 'Imago'
+                            : reply.aiSenderType === 'webhook'
+                              ? 'Webhook'
+                              : 'Agent'}
+                        </span>
+                      )}
+                      <span className="text-xs text-muted-foreground">
+                        {new Date(reply.createdAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
                       </span>
+                      {reply.editedAt && (
+                        <span className="text-xs italic text-muted-foreground">(edited)</span>
+                      )}
+                      {isOwn && isTemp && (
+                        <span className="text-xs italic text-muted-foreground">sending…</span>
+                      )}
+                    </div>
+                    {isEditing ? (
+                      <div className="mt-1 flex flex-col gap-2">
+                        <textarea
+                          data-reply-edit=""
+                          className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+                          rows={3}
+                          value={editContent}
+                          onChange={(e) => editReply(reply.id, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault();
+                              if (editContent.trim())
+                                handleEditReply(reply.id, editContent.trim());
+                            }
+                            if (e.key === 'Escape') editReply(reply.id, null);
+                          }}
+                          autoFocus
+                        />
+                        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                          <button
+                            onClick={() => {
+                              if (editContent.trim())
+                                handleEditReply(reply.id, editContent.trim());
+                            }}
+                            className="flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground transition-colors hover:bg-primary/90"
+                            type="button"
+                          >
+                            <Check size={12} /> Save
+                          </button>
+                          <button
+                            onClick={() => editReply(reply.id, null)}
+                            className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted"
+                            type="button"
+                          >
+                            <X size={12} /> Cancel
+                          </button>
+                          <span className="opacity-60">Enter to save · Esc to cancel</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        {reply.commandExecution?.map((execution, index) => (
+                          <CommandExecutionIndicator key={index} data={execution} />
+                        ))}
+                        {reply.content && (
+                          <div className="max-w-none break-words [overflow-wrap:anywhere]">
+                            <RichText
+                              content={reply.aiSenderName ? reply.content : addHardLineBreaks(reply.content)}
+                              isStreaming={false}
+                              commandChipInert={isCommandInertForMessage(reply.content, !!reply.aiSenderName)}
+                            />
+                          </div>
+                        )}
+                        {reply.content && <MessageLinkPreviews content={reply.content} />}
+                        <MessageAttachments
+                          message={{
+                            fileId: reply.fileId ?? null,
+                            attachmentMeta: reply.attachmentMeta ?? null,
+                            file: reply.file ?? null,
+                            attachments: reply.attachments ?? null,
+                          }}
+                        />
+                      </>
                     )}
-                    <span className="text-xs text-muted-foreground">
-                      {new Date(reply.createdAt).toLocaleTimeString([], {
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </span>
-                    {reply.editedAt && (
-                      <span className="text-xs italic text-muted-foreground">(edited)</span>
-                    )}
-                    {isOwn && isTemp && (
-                      <span className="text-xs italic text-muted-foreground">sending…</span>
+                    {currentUserId && !isTemp && (
+                      <MessageReactions
+                        reactions={reply.reactions ?? []}
+                        currentUserId={currentUserId}
+                        onAddReaction={(emoji) => handleAddReaction(reply.id, emoji)}
+                        onRemoveReaction={(emoji) => handleRemoveReaction(reply.id, emoji)}
+                      />
                     )}
                   </div>
-                  {isEditing ? (
-                    <div className="mt-1 flex flex-col gap-2">
-                      <textarea
-                        data-reply-edit=""
-                        className="w-full resize-none rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-                        rows={3}
-                        value={editContent}
-                        onChange={(e) => editReply(reply.id, e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && !e.shiftKey) {
-                            e.preventDefault();
-                            if (editContent.trim())
-                              handleEditReply(reply.id, editContent.trim());
-                          }
-                          if (e.key === 'Escape') editReply(reply.id, null);
-                        }}
-                        autoFocus
-                      />
-                      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                        <button
-                          onClick={() => {
-                            if (editContent.trim())
-                              handleEditReply(reply.id, editContent.trim());
-                          }}
-                          className="flex items-center gap-1 rounded bg-primary px-2 py-1 text-primary-foreground transition-colors hover:bg-primary/90"
-                          type="button"
-                        >
-                          <Check size={12} /> Save
-                        </button>
-                        <button
-                          onClick={() => editReply(reply.id, null)}
-                          className="flex items-center gap-1 rounded px-2 py-1 transition-colors hover:bg-muted"
-                          type="button"
-                        >
-                          <X size={12} /> Cancel
-                        </button>
-                        <span className="opacity-60">Enter to save · Esc to cancel</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      {reply.commandExecution?.map((execution, index) => (
-                        <CommandExecutionIndicator key={index} data={execution} />
-                      ))}
-                      {reply.content && (
-                        <div className="max-w-none break-words [overflow-wrap:anywhere]">
-                          <RichText
-                            content={reply.aiSenderName ? reply.content : addHardLineBreaks(reply.content)}
-                            isStreaming={false}
-                            commandChipInert={isCommandInertForMessage(reply.content, !!reply.aiSenderName)}
-                          />
-                        </div>
-                      )}
-                      {reply.content && <MessageLinkPreviews content={reply.content} />}
-                      <MessageAttachments
-                        message={{
-                          fileId: reply.fileId ?? null,
-                          attachmentMeta: reply.attachmentMeta ?? null,
-                          file: reply.file ?? null,
-                          attachments: reply.attachments ?? null,
-                        }}
-                      />
-                    </>
-                  )}
-                  {currentUserId && !isTemp && (
-                    <MessageReactions
-                      reactions={reply.reactions ?? []}
-                      currentUserId={currentUserId}
+                  {isReal && (
+                    <MessageHoverToolbar
+                      canReact={!!currentUserId}
+                      canEdit={showOwnerActions}
+                      canDelete={showOwnerActions}
+                      canReplyInThread={false}
+                      canQuoteReply={false}
+                      reactions={reply.reactions}
+                      currentUserId={currentUserId ?? undefined}
                       onAddReaction={(emoji) => handleAddReaction(reply.id, emoji)}
                       onRemoveReaction={(emoji) => handleRemoveReaction(reply.id, emoji)}
+                      onEdit={() => editReply(reply.id, reply.content)}
+                      onDelete={() => handleDeleteReply(reply.id)}
                     />
                   )}
                 </div>
-                {isReal && (
-                  <MessageHoverToolbar
-                    canReact={!!currentUserId}
-                    canEdit={showOwnerActions}
-                    canDelete={showOwnerActions}
-                    canReplyInThread={false}
-                    canQuoteReply={false}
-                    reactions={reply.reactions}
-                    currentUserId={currentUserId ?? undefined}
-                    onAddReaction={(emoji) => handleAddReaction(reply.id, emoji)}
-                    onRemoveReaction={(emoji) => handleRemoveReaction(reply.id, emoji)}
-                    onEdit={() => editReply(reply.id, reply.content)}
-                    onDelete={() => handleDeleteReply(reply.id)}
-                  />
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
+              );
+            })}
+          </div>
+        </ConversationContent>
+        <ConversationScrollButton className="z-20" />
+      </Conversation>
 
       {/* Composer. In the app it rises with the keyboard (keyboard-lift.ts). */}
       <div

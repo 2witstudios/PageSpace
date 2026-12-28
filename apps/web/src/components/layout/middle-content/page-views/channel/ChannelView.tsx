@@ -50,7 +50,9 @@ import {
 } from '@/lib/attachment-utils';
 import { isFirstInGroup, formatMessageDate } from '@/lib/messages/grouping';
 import { unreadBoundary } from './unread-boundary';
-import { useChannelMessages } from './useChannelMessages';
+import { useMessageHistory } from '@/hooks/useMessageHistory';
+import { LoadOlderMessages } from '@/components/messages/LoadOlderMessages';
+import type { MessageRestoredPayload } from '@/lib/channels/message-restored';
 import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator';
 import { cn } from '@/lib/utils';
 import { useFindStore } from '@/stores/useFindStore';
@@ -138,6 +140,13 @@ interface MessageWithReactions extends MessageWithUser, UnsavedMarks {
   clientNonce?: string;
 }
 
+/** What the messages route answers a channel's list with. */
+interface ChannelAnswer {
+  messages?: MessageWithReactions[];
+  nextCursor?: string | null;
+  lastReadAt?: string | null;
+}
+
 function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
   const { user } = useAuth();
   const { draft: inputValue, setDraft: setInputValue, clearDraft: clearInputDraft } = useDraft(
@@ -189,10 +198,9 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
 
   // Before the messages: the join has to be out when they ask for what was missed.
   useRoom(CHANNEL_ROOM, user ? page.id : null);
-  // `lastReadAt` drives the "<n> new" divider.
   const {
     messages,
-    lastReadAt,
+    opened,
     hasMore,
     loadingOlder,
     loadOlder,
@@ -201,12 +209,16 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     addPending,
     confirm,
     receive,
-  } = useChannelMessages<MessageWithReactions>(page.id, {
+    restore,
+  } = useMessageHistory<MessageWithReactions, ChannelAnswer>(`/api/channels/${page.id}/messages`, {
     authorOf,
     looksLikeSameSend,
+    messageUrl: (messageId) => `/api/channels/${page.id}/messages/${messageId}`,
     onOpened: markChannelRead,
     onMissedShown: scheduleMarkChannelRead,
   });
+  // The viewer's read watermark as the channel opened; it drives the "<n> new" divider.
+  const lastReadAt = opened?.lastReadAt ?? null;
 
   // Find in page
   const findQuery = useFindStore((s) => s.query);
@@ -631,14 +643,21 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       changeMessages((prev) => withoutMessage(prev, data.messageId));
     };
 
+    // A reply is the thread panel's.
+    const handleMessageRestored = (data: MessageRestoredPayload) => {
+      if (data.channelId === page.id && data.parentId === null) void restore(data.messageId);
+    };
+
     socket.on('message_edited', handleMessageEdited);
     socket.on('message_deleted', handleMessageDeleted);
+    socket.on('message_restored', handleMessageRestored);
 
     return () => {
       socket.off('message_edited', handleMessageEdited);
       socket.off('message_deleted', handleMessageDeleted);
+      socket.off('message_restored', handleMessageRestored);
     };
-  }, [socket, changeMessages]);
+  }, [socket, page.id, changeMessages, restore]);
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
     const edit = createId();
@@ -788,17 +807,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
           )}
           <Conversation className="h-full">
             <ConversationContent role="log" aria-label="Posts" className="max-w-4xl mx-auto p-4">
-                    {hasMore && (
-                      <div className="flex justify-center py-2">
-                        <button
-                          onClick={loadOlder}
-                          disabled={loadingOlder}
-                          className="text-xs text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
-                        >
-                          {loadingOlder ? 'Loading...' : 'Load older messages'}
-                        </button>
-                      </div>
-                    )}
+                    <LoadOlderMessages hasMore={hasMore} loading={loadingOlder} onLoad={loadOlder} />
                     {messages.map((m, i) => {
                         const isAi = !!m.aiMeta;
                         const displayName = isAi ? m.aiMeta!.senderName : m.user?.name;
