@@ -113,7 +113,7 @@ test.describe('UI-7 the Owner\'s org pages: Members & seats, Drives, Policies, S
     await expect(page.getByText('When a drive wallet runs out', { exact: true })).toBeVisible();
     await captureOrgEvidence(page, 'org-policies');
 
-    // Security: verified domains, removed people, sign-in requirements, and SSO/SCIM not available.
+    // Security: verified domains, removed people, sign-in requirements, SSO not available yet, SCIM not available.
     await page.goto(`${base}/security`);
     await expect(title(page, 'Security')).toBeVisible();
     await expect(page.getByText('Verified domains', { exact: true })).toBeVisible();
