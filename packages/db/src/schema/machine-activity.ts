@@ -55,6 +55,8 @@ export const machineActivity = pgTable(
     /** The credits reserved for this stretch, and when they were last checked. */
     holdId: text('holdId'),
     heldAt: timestamp('heldAt', { mode: 'date', withTimezone: true }),
+    /** When a settle last failed on it, which puts it behind the others. */
+    triedAt: timestamp('triedAt', { mode: 'date', withTimezone: true }),
     /** The stretch ended and all of it is settled. */
     settledAt: timestamp('settledAt', { mode: 'date', withTimezone: true }),
   },
@@ -63,6 +65,7 @@ export const machineActivity = pgTable(
     unsettledIdx: index('machine_activity_unsettled_idx').on(table.startedAt).where(sql`${table.settledAt} IS NULL`),
     settledIdx: index('machine_activity_settled_idx').on(table.settledAt).where(sql`${table.settledAt} IS NOT NULL`),
     userIdx: index('machine_activity_user_idx').on(table.userId),
+    orgIdx: index('machine_activity_org_idx').on(table.orgId),
   }),
 );
 

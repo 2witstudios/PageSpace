@@ -26,7 +26,8 @@ interface PreviewRow {
 
 interface EnvironmentUsageResponse {
   byEnvironment: EnvironmentRow[];
-  byPreview: PreviewRow[];
+  /** Absent from a server that has not been updated yet. */
+  byPreview?: PreviewRow[];
 }
 
 const fetcher = async (url: string): Promise<EnvironmentUsageResponse> => {
@@ -91,7 +92,8 @@ export function EnvironmentUsageCard() {
     );
   }
 
-  if (data.byEnvironment.length === 0 && data.byPreview.length === 0) {
+  const { byEnvironment, byPreview = [] } = data;
+  if (byEnvironment.length === 0 && byPreview.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         No environment usage yet this period. Environments you create in a drive keep their files
@@ -102,21 +104,21 @@ export function EnvironmentUsageCard() {
 
   return (
     <div className="flex flex-col gap-4">
-      {data.byEnvironment.length > 0 && (
+      {byEnvironment.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">Stored environments</h3>
-          {data.byEnvironment.map((environment) => (
+          {byEnvironment.map((environment) => (
             <UsageRow key={environment.envId ?? environment.label} label={environment.label}>
               {formatWholeCredits(environment.spendCents)} credits · {environment.sharePct}%
             </UsageRow>
           ))}
         </div>
       )}
-      {data.byPreview.length > 0 && (
+      {byPreview.length > 0 && (
         <div className="flex flex-col gap-2">
           <h3 className="text-sm font-medium">Previews</h3>
           <p className="text-xs text-muted-foreground">Sandbox time while a preview was open and nothing else was already paying for it.</p>
-          {data.byPreview.map((preview) => (
+          {byPreview.map((preview) => (
             <UsageRow key={preview.holderId ?? preview.label} label={preview.label}>
               {formatRuntime(preview.activeSeconds)} · {formatWholeCredits(preview.spendCents)} credits
             </UsageRow>

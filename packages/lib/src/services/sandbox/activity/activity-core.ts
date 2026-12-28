@@ -17,9 +17,16 @@ export const ACTIVITY_GAP_MS = 30_000;
 /** How often an open connection moves the record forward, so a crash loses at most this much. */
 export const ACTIVITY_TICK_MS = 15_000;
 
+/** An open connection that has not asked about credits for this long no longer counts: whatever held it open is gone. */
+export const ACTIVITY_UNASKED_MS = 3 * 60_000;
+
+/** How long credits stay reserved unless renewed. Longer than the minute between renewals, and gone soon after the last viewer. */
+export const ACTIVITY_HOLD_TTL_MS = 2 * 60_000;
+
 /**
  * How far behind the settle job stays. A terminal settles every 10 minutes and a command runs for at most 200
- * seconds, so by then the time they paid for is in the usage log.
+ * seconds, so by then the time they paid for is in the usage log. A terminal charge written later than this (its first
+ * attempt failed) is not seen, and at most that one charge's time, ten minutes, is then paid twice.
  */
 export const ACTIVITY_SETTLE_LAG_MS = 12 * 60_000;
 

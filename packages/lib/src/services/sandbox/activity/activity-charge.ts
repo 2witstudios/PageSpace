@@ -4,7 +4,7 @@ import { eq } from '@pagespace/db/operators';
 import { db } from '@pagespace/db/db';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import type { MachineActivityRow } from '@pagespace/db/schema/machine-activity';
-import { MACHINE_HOLD_ESTIMATE_CENTS, MACHINE_MARKUP_BPS, MACHINE_MAX_INFLIGHT } from '../../../billing/credit-pricing';
+import { MACHINE_HOLD_ESTIMATE_CENTS, MACHINE_MARKUP_BPS } from '../../../billing/credit-pricing';
 import { chargeMillicents } from '../../../billing/credit-core';
 import { computeChargeFor, computeSpendKind, type ComputeCharge } from '../../../billing/compute-charge';
 import { computeSettleWalletId, gateComputeCharge, type ComputeGateResult } from '../../../billing/compute-gate';
@@ -12,8 +12,7 @@ import { lookupDriveBillingFacts, resolveEnvCharge, resolveSessionPayer } from '
 import { AIMonitoring } from '../../../monitoring/ai-monitoring';
 import { calculateMachineCostDollars } from '../../../monitoring/machine-pricing';
 import { MACHINE_ACTIVITY_MODELS } from '../../../monitoring/usage-source';
-import { getCodeExecutionConcurrencyLimit } from '../quota';
-import { chargeOfRow, type MachineActivityPlace, type TimeSpan } from './activity-core';
+import { ACTIVITY_HOLD_TTL_MS, chargeOfRow, type MachineActivityPlace, type TimeSpan } from './activity-core';
 
 /**
  * The payer the machine already has: an environment's drive, recorded under the environment's cost owner as its other
@@ -33,18 +32,15 @@ export async function resolveActivityCharge({ driveId, ownerId, envId }: Pick<Ma
 export const activityHoldCents = (unsettledMs: number): number =>
   MACHINE_HOLD_ESTIMATE_CENTS + Math.ceil(chargeMillicents(calculateMachineCostDollars({ activeSeconds: unsettledMs / 1000 }), MACHINE_MARKUP_BPS) / 1000);
 
-export function gateActivity(charge: ComputeCharge, estCostCents: number): Promise<ComputeGateResult> {
-  return gateComputeCharge(charge, {
-    estCostCents,
-    maxInFlight: (tier) => Math.max(MACHINE_MAX_INFLIGHT, getCodeExecutionConcurrencyLimit(tier)),
-  });
-}
+/** Reserves credits, and takes none of the payer's in-flight slots: those are for commands, terminals and AI. */
+export const gateActivity = (charge: ComputeCharge, estCostCents: number): Promise<ComputeGateResult> =>
+  gateComputeCharge(charge, { estCostCents, standing: { ttlMs: ACTIVITY_HOLD_TTL_MS } });
 
 /**
  * Charge `ms` of `span` to the row's payer. The usage row names the whole span, because the rest of it was found to be
  * paid already, so nothing settles any part of it again.
  *
- * The hold is not passed on: it is renewed while the stretch goes on, so it is the caller's to release at the end.
+ * No hold is passed on: the stretch's own lasts only while it goes on, and this may be long after.
  * `no-payer`: the organization's pool is gone, and its charge never moves to a person.
  */
 export async function chargeActivity(row: MachineActivityRow, span: TimeSpan, ms: number): Promise<'charged' | 'not-recorded' | 'no-payer'> {

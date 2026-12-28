@@ -285,7 +285,8 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Resp
     loggers.security.info('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: 'forwarded', status: outcome.upstreamStatus, wake, durationMs: Date.now() - startedAt, transport: 'http' }));
     return outcome.response;
   }
-  loggers.security.warn('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: outcome.kind === 'refused' ? 'limit-exceeded' : 'upstream-error', reason: outcome.reason, status: outcome.status, wake, durationMs: Date.now() - startedAt, transport: 'http' }));
+  // A visitor who navigates away is ordinary; anything else that stops a request is worth a look.
+  loggers.security[request.signal.aborted ? 'info' : 'warn']('dev-preview.access', buildPreviewAccessLog({ userId, holder, method: request.method, path, outcome: outcome.kind === 'refused' ? 'limit-exceeded' : 'upstream-error', reason: outcome.reason, status: outcome.status, wake, durationMs: Date.now() - startedAt, transport: 'http' }));
   return NextResponse.json(
     { error: outcome.kind === 'refused' ? 'Request body too large for the preview proxy.' : 'The sandbox did not answer.', reason: outcome.reason },
     { status: outcome.status, headers: { 'cache-control': 'no-store' } },

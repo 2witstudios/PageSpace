@@ -1,5 +1,5 @@
 {
-  "id": "4601bacd-1686-417e-9733-871ff0a85dfe",
+  "id": "bb5adca5-2f36-4c31-a886-3bb422b183b0",
   "prevId": "68a98ba1-7a44-4ada-aee9-453599129f1b",
   "version": "7",
   "dialect": "postgresql",
@@ -20245,6 +20245,13 @@
           "notNull": true,
           "default": "'ai'"
         },
+        "inFlight": {
+          "name": "inFlight",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
         "createdAt": {
           "name": "createdAt",
           "type": "timestamp with time zone",
@@ -28790,6 +28797,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "triedAt": {
+          "name": "triedAt",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "settledAt": {
           "name": "settledAt",
           "type": "timestamp with time zone",
@@ -28862,6 +28875,21 @@
           "columns": [
             {
               "expression": "userId",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "machine_activity_org_idx": {
+          "name": "machine_activity_org_idx",
+          "columns": [
+            {
+              "expression": "orgId",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

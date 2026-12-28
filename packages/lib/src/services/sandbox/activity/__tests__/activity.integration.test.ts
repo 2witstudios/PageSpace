@@ -17,7 +17,14 @@ import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { machineActivity } from '@pagespace/db/schema/machine-activity';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { cleanupSettledMachineActivity } from '../../../../compliance/retention/retention-engine';
-import { resolveActivityCharge } from '../activity-charge';
+import { canConsumeAI } from '../../../../billing/credit-gate';
+import { gateComputeCharge } from '../../../../billing/compute-gate';
+import { releaseHold } from '../../../../billing/credit-consume';
+import { getLiveInFlightHolds } from '../../../../billing/live-concurrency-query';
+import { MACHINE_HOLD_ESTIMATE_CENTS, MACHINE_MAX_INFLIGHT, MAX_FREE_INFLIGHT } from '../../../../billing/credit-pricing';
+import { PERSONAL_SPEND } from '../../../../billing/spend-target';
+import { gateActivity, resolveActivityCharge } from '../activity-charge';
+import { ACTIVITY_HOLD_TTL_MS } from '../activity-core';
 import { createActivityMeter } from '../activity-meter';
 import { defaultActivitySettleDeps, settleMachineActivitySerialized } from '../activity-settle';
 import { dbActivityStore } from '../activity-store';
@@ -51,6 +58,7 @@ beforeEach(async () => {
   if (!dbAvailable) return;
   await db.delete(machineActivity).where(eq(machineActivity.userId, userId));
   await db.delete(creditLedger).where(eq(creditLedger.userId, userId));
+  await db.delete(creditHolds).where(eq(creditHolds.userId, userId));
   await db.delete(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));
 });
 
@@ -64,6 +72,19 @@ afterAll(async () => {
   await db.delete(users).where(eq(users.id, userId));
 });
 
+/** The real gate for a Free payer, on a clock the test moves: holds expire by the real one, so nothing here goes by expiry. */
+function realGate() {
+  let ahead = 0;
+  const meter = createActivityMeter({
+    billingEnabled: () => true, store: dbActivityStore, resolveCharge: resolveActivityCharge, gate: gateActivity,
+    releaseHold, fundingRefusal: async () => null, now: () => Date.now() + ahead, log: { warn: () => undefined },
+  });
+  const message = () => canConsumeAI(userId, 'free', { spend: PERSONAL_SPEND });
+  const command = () => gateComputeCharge({ kind: 'user', userId }, { estCostCents: MACHINE_HOLD_ESTIMATE_CENTS, maxInFlight: MACHINE_MAX_INFLIGHT });
+  return { meter, message, command, pass: (ms: number) => { ahead += ms; } };
+}
+const holdsOf = () => db.select().from(creditHolds).where(eq(creditHolds.userId, userId));
+
 const stretch = (startedAt: Date, lastSeenAt: Date) =>
   dbActivityStore.insert({ kind: 'preview', machine, holderKind: 'env', holderId: envId, driveId, userId, startedAt, lastSeenAt });
 const terminal = (endedAt: Date, minutes: number, session: string) =>
@@ -73,6 +94,65 @@ const previewCharges = () =>
 /** This suite's rows only: other suites share the database. */
 const settle = () =>
   settleMachineActivitySerialized({ ...defaultActivitySettleDeps, listUnsettled: async (input) => (await defaultActivitySettleDeps.listUnsettled(input)).filter((row) => row.userId === userId) });
+
+describe('a preview beside the payer\'s own work, on Free', () => {
+  it('one open preview leaves room for a message and its command, and none of them close it', async () => {
+    if (!dbAvailable) return;
+    const { meter, message, command, pass } = realGate();
+    expect(await meter.fund('preview', place)).toEqual({ ok: true });
+    const [held] = await holdsOf();
+    expect(held).toMatchObject({ inFlight: false, spendKind: 'compute' });
+    expect(held!.estCents).toBeGreaterThan(0);
+    expect(held!.expiresAt.getTime() - Date.now()).toBeLessThanOrEqual(ACTIVITY_HOLD_TTL_MS);
+    expect(await getLiveInFlightHolds(userId)).toBe(0);
+
+    expect(await message()).toMatchObject({ allowed: true });
+    expect(await command()).toMatchObject({ allowed: true });
+    // The person's own work now fills every slot, and still has its cap.
+    expect(MAX_FREE_INFLIGHT).toBe(2);
+    expect(await message()).toEqual({ allowed: false, reason: 'too_many_in_flight' });
+    expect(await getLiveInFlightHolds(userId)).toBe(2);
+    pass(60_000);
+    expect(await meter.fund('preview', place)).toEqual({ ok: true });
+    expect((await holdsOf()).filter((hold) => !hold.inFlight)).toHaveLength(1);
+  });
+
+  it('a page loaded five times over a few minutes holds once, then a message and a command go through', async () => {
+    if (!dbAvailable) return;
+    const { meter, message, command, pass } = realGate();
+    for (let load = 0; load < 5; load += 1) {
+      expect(await meter.fund('preview', place)).toEqual({ ok: true });
+      expect(await holdsOf()).toHaveLength(1);
+      pass(61_000);
+    }
+    expect(await message()).toMatchObject({ allowed: true });
+    expect(await command()).toMatchObject({ allowed: true });
+  });
+
+  it('a terminal renews its hold while a preview is open', async () => {
+    if (!dbAvailable) return;
+    const { meter, message, command, pass } = realGate();
+    const terminal = await command();
+    expect(terminal).toMatchObject({ allowed: true });
+    expect(await message()).toMatchObject({ allowed: true });
+    await meter.fund('preview', place);
+    pass(61_000);
+    await meter.fund('preview', place);
+    if (terminal.allowed) await releaseHold(terminal.holdId!);
+    expect(await command()).toMatchObject({ allowed: true });
+  });
+
+  it('the credits a preview reserves are not there for anything else', async () => {
+    if (!dbAvailable) return;
+    const { message } = realGate();
+    const first = await message();
+    if (first.allowed) await releaseHold(first.holdId!);
+    expect(await gateActivity({ kind: 'user', userId }, 1_000_000)).toMatchObject({ allowed: false, reason: 'out_of_credits' });
+    const spendable = first.allowed ? first.balanceSnapshot!.netSpendableCents : 0;
+    expect(await gateActivity({ kind: 'user', userId }, spendable - 1)).toMatchObject({ allowed: true });
+    expect(await message()).toEqual({ allowed: false, reason: 'out_of_credits' });
+  });
+});
 
 describe('machine activity', () => {
   it('two processes move one stretch forward, and only one of them renews its hold', async () => {
@@ -133,6 +213,16 @@ describe('machine activity', () => {
     await db.update(machineActivity).set({ settledThrough: null }).where(eq(machineActivity.id, row!.id));
     await settle();
     expect((await previewCharges()).reduce((sum, c) => sum + c.duration!, 0) / 60_000).toBeCloseTo(18, 1);
+  });
+
+  it('one that failed waits behind the others', async () => {
+    if (!dbAvailable) return;
+    await stretch(minutesAgo(60), minutesAgo(50));
+    await stretch(minutesAgo(40), minutesAgo(30));
+    const order = async () => (await defaultActivitySettleDeps.listUnsettled({ startedBefore: new Date(), limit: 500 })).filter((row) => row.userId === userId).map((row) => row.id);
+    const [first, second] = await order();
+    await defaultActivitySettleDeps.postpone({ id: first!, at: new Date() });
+    expect(await order()).toEqual([second, first]);
   });
 
   it('old settled rows are removed and unsettled ones kept; both go with the account', async () => {

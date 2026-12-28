@@ -10,6 +10,8 @@
  * purpose: it's the literal number that will trip `too_many_in_flight` on
  * the payer's NEXT call, regardless of call type.
  *
+ * A standing reservation (`creditHolds.inFlight` false) is left out here as it is in the gate.
+ *
  * Deliberately no transaction/row-lock: this is advisory dashboard data, not
  * a gating decision, so a benign race with a concurrent hold insert/delete
  * is fine.
@@ -23,6 +25,6 @@ export async function getLiveInFlightHolds(userId: string): Promise<number> {
   const [row] = await db
     .select({ inFlight: sql<number>`count(*)` })
     .from(creditHolds)
-    .where(and(eq(creditHolds.userId, userId), gt(creditHolds.expiresAt, new Date())));
+    .where(and(eq(creditHolds.userId, userId), eq(creditHolds.inFlight, true), gt(creditHolds.expiresAt, new Date())));
   return Number(row?.inFlight ?? 0);
 }

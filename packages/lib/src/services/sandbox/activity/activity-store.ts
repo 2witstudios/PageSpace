@@ -22,7 +22,11 @@ export interface ActivityStore {
   /** Take on renewing the hold. False when another process already did: `heldAt` is no longer what was read. */
   claimHold(input: { id: string; readHeldAt: Date | null; at: Date }): Promise<boolean>;
   setHold(input: { id: string; holdId: string | null; heldAt: Date | null }): Promise<void>;
+  /** The holds of this machine and kind, cleared from their stretches for the caller to release. `keepNewest` leaves the newest stretch its own. */
+  takeHolds(input: { machine: string; kind: MachineActivityKind; keepNewest: boolean }): Promise<string[]>;
 }
+
+const newestFirst = [desc(machineActivity.startedAt), desc(machineActivity.id)];
 
 const currentStretch = ({ machine, kind, seenSince }: { machine: string; kind: MachineActivityKind; seenSince: Date }) =>
   and(
@@ -34,14 +38,14 @@ const currentStretch = ({ machine, kind, seenSince }: { machine: string; kind: M
 
 export const dbActivityStore: ActivityStore = {
   async findCurrent(input) {
-    const [row] = await db.select().from(machineActivity).where(currentStretch(input)).orderBy(desc(machineActivity.startedAt)).limit(1);
+    const [row] = await db.select().from(machineActivity).where(currentStretch(input)).orderBy(...newestFirst).limit(1);
     return row ?? null;
   },
   async insert(row) {
     await db.insert(machineActivity).values(row);
   },
   async touch({ at, ...current }) {
-    const newest = db.select({ id: machineActivity.id }).from(machineActivity).where(currentStretch(current)).orderBy(desc(machineActivity.startedAt)).limit(1);
+    const newest = db.select({ id: machineActivity.id }).from(machineActivity).where(currentStretch(current)).orderBy(...newestFirst).limit(1);
     const moved = await db
       .update(machineActivity)
       .set({ lastSeenAt: sql`GREATEST(${machineActivity.lastSeenAt}, ${at.toISOString()}::timestamptz)` })
@@ -60,15 +64,26 @@ export const dbActivityStore: ActivityStore = {
   async setHold({ id, ...hold }) {
     await db.update(machineActivity).set(hold).where(eq(machineActivity.id, id));
   },
+  async takeHolds({ machine, kind, keepNewest }) {
+    const stretches = await db
+      .select({ id: machineActivity.id, holdId: machineActivity.holdId })
+      .from(machineActivity)
+      .where(and(eq(machineActivity.machine, machine), eq(machineActivity.kind, kind), isNull(machineActivity.settledAt)))
+      .orderBy(...newestFirst);
+    const taken = stretches.slice(keepNewest ? 1 : 0).flatMap(({ holdId }) => (holdId === null ? [] : [holdId]));
+    // By hold, not by stretch: one renewed since it was read keeps its new hold.
+    if (taken.length > 0) await db.update(machineActivity).set({ holdId: null }).where(and(eq(machineActivity.machine, machine), inArray(machineActivity.holdId, taken)));
+    return taken;
+  },
 };
 
-/** Stretches that started before `startedBefore` with time left to settle, the longest-waiting first. */
+/** Stretches that started before `startedBefore` with time left to settle, the longest-waiting first; one that failed waits from that moment. */
 export async function listUnsettledActivity({ startedBefore, limit }: { startedBefore: Date; limit: number }): Promise<MachineActivityRow[]> {
   return db
     .select()
     .from(machineActivity)
     .where(and(isNull(machineActivity.settledAt), lte(machineActivity.startedAt, startedBefore)))
-    .orderBy(asc(sql`coalesce(${machineActivity.settledThrough}, ${machineActivity.startedAt})`))
+    .orderBy(asc(sql`GREATEST(coalesce(${machineActivity.settledThrough}, ${machineActivity.startedAt}), ${machineActivity.triedAt})`))
     .limit(limit);
 }
 
@@ -120,5 +135,9 @@ export async function findPaidSpans(row: PaidLookup, span: TimeSpan): Promise<Ti
 export async function advanceActivity({ row, to, finishedAt }: { row: Pick<MachineActivityRow, 'id' | 'lastSeenAt'>; to: Date; finishedAt: Date | null }): Promise<void> {
   await db.update(machineActivity).set({ settledThrough: to }).where(and(eq(machineActivity.id, row.id), or(isNull(machineActivity.settledThrough), lt(machineActivity.settledThrough, to))));
   if (finishedAt === null) return;
-  await db.update(machineActivity).set({ settledAt: finishedAt, holdId: null }).where(and(eq(machineActivity.id, row.id), lte(machineActivity.lastSeenAt, to)));
+  await db.update(machineActivity).set({ settledAt: finishedAt }).where(and(eq(machineActivity.id, row.id), lte(machineActivity.lastSeenAt, to)));
+}
+
+export async function postponeActivity({ id, at }: { id: string; at: Date }): Promise<void> {
+  await db.update(machineActivity).set({ triedAt: at }).where(eq(machineActivity.id, id));
 }

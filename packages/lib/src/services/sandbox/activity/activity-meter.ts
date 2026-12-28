@@ -3,7 +3,8 @@
  *
  * `fund` holds credits before activity starts and renews the hold while it goes on. `begin` marks a connection open
  * until its returned function is called; any number of them on one machine move one record forward. The record is in
- * the database, so web and realtime processes share it, and a restart loses at most `ACTIVITY_TICK_MS` of it.
+ * the database, so web and realtime processes share it, and a restart loses at most `ACTIVITY_TICK_MS` of it. Whoever
+ * calls `begin` keeps asking `fund` until it ends: one that stops asking stops counting (`ACTIVITY_UNASKED_MS`).
  *
  * Nothing here charges: `activity-settle.ts` does, later. Where nothing is billed both do nothing.
  */
@@ -17,7 +18,7 @@ import { isBillingEnabled } from '../../../deployment-mode';
 import { loggers } from '../../../logging/logger-config';
 import { machineFundingRefusal } from '../can-run-code';
 import { activityHoldCents, gateActivity, resolveActivityCharge } from './activity-charge';
-import { ACTIVITY_GAP_MS, ACTIVITY_TICK_MS, activityHolder, chargeColumns, chargeOfRow, sameActivityCharge, type MachineActivityPlace } from './activity-core';
+import { ACTIVITY_GAP_MS, ACTIVITY_HOLD_TTL_MS, ACTIVITY_TICK_MS, ACTIVITY_UNASKED_MS, activityHolder, chargeColumns, chargeOfRow, sameActivityCharge, type MachineActivityPlace } from './activity-core';
 import { dbActivityStore, type ActivityStore } from './activity-store';
 
 /** A hold this recent is good without asking again. Shorter than the interval open connections ask on (a minute), so each asks anew. */
@@ -25,9 +26,6 @@ export const ACTIVITY_HOLD_FRESH_MS = 50_000;
 
 /** How long a refusal, or a read-only answer, is reused. */
 export const ACTIVITY_ANSWER_MS = 15_000;
-
-/** A read-only look takes a hold this recent as proof that the payer is covered: its own reservation must not make them look short. */
-const HOLD_PROVES_COVER_MS = 120_000;
 
 /** Why whoever pays cannot cover this activity. `allowance_reached`: a daily or per-person limit, which credits do not lift. */
 export type ActivityRefusal = MachineFundingRefusal | 'org_lapsed' | 'allowance_reached';
@@ -37,6 +35,9 @@ export type ActivityFunding = { ok: true } | { ok: false; reason: ActivityRefusa
 
 const FUNDED: ActivityFunding = { ok: true };
 const UNKNOWN: ActivityFunding = { ok: false, reason: 'unknown' };
+
+/** An answer and when it was found out, which may be earlier than it was asked: that is what its age counts from. */
+interface Answer { funding: ActivityFunding; from: number }
 
 /** A gate's refusal as this activity's, or null when it is no reason to stop: too many runs at once is not a shortage of credits. */
 export function activityRefusalOf(gate: Extract<ComputeGateResult, { allowed: false }>): ActivityRefusal | null {
@@ -80,6 +81,8 @@ export interface ActivityMeter {
 
 interface Going {
   open: number;
+  /** When `fund` was last asked for it. */
+  askedAt: number;
   /** When it was last known to be going on, and how much of that is written. */
   seenAt: number;
   writtenAt: number;
@@ -104,19 +107,27 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
     });
   }
 
-  async function hold(kind: MachineActivityKind, place: MachineActivityPlace): Promise<ActivityFunding> {
+  /** Release what this machine and kind still holds, so there is one hold for them however many stretches there were. */
+  async function letGo(kind: MachineActivityKind, { machine }: MachineActivityPlace, keepNewest: boolean) {
+    for (const holdId of await store.takeHolds({ machine, kind, keepNewest })) await deps.releaseHold(holdId);
+  }
+
+  async function hold(kind: MachineActivityKind, place: MachineActivityPlace): Promise<Answer> {
     const at = deps.now();
+    const now = (funding: ActivityFunding): Answer => ({ funding, from: at });
     const current = await store.findCurrent({ machine: place.machine, kind, seenSince: since(at) });
-    if (current?.heldAt && at - current.heldAt.getTime() < ACTIVITY_HOLD_FRESH_MS) return FUNDED;
+    if (current?.heldAt && at - current.heldAt.getTime() < ACTIVITY_HOLD_FRESH_MS) return { funding: FUNDED, from: current.heldAt.getTime() };
 
     const charge = await deps.resolveCharge(place);
-    if (charge === null) return UNKNOWN;
+    if (charge === null) return now(UNKNOWN);
 
     // Nothing going on yet, or someone else pays from now on: a new stretch, once it is covered.
     if (current === null || !sameActivityCharge(chargeOfRow(current), charge)) {
+      // What is held goes first, here and below, or it would count against the payer.
+      await letGo(kind, place, false);
       const gate = await deps.gate(charge, activityHoldCents(0));
       const refusal = gate.allowed ? null : activityRefusalOf(gate);
-      if (refusal !== null) return { ok: false, reason: refusal };
+      if (refusal !== null) return now({ ok: false, reason: refusal });
       const holdId = gate.allowed ? gate.holdId ?? null : null;
       try {
         await newStretch(kind, place, charge, at, holdId, new Date(at));
@@ -124,22 +135,23 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
         if (holdId !== null) await deps.releaseHold(holdId);
         throw error;
       }
-      return FUNDED;
+      // Another process may have started one at the same moment: the newest keeps its hold.
+      await letGo(kind, place, true);
+      return now(FUNDED);
     }
 
     const heldAt = new Date(at);
-    if (!(await store.claimHold({ id: current.id, readHeldAt: current.heldAt, at: heldAt }))) return FUNDED;
+    if (!(await store.claimHold({ id: current.id, readHeldAt: current.heldAt, at: heldAt }))) return now(FUNDED);
     let holdId: string | null = null;
     try {
-      // The old hold goes first, or its own reservation would count against the payer.
-      if (current.holdId !== null) await deps.releaseHold(current.holdId);
+      await letGo(kind, place, false);
       const unsettledMs = current.lastSeenAt.getTime() - (current.settledThrough ?? current.startedAt).getTime();
       const gate = await deps.gate(charge, activityHoldCents(unsettledMs));
       const refusal = gate.allowed ? null : activityRefusalOf(gate);
       if (gate.allowed) holdId = gate.holdId ?? null;
       // A refused renewal leaves nothing that looks fresh, so every process hears the refusal for itself.
       await store.setHold({ id: current.id, holdId, heldAt: refusal === null ? heldAt : null });
-      return refusal === null ? FUNDED : { ok: false, reason: refusal };
+      return now(refusal === null ? FUNDED : { ok: false, reason: refusal });
     } catch (error) {
       if (holdId !== null) await deps.releaseHold(holdId);
       await store.setHold({ id: current.id, holdId: null, heldAt: null }).catch(() => undefined);
@@ -147,18 +159,20 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
     }
   }
 
-  async function look(kind: MachineActivityKind, place: MachineActivityPlace): Promise<ActivityFunding> {
+  async function look(kind: MachineActivityKind, place: MachineActivityPlace): Promise<Answer> {
     const at = deps.now();
+    const now = (funding: ActivityFunding): Answer => ({ funding, from: at });
     const current = await store.findCurrent({ machine: place.machine, kind, seenSince: since(at) });
-    if (current?.holdId && current.heldAt && at - current.heldAt.getTime() < HOLD_PROVES_COVER_MS) return FUNDED;
+    // A hold still standing proves the payer is covered: its own reservation must not make them look short.
+    if (current?.holdId && current.heldAt && at - current.heldAt.getTime() < ACTIVITY_HOLD_TTL_MS) return now(FUNDED);
     const charge = await deps.resolveCharge(place);
-    if (charge === null) return UNKNOWN;
+    if (charge === null) return now(UNKNOWN);
     const reason = await deps.fundingRefusal(charge);
-    return reason === null ? FUNDED : { ok: false, reason };
+    return now(reason === null ? FUNDED : { ok: false, reason });
   }
 
   /** One page load is many requests: those that arrive together share one answer, and it is kept for a moment. */
-  function remembering(ask: typeof hold, keepOk: number): typeof hold {
+  function remembering(ask: typeof hold, keepOk: number): ActivityMeter['fund'] {
     const answers = new Map<string, { until: number; answer: Promise<ActivityFunding> }>();
     return (kind, place) => {
       if (!deps.billingEnabled()) return Promise.resolve(FUNDED);
@@ -167,17 +181,15 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
       const known = answers.get(key);
       if (known !== undefined && at < known.until) return known.answer;
       for (const [other, entry] of answers) if (at >= entry.until) answers.delete(other);
-      const entry = {
-        until: at + keepOk,
-        answer: ask(kind, place).catch((error: unknown) => {
-          complain('machine activity: the credit check could not be made', error);
-          return UNKNOWN;
-        }),
-      };
+      const asked = ask(kind, place).catch((error: unknown): Answer => {
+        complain('machine activity: the credit check could not be made', error);
+        return { funding: UNKNOWN, from: at };
+      });
+      const entry = { until: at + keepOk, answer: asked.then(({ funding }) => funding) };
       answers.set(key, entry);
-      void entry.answer.then((answer) => {
-        if (answer.ok) return;
-        entry.until = answer.reason === 'unknown' ? at : at + ACTIVITY_ANSWER_MS;
+      void asked.then(({ funding, from }) => {
+        if (funding.ok) entry.until = from + keepOk;
+        else entry.until = funding.reason === 'unknown' ? at : at + ACTIVITY_ANSWER_MS;
       });
       return entry.answer;
     };
@@ -200,8 +212,13 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
     }
   }
 
+  const fund = remembering(hold, ACTIVITY_HOLD_FRESH_MS);
   return {
-    fund: remembering(hold, ACTIVITY_HOLD_FRESH_MS),
+    fund(kind, place) {
+      const state = going.get(keyOf(kind, place));
+      if (state !== undefined) state.askedAt = deps.now();
+      return fund(kind, place);
+    },
     peek: remembering(look, ACTIVITY_ANSWER_MS),
     begin(kind, place) {
       if (!deps.billingEnabled()) return () => undefined;
@@ -209,10 +226,11 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
       let state = going.get(key);
       if (state === undefined) {
         const started: Going = {
-          open: 0, seenAt: 0, writtenAt: 0, writing: false,
+          open: 0, askedAt: 0, seenAt: 0, writtenAt: 0, writing: false,
           timer: setInterval(() => {
-            if (started.open > 0) started.seenAt = deps.now();
-            else if (started.seenAt <= started.writtenAt || deps.now() - started.seenAt > ACTIVITY_GAP_MS) {
+            if (started.open > 0) {
+              if (deps.now() - started.askedAt < ACTIVITY_UNASKED_MS) started.seenAt = deps.now();
+            } else if (started.seenAt <= started.writtenAt || deps.now() - started.seenAt > ACTIVITY_GAP_MS) {
               clearInterval(started.timer);
               going.delete(key);
               return;
@@ -226,7 +244,7 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
       }
       const mine = state;
       mine.open += 1;
-      mine.seenAt = deps.now();
+      mine.askedAt = mine.seenAt = deps.now();
       // The first connection is written at once; the timer carries the rest, so a page load is one write.
       if (mine.seenAt - mine.writtenAt >= ACTIVITY_TICK_MS) void write(kind, place, mine);
       let ended = false;
@@ -234,7 +252,7 @@ export function createActivityMeter(deps: ActivityMeterDeps): ActivityMeter {
         if (ended) return;
         ended = true;
         mine.open -= 1;
-        mine.seenAt = deps.now();
+        if (deps.now() - mine.askedAt < ACTIVITY_UNASKED_MS) mine.seenAt = deps.now();
       };
     },
   };

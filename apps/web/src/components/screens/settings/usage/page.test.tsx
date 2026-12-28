@@ -145,6 +145,18 @@ describe('UsagePage (/account/usage)', () => {
     });
   });
 
+  test('shows the environments when the answer says nothing about previews', () => {
+    const { byPreview: _absent, ...breakdown } = fixtures['/api/credits/breakdown'] as Record<string, unknown>;
+    fixtures['/api/credits/breakdown'] = breakdown;
+    render(<UsagePage />);
+    assert({
+      given: 'a breakdown from a server that does not know previews yet',
+      should: 'list the environments and no previews',
+      actual: [screen.queryByText('Workspace env') !== null, screen.queryByText('Previews')],
+      expected: [true, null],
+    });
+  });
+
   test('lists agent sandboxes with runtime, calls and credits, plus environments, previews and in-flight calls', () => {
     render(<UsagePage />);
     const table = screen.getByRole('table');

@@ -40,12 +40,12 @@ export interface ForwardPreviewRequestInput {
   spriteUrl: string;
   token: string;
   appOrigin: string | null;
-  /** Asked on an interval while the response body is still streaming (a dev server's event stream stays open); `false` cuts it. */
+  /** Asked on an interval from the start until `onDone` (a dev server's event stream stays open); `false` cuts the request. */
   mayContinue?: () => Promise<boolean>;
   /** Called once when `mayContinue` ends the response, for the caller's access log. */
   onCut?: () => void;
   recheckEveryMs?: number;
-  /** Called once when nothing more flows either way, however the request ended. */
+  /** Called once when nothing more flows either way, however the request ended: also when the visitor has gone and nobody reads the response. */
   onDone?: () => void;
   fetchImpl?: typeof fetch;
   limits?: Readonly<PreviewProxyLimits>;
@@ -146,19 +146,43 @@ async function forward({
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let headersTimer: ReturnType<typeof setTimeout> | undefined;
   let limitHit = false;
+  let finished = false;
   // The headers deadline is measured from the last byte the client sent, not
   // from the first: a large streaming upload must not be cut for taking
   // longer than the upstream is allowed to THINK about it.
   const armHeadersTimer = () => {
+    if (finished) return;
     if (headersTimer) clearTimeout(headersTimer);
     headersTimer = setTimeout(() => controller.abort(new Error('preview proxy headers timeout')), limits.upstreamHeadersTimeoutMs);
   };
   const touch = () => {
+    if (finished) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => controller.abort(new Error('preview proxy idle timeout')), limits.streamIdleTimeoutMs);
   };
   const uploadProgress = () => { armHeadersTimer(); touch(); };
   armHeadersTimer();
+
+  const stopRecheck = mayContinue === undefined
+    ? undefined
+    : startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs });
+  // A visitor who has gone ends it here and not at the response body: a server does not read, or cancel, a body it
+  // has nobody to send to.
+  const visitor = request.signal;
+  const visitorLeft = () => controller.abort(new Error('the visitor left'));
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (headersTimer) clearTimeout(headersTimer);
+    if (idleTimer) clearTimeout(idleTimer);
+    stopRecheck?.();
+    visitor.removeEventListener('abort', visitorLeft);
+    onDone?.();
+  };
+  // Every cut goes through the controller: the visitor, the idle limit, the byte limits and the re-check.
+  controller.signal.addEventListener('abort', finish, { once: true });
+  if (visitor.aborted) visitorLeft();
+  else visitor.addEventListener('abort', visitorLeft, { once: true });
 
   const headers = new Headers(selectForwardableRequestHeaders(flatten(request.headers)));
   headers.set('authorization', `Bearer ${token}`);
@@ -184,7 +208,7 @@ async function forward({
       ...(hasBody ? { duplex: 'half' } : {}),
     } as RequestInit);
   } catch (error) {
-    if (headersTimer) clearTimeout(headersTimer);
+    finish();
     if (limitHit) return { kind: 'refused', status: 413, reason: 'request-too-large' };
     const reason = error instanceof Error ? error.message : String(error);
     return { kind: 'upstream-error', status: controller.signal.aborted ? 504 : 502, reason };
@@ -209,17 +233,6 @@ async function forward({
     ? null
     : upstreamBody.pipeThrough(boundedStream(limits.maxResponseBodyBytes, touch, () => controller.abort(new Error('response body limit'))));
 
-  const stopRecheck = streamed !== null && mayContinue !== undefined
-    ? startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs })
-    : undefined;
-  // The idle timer and the re-check die with the stream: at its end, on a
-  // failure, and when the client goes away.
-  if (stopRecheck !== undefined) controller.signal.addEventListener('abort', stopRecheck, { once: true });
-  const finish = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    stopRecheck?.();
-    onDone?.();
-  };
   const bodyWithCleanup = streamed === null ? null : endingWith(streamed, finish);
   if (bodyWithCleanup === null) finish();
 

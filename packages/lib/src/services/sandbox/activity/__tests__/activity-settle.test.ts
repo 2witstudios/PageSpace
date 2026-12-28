@@ -53,6 +53,20 @@ function oneLock(): () => AdvisoryLockPool {
 
 describe('machine activity is charged at most once for each second of the machine', () => {
   it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))('any mix of viewers, processes, kinds, terminals, restarts and interrupted settles (%i)', async (seed) => {
+    const { charged, unpaid, late } = await run(seed, false);
+    expect(late).toBe(0);
+    // Exactly the recorded time that no terminal paid for: never more than the clock, and nothing lost either.
+    expect(charged).toBe(unpaid);
+  });
+
+  it.each(Array.from({ length: 40 }, (_, seed) => seed + 1))('a terminal charge written late moves the total by no more than its own length (%i)', async (seed) => {
+    const { charged, unpaid, late } = await run(seed, true);
+    expect(late).toBeGreaterThan(0);
+    expect(Math.abs(charged - unpaid)).toBeLessThanOrEqual(late);
+  });
+
+  /** What was charged, what should have been, and the total length of the terminal charges written late. */
+  async function run(seed: number, lateTerminals: boolean) {
     const chance = random(seed);
     const world = fakeRecord();
     const terminals: TimeSpan[] = [];
@@ -60,6 +74,20 @@ describe('machine activity is charged at most once for each second of the machin
     const kinds: MachineActivityKind[] = ['preview', 'another-kind' as MachineActivityKind];
 
     // Two processes. A restart cuts the old one off from the record and starts afresh, its connections gone.
+    let late = 0;
+    let waiting: Array<{ due: number; ms: number }> = [];
+    /** A terminal's charge. One written late is dated when it was written, as the usage log dates it. */
+    const payTerminal = (span: TimeSpan) => {
+      terminals.push(span);
+      const ms = span.to.getTime() - span.from.getTime();
+      if (!lateTerminals || chance() < 0.5) return void world.log.push({ kind: 'terminal', span, ms: 0 });
+      late += ms;
+      waiting.push({ due: span.to.getTime() + Math.floor(chance() * 40 * MINUTE), ms });
+    };
+    const writeLate = (all = false) => {
+      for (const { due, ms } of waiting) if (all || due <= Date.now()) world.log.push({ kind: 'terminal', span: { from: new Date(Date.now() - ms), to: new Date() }, ms: 0 });
+      waiting = all ? [] : waiting.filter(({ due }) => due > Date.now());
+    };
     const boot = () => {
       const alive = { yes: true };
       const guard = <A extends unknown[], R>(fn: (...args: A) => Promise<R>) => async (...args: A) => {
@@ -69,7 +97,7 @@ describe('machine activity is charged at most once for each second of the machin
       const { store } = world;
       const meter = createActivityMeter({
         ...world.meter,
-        store: { findCurrent: guard(store.findCurrent), insert: guard(store.insert), touch: guard(store.touch), claimHold: guard(store.claimHold), setHold: guard(store.setHold) },
+        store: { findCurrent: guard(store.findCurrent), insert: guard(store.insert), touch: guard(store.touch), claimHold: guard(store.claimHold), setHold: guard(store.setHold), takeHolds: guard(store.takeHolds) },
       });
       return { alive, meter, open: [] as Array<() => void> };
     };
@@ -93,35 +121,32 @@ describe('machine activity is charged at most once for each second of the machin
       } else if (roll < 0.6) terminalSince ??= Date.now();
       // A terminal pays at its end, or every ten minutes while it goes on.
       if (terminalSince !== null && (roll > 0.9 || Date.now() - terminalSince >= 10 * MINUTE)) {
-        const span = { from: new Date(terminalSince), to: new Date() };
-        terminals.push(span);
-        world.log.push({ kind: 'terminal', span, ms: 0 });
+        payTerminal({ from: new Date(terminalSince), to: new Date() });
         terminalSince = roll > 0.9 ? null : Date.now();
       }
+      writeLate();
+      // Open connections ask on, as they do each minute.
+      for (const { meter, open } of processes) if (open.length > 0) for (const kind of kinds) await meter.fund(kind, PLACE);
       if (step % 20 === 0) {
         const deps = chance() < 0.3 ? interrupted : world.settle;
         await Promise.all([settleMachineActivitySerialized(deps, lock), settleMachineActivitySerialized(world.settle, lock)]);
       }
       await vi.advanceTimersByTimeAsync(Math.floor(chance() * 30_000));
     }
-    if (terminalSince !== null) {
-      const span = { from: new Date(terminalSince), to: new Date() };
-      terminals.push(span);
-      world.log.push({ kind: 'terminal', span, ms: 0 });
-    }
+    if (terminalSince !== null) payTerminal({ from: new Date(terminalSince), to: new Date() });
     for (const { open } of processes) for (const end of open) end();
     await vi.advanceTimersByTimeAsync(ACTIVITY_SETTLE_LAG_MS + MINUTE);
     await settleMachineActivitySerialized(world.settle, lock);
+    writeLate(true);
 
     const stretches = world.rows.map((r) => ({ from: r.startedAt, to: r.lastSeenAt }));
     const charged = world.log.reduce((sum, c) => sum + c.ms, 0);
     expect(world.rows.length).toBeGreaterThan(1);
     expect(world.rows.every((r) => r.settledAt !== null)).toBe(true);
-    // Exactly the recorded time that no terminal paid for: never more than the clock, and nothing lost either.
-    expect(charged).toBe(covered([...stretches, ...terminals]) - covered(terminals));
     expect(charged).toBeGreaterThan(0);
     for (const c of world.log) expect(c.ms).toBeLessThanOrEqual(c.span.to.getTime() - c.span.from.getTime());
-  });
+    return { charged, unpaid: covered([...stretches, ...terminals]) - covered(terminals), late };
+  }
 });
 
 describe('settleMachineActivity', () => {
@@ -131,18 +156,19 @@ describe('settleMachineActivity', () => {
     const meter = createActivityMeter(world.meter);
     await meter.fund('preview', PLACE);
     const end = meter.begin('preview', PLACE);
-    await vi.advanceTimersByTimeAsync(10 * MINUTE);
+    for (let minute = 0; minute < 10; minute += 1) {
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await meter.fund('preview', PLACE);
+    }
     end();
     await vi.advanceTimersByTimeAsync(20 * MINUTE);
     return world;
   }
 
-  it('charges the time a preview was open and lets go of its hold', async () => {
+  it('charges the time a preview was open', async () => {
     const world = await tenMinutes();
-    expect(world.holds.size).toBe(1);
     const run = await settleMachineActivity(world.settle);
     expect(run).toMatchObject({ processed: 1, finished: 1, chargedSeconds: 600, alreadyPaidSeconds: 0, failed: 0 });
-    expect(world.holds.size).toBe(0);
     expect((await settleMachineActivity(world.settle)).processed).toBe(0);
   });
 
@@ -150,6 +176,19 @@ describe('settleMachineActivity', () => {
     const world = await tenMinutes();
     expect(await settleMachineActivity({ ...world.settle, charge: async () => 'not-recorded' })).toMatchObject({ failed: 1, finished: 0, chargedSeconds: 0 });
     expect(await settleMachineActivity(world.settle)).toMatchObject({ finished: 1, chargedSeconds: 600 });
+  });
+
+  it('stretches that fail on every run do not keep the others waiting', async () => {
+    const world = fakeRecord();
+    const old = new Date(START.getTime() - 60 * MINUTE);
+    for (const machine of ['bad1', 'bad2', 'good']) {
+      await world.store.insert({ kind: 'preview', machine, holderKind: 'env', holderId: machine, userId: 'payer', startedAt: new Date(old.getTime() + world.rows.length), lastSeenAt: new Date(old.getTime() + MINUTE) });
+    }
+    const charge: typeof world.settle.charge = async (row, ...rest) => { if (row.machine !== 'good') throw new Error('always'); return world.settle.charge(row, ...rest); };
+    const twoAtATime = { ...world.settle, charge, listUnsettled: (input: { startedBefore: Date }) => world.settle.listUnsettled({ ...input, limit: 2 }) };
+    expect(await settleMachineActivity(twoAtATime)).toMatchObject({ failed: 2, finished: 0 });
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    expect(await settleMachineActivity(twoAtATime)).toMatchObject({ failed: 1, finished: 1 });
   });
 
   it('an organization with no pool left is charged nothing, and the stretch is closed', async () => {

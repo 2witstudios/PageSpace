@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ComputeCharge } from '../../../../billing/compute-charge';
 import { ACTIVITY_ANSWER_MS, ACTIVITY_HOLD_FRESH_MS, activityRefusalOf, createActivityMeter, type ActivityMeterDeps } from '../activity-meter';
+import { ACTIVITY_UNASKED_MS } from '../activity-core';
 import { fakeRecord, PLACE } from './fakes';
 
 const MINUTE = 60_000;
@@ -37,6 +38,40 @@ describe('fund', () => {
     }
     expect(rows).toHaveLength(1);
     expect(gate.mock.calls[gate.mock.calls.length - 1]![1]).toBeGreaterThan(gate.mock.calls[0]![1]);
+  });
+
+  it('a page loaded again and again, each load a new stretch, holds once', async () => {
+    const { meter, holds, rows } = setup();
+    for (let load = 0; load < 5; load += 1) {
+      await meter.fund('preview', PLACE);
+      expect(holds.size).toBe(1);
+      const end = meter.begin('preview', PLACE);
+      await vi.advanceTimersByTimeAsync(1000);
+      end();
+      await vi.advanceTimersByTimeAsync(MINUTE);
+    }
+    expect(rows).toHaveLength(5);
+    expect(holds.size).toBe(1);
+  });
+
+  it('two processes that start at the same moment are left with one hold', async () => {
+    const { meter, deps, holds, rows } = setup();
+    const other = createActivityMeter(deps);
+    await Promise.all([meter.fund('preview', PLACE), other.fund('preview', PLACE)]);
+    expect(holds.size).toBe(1);
+    expect(rows.filter((r) => r.holdId !== null)).toHaveLength(1);
+  });
+
+  it('an answer read from another process is not kept past the age of its hold, so every connection closes within two minutes', async () => {
+    const { meter, deps, gate } = setup();
+    const other = createActivityMeter(deps);
+    await meter.fund('preview', PLACE);
+    meter.begin('preview', PLACE);
+    gate.mockImplementation(refused);
+    await vi.advanceTimersByTimeAsync(ACTIVITY_HOLD_FRESH_MS - 1000);
+    expect(await other.fund('preview', PLACE)).toEqual({ ok: true });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await other.fund('preview', PLACE)).toEqual({ ok: false, reason: 'no_credits' });
   });
 
   it('no credits: refused, nothing held or recorded, and asked again shortly', async () => {
@@ -105,7 +140,10 @@ describe('begin', () => {
     const other = createActivityMeter(deps);
     await meter.fund('preview', PLACE);
     const ends = [meter.begin('preview', PLACE), meter.begin('preview', PLACE), other.begin('preview', PLACE)];
-    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+    for (let minute = 0; minute < 5; minute += 1) {
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      await Promise.all([meter.fund('preview', PLACE), other.fund('preview', PLACE)]);
+    }
     for (const end of ends) end();
     await vi.advanceTimersByTimeAsync(5 * MINUTE);
     expect(rows).toHaveLength(1);
@@ -124,6 +162,19 @@ describe('begin', () => {
     await visit(10 * MINUTE);
     await visit(MINUTE);
     expect(rows.map((r) => r.lastSeenAt.getTime() - r.startedAt.getTime())).toEqual([22_000, 1000]);
+  });
+
+  it('one that nobody asks about any more stops counting, and counts again once someone does', async () => {
+    const { meter, rows } = setup();
+    meter.begin('preview', PLACE);
+    await vi.advanceTimersByTimeAsync(60 * MINUTE);
+    const counted = () => rows.reduce((sum, r) => sum + r.lastSeenAt.getTime() - r.startedAt.getTime(), 0);
+    const lost = counted();
+    expect(lost).toBeLessThanOrEqual(ACTIVITY_UNASKED_MS);
+    expect(lost).toBeGreaterThan(ACTIVITY_UNASKED_MS - MINUTE);
+    await meter.fund('preview', PLACE);
+    await vi.advanceTimersByTimeAsync(MINUTE);
+    expect(counted() - lost).toBeGreaterThanOrEqual(MINUTE - 15_000);
   });
 
   it('keeps going through a write that failed', async () => {

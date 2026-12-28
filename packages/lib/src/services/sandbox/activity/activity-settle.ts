@@ -9,12 +9,11 @@
 import { getAdvisoryLockPool } from '@pagespace/db/db';
 import { AdvisoryLockLostError, throwIfLockLost, withAdvisoryLock, type AdvisoryLockPool } from '@pagespace/db/advisory-lock';
 import type { MachineActivityRow } from '@pagespace/db/schema/machine-activity';
-import { releaseHold } from '../../../billing/credit-consume';
 import { isBillingEnabled } from '../../../deployment-mode';
 import { loggers } from '../../../logging/logger-config';
 import { ACTIVITY_SETTLE_LAG_MS, settleSpan, unpaidMs, type TimeSpan } from './activity-core';
 import { chargeActivity } from './activity-charge';
-import { advanceActivity, findPaidSpans, listUnsettledActivity } from './activity-store';
+import { advanceActivity, findPaidSpans, listUnsettledActivity, postponeActivity } from './activity-store';
 
 /** Stretches one run takes on. What is left waits for the next, oldest first. */
 export const ACTIVITY_SETTLE_BATCH = 500;
@@ -27,7 +26,8 @@ export interface ActivitySettleDeps {
   findPaidSpans(row: MachineActivityRow, span: TimeSpan): Promise<TimeSpan[]>;
   charge(row: MachineActivityRow, span: TimeSpan, ms: number): Promise<'charged' | 'not-recorded' | 'no-payer'>;
   advance(input: { row: MachineActivityRow; to: Date; finishedAt: Date | null }): Promise<void>;
-  releaseHold(holdId: string): Promise<void>;
+  /** Put a stretch that failed behind the others, so it cannot keep them waiting. */
+  postpone(input: { id: string; at: Date }): Promise<void>;
   now(): Date;
   log: { warn(message: string, context?: Record<string, unknown>): void };
 }
@@ -38,7 +38,7 @@ export const defaultActivitySettleDeps: ActivitySettleDeps = {
   findPaidSpans,
   charge: chargeActivity,
   advance: advanceActivity,
-  releaseHold,
+  postpone: postponeActivity,
   now: () => new Date(),
   log: loggers.system,
 };
@@ -75,10 +75,7 @@ export async function settleMachineActivity(deps: ActivitySettleDeps, signal?: A
         if (ms > 0) {
           throwIfLockLost(signal, `the machine activity charge for ${row.id}`);
           const outcome = await deps.charge(row, span, ms);
-          if (outcome === 'not-recorded') {
-            run.failed += 1;
-            continue;
-          }
+          if (outcome === 'not-recorded') throw new Error('the charge was not recorded');
           if (outcome === 'charged') run.chargedSeconds += ms / 1000;
           else {
             run.withoutPayer += 1;
@@ -88,14 +85,12 @@ export async function settleMachineActivity(deps: ActivitySettleDeps, signal?: A
       }
       if (span === null && !finishes) continue;
       await deps.advance({ row, to: span?.to ?? row.lastSeenAt, finishedAt: finishes ? now : null });
-      if (finishes) {
-        run.finished += 1;
-        if (row.holdId !== null) await deps.releaseHold(row.holdId);
-      }
+      if (finishes) run.finished += 1;
     } catch (error) {
       if (error instanceof AdvisoryLockLostError) throw error;
       run.failed += 1;
       deps.log.warn('machine activity: a stretch could not be settled and waits for the next run', { id: row.id, error: error instanceof Error ? error.message : String(error) });
+      await deps.postpone({ id: row.id, at: now }).catch(() => undefined);
     }
   }
   return run;
