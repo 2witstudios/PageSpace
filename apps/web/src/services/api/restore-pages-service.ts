@@ -6,6 +6,7 @@ import { sheetTabs } from '@pagespace/db/schema/sheets';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { readPageContent } from '@pagespace/lib/services/page-content-store';
 import { createPageVersion, computePageStateHash } from '@pagespace/lib/services/page-version-service';
+import { disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import type { ChangeGroupType } from '@pagespace/lib/monitoring/change-group';
 import type { RestoreDiff, BackupPageRow } from './restore-diff-service';
 
@@ -121,6 +122,11 @@ export async function applyPageRestoreOps(
     }
   });
   await Promise.all(workers);
+
+  await disableTriggersOfTrashedTasks(
+    tx as never,
+    ops.filter((op) => op.op === 'soft-delete' || op.isTrashed).map((op) => op.pageId),
+  );
 
   for (const op of ops) {
     if (op.op === 'soft-delete') {

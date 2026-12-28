@@ -1,0 +1,3 @@
+- **Tasks in the trash no longer run their agents.** Moving a page or a whole drive to the trash now switches off the triggers of the tasks in it, however it was trashed: from the page menu, in bulk, by an agent, by undoing a change, by restoring a backup, or by deleting an organization. A trigger on something trashed before this change no longer runs either while it is in the trash.
+  - **Trashing a page on its own only affects its own task.** The pages that move up keep their triggers.
+  - **Restoring leaves the triggers off.** The trigger is still there with the reason it is off. Save it again to switch it back on.

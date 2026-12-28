@@ -4,6 +4,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { findBuiltinImagoPages } from '@pagespace/lib/agents/imago-page-care';
 import { findProtectedMemoryPages } from '@pagespace/lib/memory/memory-pages';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
+import { disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import { applyPageMutation, type PageMutationContext } from './page-mutation-service';
 
 type Executor = Pick<typeof db, 'select'>;
@@ -74,7 +75,8 @@ export async function approvedTrashTree(tx: Executor, rootIds: string[], approva
 /**
  * Trash a page with the approved pages below it, deepest first. Says how many pages below went with it.
  * `beforeTrash` is given every page about to go, and runs before the first of them is written: from that write on the
- * transaction holds the global activity log lock, so what else belongs in it is done there.
+ * transaction holds the global activity log lock, so what else belongs in it is done there. The triggers of the tasks
+ * that go are switched off right after it, for every caller.
  */
 export async function trashTree(
   pageId: string,
@@ -88,6 +90,7 @@ export async function trashTree(
 
   const deepestFirst = [...below].reverse().concat(pageId);
   await beforeTrash?.(deepestFirst);
+  await disableTriggersOfTrashedTasks(tx, deepestFirst);
 
   for (const id of deepestFirst) {
     const [pageRecord] = await tx.select({ revision: pages.revision }).from(pages).where(eq(pages.id, id)).limit(1);
@@ -108,13 +111,15 @@ export async function trashTree(
   return { triggers, trashedBelow: below.length };
 }
 
-/** Trash a page alone: the pages in it move up to where it was. */
+/** Trash a page alone: the pages in it move up to where it was, and the tasks among them keep their triggers. */
 export async function trashPageOnly(
   page: { id: string; parentId: string | null; revision: number },
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   context: PageMutationContext,
 ): Promise<DeferredWorkflowTrigger[]> {
   const triggers: DeferredWorkflowTrigger[] = [];
+  // Before any page write, which takes the global activity log lock until commit
+  await disableTriggersOfTrashedTasks(tx, [page.id]);
   const children = await tx.select({ id: pages.id, revision: pages.revision }).from(pages).where(eq(pages.parentId, page.id));
   for (const child of children) {
     const result = await applyPageMutation({

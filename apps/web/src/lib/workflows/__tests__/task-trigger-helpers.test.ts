@@ -110,6 +110,9 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   logger: { child: vi.fn(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() })) },
 }));
 
+// Read from the real rows in lib/tasks/__tests__/trashed-page-triggers.integration.test.ts; no task here is in the trash.
+vi.mock('@pagespace/lib/services/trashed-task-triggers', () => ({ findTaskTrashedReason: async () => null }));
+
 import {
   syncTaskDueDateTrigger,
   cancelTaskDueDateTrigger,

@@ -22,7 +22,10 @@ import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
 import { driveAgentMembers } from '@pagespace/db/schema/members';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { taskTriggers } from '@pagespace/db/schema/task-triggers';
+import { taskItems } from '@pagespace/db/schema/tasks';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { workflows } from '@pagespace/db/schema/workflows';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { BUILTIN_AGENTS, BUILTIN_AGENT_KEYS, RETIRED_BUILTIN_AGENT_KEYS } from '../builtin-agents';
@@ -597,6 +600,25 @@ describe('IMG-10.10: provisioning brings an existing user to one full-reach Imag
     for (const id of Object.values(world.retired)) {
       expect(logs.filter((log) => log.operation === 'trash' && log.pageId === id)).toHaveLength(1);
     }
+  });
+
+  it('given a task below a retired agent, should switch its trigger off with the page and leave those elsewhere on', async () => {
+    if (!dbAvailable) return;
+    const world = await seedPre1010User();
+    const triggerBelow = async (parentId: string | null) => {
+      const page = await factories.createPage(world.home.id, { title: 'Task', type: 'TASK_LIST', parentId });
+      const [task] = await db.insert(taskItems).values({ userId: world.user.id, pageId: page.id }).returning();
+      const [workflow] = await db.insert(workflows).values({ driveId: world.home.id, createdBy: world.user.id, name: 'Run', prompt: 'Go' }).returning();
+      const [trigger] = await db.insert(taskTriggers).values({ taskItemId: task.id, workflowId: workflow.id, triggerType: 'due_date', nextRunAt: new Date('2040-01-01') }).returning();
+      return async () => (await db.select().from(taskTriggers).where(eq(taskTriggers.id, trigger.id)))[0];
+    };
+    const below = await triggerBelow(world.retired['imago-planner']);
+    const elsewhere = await triggerBelow(null);
+
+    await provisionImagoAgents(world.user.id);
+
+    expect(await below()).toMatchObject({ isEnabled: false, lastFireError: 'Task moved to trash' });
+    expect(await elsewhere()).toMatchObject({ isEnabled: true });
   });
 
   it('given the cleanup already done, should change nothing on the next provision (idempotent)', async () => {

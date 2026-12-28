@@ -17,6 +17,8 @@ import type { SessionAuthResult, AuthError } from '@/lib/auth';
 
 // ── Mocks (before imports) ──────────────────────────────────────────────
 
+// Its effect on the rows is proven against Postgres in lib/tasks/__tests__/trashed-page-triggers.integration.test.ts
+vi.mock('@pagespace/lib/services/trashed-task-triggers', () => ({ disableTriggersOfTrashedTasks: vi.fn(async () => undefined) }));
 vi.mock('@/lib/auth', () => ({
   authenticateRequestWithOptions: vi.fn(),
   isAuthError: vi.fn((result: unknown) => result !== null && typeof result === 'object' && 'error' in (result as Record<string, unknown>)),

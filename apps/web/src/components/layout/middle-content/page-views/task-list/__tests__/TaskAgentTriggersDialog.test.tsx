@@ -163,3 +163,23 @@ describe('TaskAgentTriggersDialog — who it runs as after saving', () => {
     });
   });
 });
+
+describe('TaskAgentTriggersDialog — a trigger that was switched off', () => {
+  test('says why when its task or drive went to the trash', async () => {
+    const shown: boolean[] = [];
+    for (const reason of ['Task moved to trash', 'Drive moved to trash']) {
+      vi.clearAllMocks();
+      useEditingStore.getState().clearAllSessions();
+      cannedFetch({ isEnabled: false, lastFireError: reason });
+      const { unmount } = renderDialog();
+      shown.push(await waitFor(() => screen.getByText(reason)).then(() => true, () => false));
+      unmount();
+    }
+    assert({
+      given: 'a restored task whose trigger was switched off by the trash',
+      should: 'show the reason',
+      actual: shown,
+      expected: [true, true],
+    });
+  });
+});

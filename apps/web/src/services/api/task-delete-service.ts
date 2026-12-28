@@ -4,7 +4,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { taskItems } from '@pagespace/db/schema/tasks';
 import { createChangeGroupId, inferChangeGroupType } from '@pagespace/lib/monitoring/change-group';
 import { broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { deleteTaskTriggers, disableTriggersOfTrashedTasks } from '@/lib/workflows/task-trigger-helpers';
+import { deleteTaskTriggers } from '@/lib/workflows/task-trigger-helpers';
 import type { PageMutationContext } from './page-mutation-service';
 import { approveTrashTree, trashTree, type DeletablePages } from './page-trash-tree';
 
@@ -17,7 +17,7 @@ export interface TrashedTaskPage {
 /**
  * Delete a task: its row for good, its page and every live page below it to the trash, all or nothing. The rows of
  * tasks below stay, as they do when a page with tasks in it is trashed, so restoring the page brings them back; their
- * triggers are switched off. The caller has already checked access to the task itself.
+ * triggers are switched off by trashTree. The caller has already checked access to the task itself.
  *
  * Throws DescendantDeleteForbiddenError when a page below may not be deleted, and PageRevisionMismatchError when one
  * was changed meanwhile. Returns the pages that went to the trash, the task's own among them.
@@ -42,7 +42,6 @@ export async function deleteTaskWithPages({ taskId, pageId, deletablePages, cont
       trashed = await tx.select({ id: pages.id, parentId: pages.parentId, driveId: pages.driveId }).from(pages).where(inArray(pages.id, pageIds));
       await deleteTaskTriggers(tx, taskId);
       await tx.delete(taskItems).where(eq(taskItems.id, taskId));
-      await disableTriggersOfTrashedTasks(tx, pageIds);
     });
     return { triggers, trashed };
   });

@@ -414,6 +414,7 @@
     "./services/upload-validation": "./dist/services/upload-validation.js",
     "./services/memory-monitor": "./dist/services/memory-monitor.js",
     "./services/drive-service": "./dist/services/drive-service.js",
+    "./services/trashed-task-triggers": "./dist/services/trashed-task-triggers.js",
     "./services/personal-drive-transfer": "./dist/services/personal-drive-transfer.js",
     "./services/subdomain-allocation": "./dist/services/subdomain-allocation.js",
     "./services/org-drive-service": "./dist/services/org-drive-service.js",
@@ -1209,6 +1210,9 @@
       ],
       "services/drive-service": [
         "./dist/services/drive-service.d.ts"
+      ],
+      "services/trashed-task-triggers": [
+        "./dist/services/trashed-task-triggers.d.ts"
       ],
       "services/personal-drive-transfer": [
         "./dist/services/personal-drive-transfer.d.ts"

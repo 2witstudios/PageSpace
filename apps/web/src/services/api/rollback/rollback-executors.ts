@@ -30,6 +30,7 @@ import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
+import { disableTriggersOfTrashedDrive, disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import { defaultChangeOf, findDefaultRoleToRestore, ROLE_GONE_MESSAGE } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
@@ -90,6 +91,7 @@ export async function rollbackPageChange(
       return { restoredValues: { isTrashed: true }, pageMutationMeta: undefined };
     }
 
+    await disableTriggersOfTrashedTasks(deps.db, [activity.pageId]);
     const childPages = await deps.db
       .select({ id: pages.id })
       .from(pages)
@@ -111,6 +113,8 @@ export async function rollbackPageChange(
   }
 
   const { updateData, restoreOrphanedChildren } = plan;
+  // Undoing a restore puts the page back in the trash
+  if (updateData.isTrashed === true) await disableTriggersOfTrashedTasks(deps.db, [activity.pageId]);
   const movedUp = restoreOrphanedChildren ? await findMovedUpChildren(deps, activity.pageId) : [];
   const pageMutationMeta = await updatePageAndItsTask(deps, activity.pageId, updateData, pageUpdateContext);
   await moveBackUnder(deps, activity.pageId, movedUp, pageUpdateContext);
@@ -135,6 +139,7 @@ export async function rollbackDriveChange(
   const plan = planDriveRollback(activity);
 
   if (plan.kind === 'trash-created') {
+    await disableTriggersOfTrashedDrive(deps.db, activity.driveId);
     const trashedAt = deps.clock();
     const drivePages = await deps.db
       .select({ id: pages.id })
@@ -153,6 +158,7 @@ export async function rollbackDriveChange(
     return { trashed: true, driveId: activity.driveId, pagesTrashed: true };
   }
 
+  if (plan.updateData.isTrashed === true) await disableTriggersOfTrashedDrive(deps.db, activity.driveId);
   const fields = await applyDriveOwnerChange(deps, activity.driveId, plan.updateData, pageUpdateContext);
   await deps.db
     .update(drives)

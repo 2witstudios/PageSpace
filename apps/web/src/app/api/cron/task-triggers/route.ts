@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
 import { eq, and, lte, inArray, isNull, asc } from '@pagespace/db/operators'
+import { drives, pages } from '@pagespace/db/schema/core';
 import { workflows } from '@pagespace/db/schema/workflows';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { taskItems } from '@pagespace/db/schema/tasks';
@@ -12,6 +13,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { taskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 const MAX_CONCURRENT_TRIGGERS = 5;
 const MAX_DUE_TRIGGERS = 50;
@@ -89,11 +91,14 @@ export async function POST(req: Request) {
         .where(inArray(workflows.id, workflowIds));
       const workflowMap = new Map(linkedWorkflows.map(w => [w.id, w]));
 
-      // Load linked tasks (for pre-execution skip check on due_date triggers)
+      // Load linked tasks, for the skip checks before execution. Read after the claim, so a trash that committed
+      // before it is seen here.
       const taskIds = [...new Set(claimed.map(t => t.taskItemId))];
       const tasks = await db
-        .select({ id: taskItems.id, completedAt: taskItems.completedAt, dueDate: taskItems.dueDate })
+        .select({ id: taskItems.id, completedAt: taskItems.completedAt, dueDate: taskItems.dueDate, pageTrashed: pages.isTrashed, driveTrashed: drives.isTrashed })
         .from(taskItems)
+        .innerJoin(pages, eq(pages.id, taskItems.pageId))
+        .innerJoin(drives, eq(drives.id, pages.driveId))
         .where(inArray(taskItems.id, taskIds));
       const taskMap = new Map(tasks.map(t => [t.id, t]));
 
@@ -114,7 +119,7 @@ export async function POST(req: Request) {
           // "on completion" workflow no longer applies.
           if (trigger.triggerType === 'completion') {
             const task = taskMap.get(trigger.taskItemId);
-            const skipReason = !task ? 'Task not found' : !task.completedAt ? 'Task no longer completed' : null;
+            const skipReason = !task ? 'Task not found' : taskTrashedReason(task) ?? (!task.completedAt ? 'Task no longer completed' : null);
             if (skipReason) {
               await db.update(taskTriggers).set({
                 isEnabled: false,
@@ -130,11 +135,11 @@ export async function POST(req: Request) {
             const task = taskMap.get(trigger.taskItemId);
             const skipReason = !task
               ? 'Task not found'
-              : task.completedAt
+              : taskTrashedReason(task) ?? (task.completedAt
                 ? 'Task completed before due date'
                 : (!task.dueDate || task.dueDate.getTime() > now.getTime())
                   ? 'Task due date cleared or postponed'
-                  : null;
+                  : null);
 
             if (skipReason) {
               await db.update(taskTriggers).set({

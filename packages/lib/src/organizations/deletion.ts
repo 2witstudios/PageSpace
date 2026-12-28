@@ -32,6 +32,7 @@ import type { AffectedUser } from '../services/org-membership-sync-core';
 import { closeStaleDriveJoinRequests } from '../permissions/drive-join-request-closure';
 import { transactionWithOrgAudit } from '../audit/org-audit';
 import { reattributeDriveStorageInTx } from '../services/storage-limits';
+import { disableTriggersOfTrashedDrive } from '../services/trashed-task-triggers';
 import { releaseDedicatedHostingInTx } from '../services/app-hosting/dedicated-release';
 import { rehomeDriveWalletInTx } from '../billing/drive-wallet-rehome';
 
@@ -216,6 +217,7 @@ export async function deleteOrganization(
           ...(step.trashed && !alreadyTrashed ? { isTrashed: true, trashedAt: input.now } : {}),
         })
         .where(eq(drives.id, step.driveId));
+      if (step.trashed && !alreadyTrashed) await disableTriggersOfTrashedDrive(tx, step.driveId);
       // WAL-9, O-9 (D-OW-64): the drive is personal now, so its bytes bill its new owner — moved
       // onto their counter in this same transaction, exactly as a move out of the org does.
       await reattributeDriveStorageInTx(tx, { driveId: step.driveId, ownerId: step.ownerId, orgId: input.orgId, direction: 'out-of-org' });

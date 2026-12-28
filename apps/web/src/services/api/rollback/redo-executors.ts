@@ -28,6 +28,7 @@ import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
+import { disableTriggersOfTrashedDrive, disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import { defaultChangeOf, findDefaultRoleToRestore, ROLE_GONE_MESSAGE } from './default-role';
 
 /** POL-2: the result of a rollback or redo write the org's guests policy did not let through (nothing was written). */
@@ -80,6 +81,7 @@ export async function redoPageChange(
   const updateData = planPageRedo(targetValues, sourceOperation);
 
   if (updateData.isTrashed === true) {
+    await disableTriggersOfTrashedTasks(deps.db, [activity.pageId]);
     const [page] = await deps.db
       .select({ parentId: pages.parentId })
       .from(pages)
@@ -124,6 +126,7 @@ export async function redoDriveChange(
   const updateData = planDriveRedo(targetValues, sourceOperation);
 
   if (updateData.isTrashed === true) {
+    await disableTriggersOfTrashedDrive(deps.db, activity.driveId);
     const trashedAt = deps.clock();
     const drivePages = await deps.db.select({ id: pages.id }).from(pages).where(eq(pages.driveId, activity.driveId));
     for (const page of drivePages) {

@@ -66,7 +66,11 @@ vi.mock('../../permissions/membership-queries', () => ({
   resolveDriveWideCanEdit: vi.fn(),
 }));
 
+// Its effect on the rows is proven against Postgres in apps/web's trashed-page-triggers.integration.test.ts
+vi.mock('../trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
+
 import { db } from '@pagespace/db/db';
+import { disableTriggersOfTrashedDrive } from '../trashed-task-triggers';
 import { eq, and } from '@pagespace/db/operators';
 import { customRoleBelongsToDrive, fetchCustomRolePermissions, getMemberCustomRoleId, resolveDriveWideCanEdit } from '../../permissions/membership-queries';
 
@@ -862,7 +866,11 @@ describe('trashDrive', () => {
     const setMock = vi.fn().mockReturnValue({ where: whereMock });
     vi.mocked(db.update).mockReturnValue({ set: setMock } as unknown as ReturnType<typeof db.update>);
 
+    vi.mocked(db.transaction).mockImplementation(async (run) => run(db as unknown as MockTx));
+
     const result = await trashDrive('drive_123');
+
+    expect(disableTriggersOfTrashedDrive).toHaveBeenCalledWith(db, 'drive_123');
 
     const setCallArg = setMock.mock.calls[0][0] as Record<string, unknown>;
     expect(setCallArg.isTrashed).toBe(true);

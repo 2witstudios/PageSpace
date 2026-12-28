@@ -90,6 +90,10 @@ vi.mock('@pagespace/db/schema/task-triggers', () => ({
     lastFireError: 'lastFireError',
   },
 }));
+vi.mock('@pagespace/db/schema/core', () => ({
+  pages: { id: 'id', driveId: 'driveId', isTrashed: 'isTrashed' },
+  drives: { id: 'id', isTrashed: 'isTrashed' },
+}));
 vi.mock('@pagespace/db/schema/tasks', () => ({
   taskItems: { id: 'id', completedAt: 'completedAt', dueDate: 'dueDate' },
 }));
@@ -141,11 +145,13 @@ const MOCK_TASK = {
   id: 'task_1',
   completedAt: null,
   dueDate: new Date('2025-01-01T09:00:00Z'),
+  pageTrashed: false,
+  driveTrashed: false,
 };
 
 // The route's select chains have two shapes:
 //   A) due-trigger discovery: select().from(taskTriggers).where(...).orderBy(...).limit(N)
-//   B) row lookups:           select().from(workflows|taskItems).where(...)
+//   B) row lookups:           select().from(workflows|taskItems)[.innerJoin(...)].where(...)
 // We support both by making `where` return a thenable that ALSO carries
 // an `.orderBy().limit()` chain. When awaited it resolves to the lookup
 // row array; when chained it resolves to the discovery row array.
@@ -172,7 +178,8 @@ describe('POST /api/cron/task-triggers', () => {
     lookupQueue.length = 0;
 
     mockSelect.mockReturnValue({ from: mockSelectFrom });
-    mockSelectFrom.mockReturnValue({ where: mockSelectWhere });
+    const joined = { where: mockSelectWhere, innerJoin: () => joined };
+    mockSelectFrom.mockReturnValue(joined);
     // Lazy thenable: only pop the lookup queue when actually awaited.
     // Plain `Promise.resolve(...)` would pop eagerly when where() is called,
     // and the discovery `.where().orderBy().limit()` chain (which never
