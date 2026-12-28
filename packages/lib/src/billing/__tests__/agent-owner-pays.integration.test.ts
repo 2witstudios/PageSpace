@@ -24,6 +24,7 @@ import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { agentIdentities } from '@pagespace/db/schema/agent-identities';
+import { machineActivity } from '@pagespace/db/schema/machine-activity';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { canConsumeAI, resolveEntitlementTier } from '../credit-gate';
@@ -35,6 +36,8 @@ import { getCreditBalance } from '../credit-balance';
 import { computeSettleWalletId, holdMatchesCharge } from '../compute-gate';
 import { defaultSandboxBillingDeps } from '../../services/sandbox/sandbox-billing';
 import { defaultAppBillingDeps } from '../../services/app-hosting/app-billing';
+import { chargeActivity, gateActivity } from '../../services/sandbox/activity/activity-charge';
+import { defaultReconcileSandboxStorageDeps } from '../../services/sandbox/sandbox-storage-billing';
 import { withMachineBilling, type SandboxActorContext, type SandboxRunDeps } from '../../services/sandbox/tool-runners';
 
 let dbAvailable = false;
@@ -312,6 +315,29 @@ describe('machine time of an agent whose owner pays (real gate and settle)', () 
     const { ownerWalletId, agentId, charge } = await seed();
     expect(await defaultSandboxBillingDeps.trackUsage({ charge, activeSeconds: HOUR })).toEqual({ persisted: true, creditsSettled: true });
     expect((await usageOf(agentId)).map((row) => row.walletId)).toEqual([ownerWalletId]);
+  });
+
+  it("preview time, settled later without its hold, and storage are the owner's too", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId, agentId, charge } = await seed();
+    const agentBefore = await walletOf(agentId);
+    const held = await gateActivity(charge, 5);
+    if (!held.allowed) throw new Error('the gate refused');
+    expect(held.walletId).toBe(ownerWalletId);
+    await releaseHold(held.holdId ?? '');
+
+    const to = new Date();
+    const from = new Date(to.getTime() - HOUR * 1000);
+    const [row] = await db.insert(machineActivity)
+      .values({ kind: 'preview', machine: `m-${agentId}`, holderKind: 'session', holderId: 'ws-none', userId: agentId, startedAt: from, lastSeenAt: to })
+      .returning();
+    expect(await chargeActivity(row, { from, to }, HOUR * 1000)).toBe('charged');
+    expect(await defaultReconcileSandboxStorageDeps.chargeStorage({ charge, subjectKind: 'session', subjectId: 'ws-none', costDollars: 1, gbMonths: 1 }))
+      .toEqual({ persisted: true, creditsSettled: true });
+
+    expect((await usageOf(agentId)).map((usage) => usage.walletId)).toEqual([ownerWalletId, ownerWalletId]);
+    expect((await walletOf(ownerId))?.topup).toBeLessThan(OWNER_TOPUP_CENTS);
+    expect(await walletOf(agentId)).toEqual(agentBefore);
   });
 
   it('a window whose agent left its owner midway settles on the wallet it was held on, and the next one does not', async () => {
