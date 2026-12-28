@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, test } from 'vitest';
 import { assert } from 'riteway/vitest';
 import type { RealtimeClient, RealtimeSocket } from './realtime-client';
-import { CHANNEL_ROOM, DM_ROOM, RealtimeProvider, useDriveRoom, useRoom, useRooms, useSocketEvent, useSocketId } from './realtime-provider';
+import { CHANNEL_ROOM, DM_ROOM, PAGE_ACTIVITY_ROOM, RealtimeProvider, useDriveRoom, useRoom, useRooms, useSocketEvent, useSocketId } from './realtime-provider';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean | undefined;
@@ -50,13 +50,15 @@ const fakeSocket = ({ connected = true }: { connected?: boolean } = {}) => {
       return socket;
     },
     on: (event, listener) => {
-      log.push(`on ${event}`);
+      // The provider's own, not a hook's.
+      if (event !== 'disconnect') log.push(`on ${event}`);
       if (!listeners.has(event)) listeners.set(event, new Set());
       listeners.get(event)?.add(listener);
       return socket;
     },
     off: (event, listener) => {
-      log.push(listeners.get(event)?.delete(listener) ? `off ${event}` : `off ${event} (not subscribed)`);
+      const known = listeners.get(event)?.delete(listener);
+      if (event !== 'disconnect') log.push(known ? `off ${event}` : `off ${event} (not subscribed)`);
       return socket;
     },
     connect: () => socket,
@@ -462,6 +464,47 @@ describe('useRoom', () => {
         ['join_dm_conversation', 'dm1'],
         ['leave_dm_conversation', 'dm1'],
       ],
+    });
+  });
+});
+
+describe('two holders of one room', () => {
+  test('one of them closing', () => {
+    function History() {
+      useRoom(PAGE_ACTIVITY_ROOM, 'p1');
+      return null;
+    }
+    function Guard({ ids }: { ids: readonly string[] }) {
+      useRooms(PAGE_ACTIVITY_ROOM, ids);
+      return null;
+    }
+    let show: (next: { history: boolean; ids: readonly string[] }) => void = () => {};
+    function Page() {
+      const [{ history, ids }, set] = useState<{ history: boolean; ids: readonly string[] }>({ history: true, ids: ['p1'] });
+      show = set;
+      return (
+        <>
+          <Guard ids={ids} />
+          {history ? <History /> : null}
+        </>
+      );
+    }
+    const fake = fakeClient();
+    const leaves = () => fake.sent.filter(([event]) => event === 'leave_activity_page');
+    mount(
+      <RealtimeProvider client={fake.client}>
+        <Page />
+      </RealtimeProvider>,
+    );
+    act(() => show({ history: false, ids: ['p1'] }));
+    const afterHistory = leaves();
+    act(() => show({ history: false, ids: [] }));
+
+    assert({
+      given: 'a page’s history and the access guard in the same activity room, closing one after the other',
+      should: 'leave the room only when the last of them closes',
+      actual: [afterHistory, leaves()],
+      expected: [[], [['leave_activity_page', 'p1']]],
     });
   });
 });

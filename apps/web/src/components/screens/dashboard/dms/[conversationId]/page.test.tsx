@@ -43,6 +43,9 @@ vi.mock('@/components/ui/avatar', async () => {
 type Handler = (...args: unknown[]) => void;
 const socketHandlers: Record<string, Handler[]> = {};
 const fakeSocket = {
+  connected: true,
+  connect: vi.fn(),
+  disconnect: vi.fn(),
   emit: vi.fn(),
   on: vi.fn((event: string, handler: Handler) => {
     socketHandlers[event] = (socketHandlers[event] ?? []).concat(handler);
@@ -189,6 +192,10 @@ vi.mock(
 
 // ── Module under test (import after mocks) ────────────────────────────
 import InboxDMPage from './page';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
+
+const realtime = { socket: () => fakeSocket, disconnect: () => {} };
+const renderPage = () => render(<RealtimeProvider client={realtime}><InboxDMPage /></RealtimeProvider>);
 
 const sampleAttachment: FileAttachment = {
   instanceId: 'instance-x',
@@ -209,7 +216,7 @@ describe('InboxDMPage — attachments', () => {
 
   it('passesConversationId_andEnablesAttachments_onChannelInput', async () => {
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
     expect(lastChannelInputPropsRef.current).not.toBeNull();
     expect(lastChannelInputPropsRef.current!.conversationId).toBe('conv-1');
@@ -218,7 +225,7 @@ describe('InboxDMPage — attachments', () => {
 
   it('sendWithAttachment_postsBodyIncludesTheAttachment', async () => {
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     await act(async () => {
@@ -251,7 +258,7 @@ describe('InboxDMPage — attachments', () => {
   // Someone else signing in loads the whole page anew for them (reload-for-new-person.test.tsx).
   it('failedSend_putsTheTextBack', async () => {
     mockPost.mockRejectedValueOnce(new Error('offline'));
-    await act(async () => { render(<InboxDMPage />); });
+    await act(async () => { renderPage(); });
     act(() => lastChannelInputPropsRef.current!.onChange('failed text'));
     await act(async () => { fireEvent.click(screen.getByTestId('send-text-only')); });
     expect(mockPost).toHaveBeenCalledTimes(1);
@@ -264,7 +271,7 @@ describe('InboxDMPage — attachments', () => {
       throw new Error('offline');
     });
     try {
-      await act(async () => { render(<InboxDMPage />); });
+      await act(async () => { renderPage(); });
       act(() => lastChannelInputPropsRef.current!.onChange('failed text'));
       await act(async () => { fireEvent.click(screen.getByTestId('send-text-only')); });
       expect(mockPost).toHaveBeenCalledTimes(1);
@@ -277,7 +284,7 @@ describe('InboxDMPage — attachments', () => {
   it('sendWithoutAttachment_postsBodyOmitsFileFields', async () => {
     swrMessages = { messages: [] };
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     // Set inputValue via ChannelInput.onChange so handleSendMessage has content
@@ -310,7 +317,7 @@ describe('InboxDMPage — attachments', () => {
     };
     try {
       await act(async () => {
-        render(<InboxDMPage />);
+        renderPage();
       });
 
       const badges = screen.getAllByLabelText('AI agent account');
@@ -324,7 +331,7 @@ describe('InboxDMPage — attachments', () => {
   it('given a human other participant, should not mark anything', async () => {
     swrMessages = { messages: [] };
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
     expect(screen.queryByLabelText('AI agent account')).not.toBeInTheDocument();
   });
@@ -349,7 +356,7 @@ describe('InboxDMPage — attachments', () => {
     };
 
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     const avatarImage = document.querySelector('[data-slot="avatar-image"]');
@@ -381,7 +388,7 @@ describe('InboxDMPage — attachments', () => {
     };
 
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     expect(screen.getByTestId('attachment-file-rendered')).toBeInTheDocument();
@@ -407,7 +414,7 @@ describe('InboxDMPage — attachments', () => {
     };
 
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     // The MessageAttachment mock returns null when fileId is missing; assert no
@@ -419,7 +426,7 @@ describe('InboxDMPage — attachments', () => {
 
   it('optimisticAppend_includesAttachmentFields_onLocalEcho', async () => {
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     await act(async () => {
@@ -433,7 +440,7 @@ describe('InboxDMPage — attachments', () => {
 
   it('realtimeEchoForOwnOptimisticDm_replacesTempRowWithoutDuplicatingAttachment', async () => {
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     await act(async () => {
@@ -473,7 +480,7 @@ describe('InboxDMPage — attachments', () => {
 
   it('realtimeNewDmMessage_withAttachment_appendsRowAndRendersAttachment_withoutRefetch', async () => {
     await act(async () => {
-      render(<InboxDMPage />);
+      renderPage();
     });
 
     // Fire the real-time event the way the realtime service does

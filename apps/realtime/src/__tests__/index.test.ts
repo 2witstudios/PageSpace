@@ -1997,6 +1997,176 @@ describe('Socket.IO connection handler', () => {
     });
   });
 
+  // A join awaits the database; a leave does not. Whatever the client asked for last has to win.
+  describe('a leave that overtakes its join', () => {
+    const ID = 'athmieqpwr4ax1t2e0i4lmor';
+    const ACCESS = { canView: true, canEdit: true, canShare: false, canDelete: false };
+
+    /** Permission checks that stay unanswered until the test answers them, in the order they were asked. */
+    const heldChecks = () => {
+      const answers: Array<() => void> = [];
+      const hold = <T,>(value: T) => () => new Promise<T>((resolve) => { answers.push(() => resolve(value)); });
+      vi.mocked(getUserAccessLevel).mockImplementation(hold(ACCESS));
+      vi.mocked(getUserDriveAccess).mockImplementation(hold(true));
+      vi.mocked(canAccessConversation).mockImplementation(hold(true));
+      return answers;
+    };
+
+    const connected = () => {
+      const socket = createMockSocket({ id: 'socket-1', data: { user: { id: 'user-1', name: 'T', avatarUrl: null } } });
+      capturedIoConnectionCallback!(socket);
+      socket.join.mockClear();
+      mockSocketRegistry.trackRoomJoin.mockClear();
+      mockOrgRoomWatch.track.mockClear();
+      mockPresenceTracker.addViewer.mockClear();
+      mockDbLimit.mockReset();
+      mockDbLimit.mockResolvedValue([{ id: ID, driveId: 'drive-1', userId: 'user-1', isShared: false, type: 'page', contextId: 'page-1' }]);
+      return socket;
+    };
+
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    afterEach(() => {
+      vi.mocked(getUserAccessLevel).mockReset();
+      vi.mocked(getUserDriveAccess).mockReset();
+      vi.mocked(canAccessConversation).mockReset();
+      mockDbLimit.mockReset();
+      mockDbLimit.mockResolvedValue([]);
+    });
+
+    const ROOMS = [
+      ['join_channel', 'leave_channel'],
+      ['join_drive', 'leave_drive'],
+      ['join_activity_drive', 'leave_activity_drive'],
+      ['join_activity_page', 'leave_activity_page'],
+      ['join_conversation', 'leave_conversation'],
+    ] as const;
+
+    it.each(ROOMS)('given %s pending when %s arrives, should not enter the room', async (join, leave) => {
+      const answers = heldChecks();
+      const socket = connected();
+      const joining = socket._trigger(join, ID);
+      await settle();
+      expect(answers).toHaveLength(1);
+      socket._trigger(leave, ID);
+      answers[0]();
+      await settle();
+      answers[1]?.();
+      await joining;
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(mockSocketRegistry.trackRoomJoin).not.toHaveBeenCalled();
+      expect(mockOrgRoomWatch.track).not.toHaveBeenCalled();
+    });
+
+    it('given join_dm_conversation pending when leave_dm_conversation arrives, should not enter the room', async () => {
+      const socket = connected();
+      let answer: (rows: unknown[]) => void = () => {};
+      mockDbLimit.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const joining = socket._trigger('join_dm_conversation', ID);
+      socket._trigger('leave_dm_conversation', ID);
+      answer([{ id: ID }]);
+      await joining;
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(mockSocketRegistry.trackRoomJoin).not.toHaveBeenCalled();
+    });
+
+    it('given leave_channel then join_channel again, should enter once, for the second join, whichever check answers last', async () => {
+      const answers = heldChecks();
+      const socket = connected();
+      const first = socket._trigger('join_channel', ID);
+      socket._trigger('leave_channel', ID);
+      const second = socket._trigger('join_channel', ID);
+      answers[1]();
+      await second;
+      expect(socket.join).toHaveBeenCalledTimes(1);
+      answers[0]();
+      await first;
+      expect(socket.join).toHaveBeenCalledTimes(1);
+      expect(socket.join).toHaveBeenCalledWith(ID);
+    });
+
+    it('given a second join that is refused, should not let the first one in', async () => {
+      const socket = connected();
+      const answers: Array<(level: typeof ACCESS | null) => void> = [];
+      vi.mocked(getUserAccessLevel).mockImplementation(() => new Promise((resolve) => { answers.push(resolve); }));
+      const first = socket._trigger('join_channel', ID);
+      socket._trigger('leave_channel', ID);
+      const second = socket._trigger('join_channel', ID);
+      answers[0](ACCESS);
+      answers[1](null);
+      await Promise.all([first, second]);
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(socket.disconnect).toHaveBeenCalled();
+    });
+
+    it('given a refused join the client has already left, should still disconnect it', async () => {
+      const socket = connected();
+      let answer: (level: null) => void = () => {};
+      vi.mocked(getUserAccessLevel).mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const joining = socket._trigger('join_channel', ID);
+      socket._trigger('leave_channel', ID);
+      answer(null);
+      await joining;
+      expect(socket.disconnect).toHaveBeenCalled();
+    });
+
+    it('given presence:leave_page during the access check, should leave no ghost viewer', async () => {
+      const answers = heldChecks();
+      const socket = connected();
+      const joining = socket._trigger('presence:join_page', { pageId: ID });
+      socket._trigger('presence:leave_page', { pageId: ID });
+      answers[0]();
+      await joining;
+      expect(mockPresenceTracker.addViewer).not.toHaveBeenCalled();
+    });
+
+    it('given presence:leave_page during the page lookup, should leave no ghost viewer', async () => {
+      const socket = connected();
+      vi.mocked(getUserAccessLevel).mockResolvedValue(ACCESS);
+      let answer: (rows: unknown[]) => void = () => {};
+      mockDbLimit.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+      const joining = socket._trigger('presence:join_page', { pageId: ID });
+      await settle();
+      socket._trigger('presence:leave_page', { pageId: ID });
+      answer([{ driveId: 'drive-1' }]);
+      await joining;
+      expect(mockPresenceTracker.addViewer).not.toHaveBeenCalled();
+    });
+
+    it('given presence left then joined again, should add the viewer once', async () => {
+      const answers = heldChecks();
+      const socket = connected();
+      const first = socket._trigger('presence:join_page', { pageId: ID });
+      socket._trigger('presence:leave_page', { pageId: ID });
+      const second = socket._trigger('presence:join_page', { pageId: ID });
+      answers.forEach((answer) => answer());
+      await Promise.all([first, second]);
+      expect(mockPresenceTracker.addViewer).toHaveBeenCalledTimes(1);
+    });
+
+    it('given leaving the page room, should not cancel a pending presence of the same page', async () => {
+      const answers = heldChecks();
+      const socket = connected();
+      const joining = socket._trigger('presence:join_page', { pageId: ID });
+      socket._trigger('leave_channel', ID);
+      answers[0]();
+      await joining;
+      expect(mockPresenceTracker.addViewer).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the socket dropped while its joins were pending, should add neither a viewer nor a room', async () => {
+      const answers = heldChecks();
+      const socket = connected();
+      const joining = [socket._trigger('presence:join_page', { pageId: ID }), socket._trigger('join_channel', ID)];
+      socket._trigger('disconnect', 'transport close');
+      answers.forEach((answer) => answer());
+      await Promise.all(joining);
+      expect(mockPresenceTracker.addViewer).not.toHaveBeenCalled();
+      expect(socket.join).not.toHaveBeenCalled();
+      expect(mockSocketRegistry.trackRoomJoin).not.toHaveBeenCalled();
+    });
+  });
+
   describe('disconnect event', () => {
     it('given disconnect, should remove socket from presence tracker and unregister', () => {
       mockPresenceTracker.removeSocket.mockReturnValue([

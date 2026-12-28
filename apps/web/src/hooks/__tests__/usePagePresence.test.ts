@@ -2,104 +2,81 @@
 import '@/test/imago-setup';
 /**
  * usePagePresence Hook Tests
- * Tests for the hook that manages page viewing presence via Socket.IO.
  * This hook emits join/leave events only - viewer state updates are
  * handled by usePageTreeSocket.
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { createMockSocket } from '@/test/socket-mocks';
+import { connectSocket, dropSocket, realtimeWrapper, sentOf, type MockSocket } from '@/test/realtime-mocks';
 
-// Create hoisted mocks
-const { mockUseAuth, mockGetSocket } = vi.hoisted(() => ({
-  mockUseAuth: vi.fn(),
-  mockGetSocket: vi.fn<() => ReturnType<typeof createMockSocket> | null>(() => null),
-}));
-
-vi.mock('@/hooks/useAuth', () => ({
-  useAuth: () => mockUseAuth(),
-}));
-
-vi.mock('@/hooks/useSocket', () => ({
-  useSocket: () => mockGetSocket(),
-}));
+const { mockUseAuth } = vi.hoisted(() => ({ mockUseAuth: vi.fn() }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => mockUseAuth() }));
 
 import { usePagePresence } from '@/hooks/usePagePresence';
 
+const join = (pageId: string) => ['presence:join_page', { pageId }];
+const leave = (pageId: string) => ['presence:leave_page', { pageId }];
+
 describe('usePagePresence', () => {
-  let mockSocket: ReturnType<typeof createMockSocket>;
+  let socket: MockSocket;
+  const sent = () => sentOf(socket, 'presence:join_page', 'presence:leave_page');
+  const mount = (pageId: string | null) =>
+    renderHook((props: { pageId: string | null }) => usePagePresence(props.pageId), {
+      initialProps: { pageId },
+      wrapper: realtimeWrapper(socket),
+    });
 
   beforeEach(() => {
-    vi.clearAllMocks();
-    mockSocket = createMockSocket();
-    mockSocket.connected = true;
-    mockSocket.id = 'test-socket-123';
+    socket = createMockSocket();
+    socket.connected = true;
     mockUseAuth.mockReturnValue({ user: { id: 'user-1', name: 'Alice' } });
-    mockGetSocket.mockReturnValue(mockSocket);
   });
 
-  describe('joining presence', () => {
-    it('given a pageId and authenticated user, should emit presence:join_page', () => {
-      renderHook(() => usePagePresence('page-1'));
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('presence:join_page', { pageId: 'page-1' });
-    });
-
-    it('given no pageId, should not emit any events', () => {
-      renderHook(() => usePagePresence(null));
-
-      expect(mockSocket.emit).not.toHaveBeenCalled();
-    });
-
-    it('given no user, should not emit any events', () => {
-      mockUseAuth.mockReturnValue({ user: null });
-
-      renderHook(() => usePagePresence('page-1'));
-
-      expect(mockSocket.emit).not.toHaveBeenCalled();
-    });
-
-    it('given no socket, should not throw', () => {
-      mockGetSocket.mockReturnValue(null);
-
-      expect(() => {
-        renderHook(() => usePagePresence('page-1'));
-      }).not.toThrow();
-    });
+  it('given a pageId and authenticated user, should join once', () => {
+    const { rerender } = mount('page-1');
+    rerender({ pageId: 'page-1' });
+    expect(sent()).toEqual([join('page-1')]);
   });
 
-  describe('leaving presence', () => {
-    it('given unmount, should emit presence:leave_page', () => {
-      const { unmount } = renderHook(() => usePagePresence('page-1'));
-
-      unmount();
-
-      expect(mockSocket.emit).toHaveBeenCalledWith('presence:leave_page', { pageId: 'page-1' });
-    });
-
-    it('given page changes, should leave old page and join new one', () => {
-      const { rerender } = renderHook(
-        ({ pageId }) => usePagePresence(pageId),
-        { initialProps: { pageId: 'page-1' as string | null } },
-      );
-
-      rerender({ pageId: 'page-2' });
-
-      // Should have left old page and joined new one
-      expect(mockSocket.emit).toHaveBeenCalledWith('presence:leave_page', { pageId: 'page-1' });
-      expect(mockSocket.emit).toHaveBeenCalledWith('presence:join_page', { pageId: 'page-2' });
-    });
+  it('given no pageId, should not emit any events', () => {
+    mount(null);
+    expect(sent()).toEqual([]);
   });
 
-  describe('event listener management', () => {
-    it('given mount and unmount, should not register any socket listeners', () => {
-      const { unmount } = renderHook(() => usePagePresence('page-1'));
+  it('given no user, should not emit any events', () => {
+    mockUseAuth.mockReturnValue({ user: null });
+    mount('page-1');
+    expect(sent()).toEqual([]);
+  });
 
-      // usePagePresence should only emit, not listen (usePageTreeSocket handles listening)
-      expect(mockSocket.on).not.toHaveBeenCalled();
+  it('given unmount, should leave, and stay out after a reconnect', () => {
+    const { unmount } = mount('page-1');
+    unmount();
+    connectSocket(socket);
+    expect(sent()).toEqual([join('page-1'), leave('page-1')]);
+  });
 
-      unmount();
-    });
+  it('given page changes, should leave the old page and join the new one', () => {
+    const { rerender } = mount('page-1');
+    rerender({ pageId: 'page-2' });
+    expect(sent()).toEqual([join('page-1'), leave('page-1'), join('page-2')]);
+  });
+
+  it('given the same socket drops and reconnects, should join again once per reconnect', () => {
+    mount('page-1');
+    act(() => { dropSocket(socket); connectSocket(socket, 'second'); });
+    act(() => { dropSocket(socket); connectSocket(socket, 'third'); });
+    expect(sent()).toEqual([join('page-1'), join('page-1'), join('page-1')]);
+  });
+
+  it('given mounted before the first connect, should join exactly once when it connects', () => {
+    socket.connected = false;
+    const { rerender } = mount('page-1');
+    expect(sent()).toEqual([]);
+    act(() => connectSocket(socket));
+    rerender({ pageId: 'page-1' });
+    expect(sent()).toEqual([join('page-1')]);
   });
 });

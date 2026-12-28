@@ -338,6 +338,14 @@ export function ThreadPanel({
   const socket = useSocketStore((state) => state.socket);
   const connectionStatus = useSocketStore((state) => state.connectionStatus);
 
+  // Replies sent while the socket was down are never sent again: ask for the list.
+  useEffect(() => {
+    if (!socket) return;
+    const refetch = () => void mutate();
+    socket.on('connect', refetch);
+    return () => { socket.off('connect', refetch); };
+  }, [socket, mutate]);
+
   // Realtime: append matching thread replies as they arrive on the room the
   // page already joined. Filtering by `parentId === root` keeps us scoped to
   // this thread; the page handles top-level rows on its side.

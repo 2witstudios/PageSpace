@@ -6,7 +6,6 @@ import { useDocument } from '@/hooks/useDocument';
 import DocumentConflictGate from '@/components/layout/middle-content/page-views/document/DocumentConflictGate';
 import { motion, AnimatePresence } from 'motion/react';
 import { usePageContentSocket } from '@/hooks/usePageContentSocket';
-import type { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { toast } from 'sonner';
 import { usePermissions } from '@/hooks/usePermissions';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
@@ -131,7 +130,7 @@ const CodePageView = ({ pageId, driveId: driveIdProp, takeFreshPage, language: l
   // DocumentView's identical usage: without this, a code page opened outside
   // its own drive's route (a pane in the global-assistant console, or a
   // cross-drive session) never receives live updates at all.
-  const handleContentUpdate = useCallback(async (_eventData: PageEventPayload) => {
+  const handleContentUpdate = useCallback(async () => {
     try {
       const response = await fetchWithAuth(`/api/pages/${pageId}`);
       if (response.ok) {

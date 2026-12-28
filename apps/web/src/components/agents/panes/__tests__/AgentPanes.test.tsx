@@ -20,6 +20,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import useSWR, { SWRConfig } from 'swr';
+import { createMockSocket } from '@/test/socket-mocks';
+import { realtimeWrapper } from '@/test/realtime-mocks';
 
 const mockPost = vi.fn();
 const mockDel = vi.fn();
@@ -256,6 +258,7 @@ function renderPanes(props: Partial<React.ComponentProps<typeof AgentPanes>> = {
         {...props}
       />
     </SWRConfig>,
+    { wrapper: realtimeWrapper(createMockSocket()) },
   );
 }
 
@@ -702,6 +705,7 @@ describe('AgentPanes — closing the LAST pane', () => {
           initialConversation={{ conversationId: 'conv-1', agentPageId: 'agent-1', name: 'Conversation' }}
         />
       </SWRConfig>,
+      { wrapper: realtimeWrapper(createMockSocket()) },
     );
 
     await screen.findByTestId('pane-chat');

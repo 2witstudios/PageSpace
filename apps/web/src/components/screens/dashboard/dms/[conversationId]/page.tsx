@@ -19,6 +19,7 @@ import { MessageAttachments } from '@/components/shared/MessageAttachments';
 import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
 import { reconcileOptimistic, sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
+import { mergeSnapshot } from '@/lib/messages/merge-snapshot';
 import { MessageReactions, type Reaction } from '@/components/shared/MessageReactions';
 import { MessageHoverToolbar } from '@/components/shared/MessageHoverToolbar';
 import { RichText, addHardLineBreaks } from '@/components/messages/RichText';
@@ -27,6 +28,7 @@ import type { AttachmentMeta } from '@/lib/attachment-utils';
 import useSWR from 'swr';
 import { toast } from 'sonner';
 import { useSocket } from '@/hooks/useSocket';
+import { DM_ROOM, useRoom, useSocketEvent } from '@/imago/realtime/realtime-provider';
 import { post, patch, del, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { mayKeepFor } from '@/lib/auth/current-person';
 import { refetchNotificationsIfMarkedRead } from '@/stores/useNotificationStore';
@@ -107,6 +109,13 @@ interface Message {
   mirroredFrom?: { parentId: string | null } | null;
 }
 
+interface MessagesResponse {
+  messages: Message[];
+  notificationsMarkedRead?: number;
+}
+
+type MessagesChange = (messages: Message[]) => Message[];
+
 interface DmConversation {
   id: string;
   participant1Id: string;
@@ -184,19 +193,65 @@ export default function InboxDMPage() {
   const conversation = conversationData?.conversation;
 
   // Fetch messages
-  const { data: messagesData } = useSWR<{ messages: Message[]; notificationsMarkedRead?: number }>(
-    conversationId ? `/api/messages/${conversationId}` : null,
+  const messagesUrl = conversationId ? `/api/messages/${conversationId}` : null;
+  const { data: messagesData, mutate: mutateMessages } = useSWR<MessagesResponse>(
+    messagesUrl,
     fetcher,
     {
       refreshInterval: 0,
     }
   );
 
+  // The changes made to the list since a refresh went out. Its answer may predate them, so they are
+  // made again on top of it; each one is safe to make twice. Null while no refresh is out.
+  const changesSinceRefresh = useRef<MessagesChange[] | null>(null);
+  const changeMessages = useCallback((change: MessagesChange) => {
+    changesSinceRefresh.current?.push(change);
+    setMessages(change);
+  }, []);
+
+  /** Puts the server's list on screen, keeping this conversation's unfinished sends. */
+  const showSnapshot = useCallback((snapshot: Message[], since: readonly MessagesChange[] = []) => {
+    setMessages((prev) => since.reduce(
+      (list, change) => change(list),
+      mergeSnapshot(prev.filter((m) => m.conversationId === conversationId), snapshot, senderOf, looksLikeSameSend),
+    ));
+  }, [conversationId]);
+
+  // The answer a refresh has already put on screen, with what happened since.
+  const shownRefresh = useRef<MessagesResponse | null>(null);
   useEffect(() => {
-    if (messagesData?.messages) {
-      setMessages(messagesData.messages);
+    if (messagesData?.messages && messagesData !== shownRefresh.current) showSnapshot(messagesData.messages);
+  }, [messagesData, showSnapshot]);
+
+  // A refresh still out belongs to the conversation it was asked for.
+  useEffect(() => () => { changesSinceRefresh.current = null; }, [conversationId]);
+
+  // Joined before the refresh below asks, so nothing falls between the answer and the live events.
+  useRoom(DM_ROOM, user ? conversationId : null);
+
+  // Whatever was sent, edited or deleted while the socket was down is never sent again: ask for the list.
+  const refreshMessages = async () => {
+    // The load still in flight is the server's answer.
+    if (!messagesUrl || !messagesData) return;
+    const since: MessagesChange[] = [];
+    changesSinceRefresh.current = since;
+    try {
+      const fresh: MessagesResponse = await fetcher(messagesUrl);
+      if (changesSinceRefresh.current !== since) return;
+      shownRefresh.current = fresh;
+      showSnapshot(fresh.messages, since);
+      refetchNotificationsIfMarkedRead(fresh.notificationsMarkedRead);
+      // Also drops a focus refetch that is still out and would bring back an older list.
+      void mutateMessages(fresh, { revalidate: false });
+    } catch {
+      // SWR asks again, with its own retries.
+      if (changesSinceRefresh.current === since) void mutateMessages();
+    } finally {
+      if (changesSinceRefresh.current === since) changesSinceRefresh.current = null;
     }
-  }, [messagesData]);
+  };
+  useSocketEvent('connect', () => void refreshMessages());
 
   // The "N new" divider marks what was unread when the conversation opened. The GET
   // reports messages as they were before it marked them read, so the first load is
@@ -216,11 +271,9 @@ export default function InboxDMPage() {
     refetchNotificationsIfMarkedRead(messagesData?.notificationsMarkedRead);
   }, [messagesData?.notificationsMarkedRead]);
 
-  // Socket room join and updates
+  // Live updates from the room
   useEffect(() => {
     if (!user || !conversationId || !socket) return;
-
-    socket.emit('join_dm_conversation', conversationId);
 
     const handleNewMessage = (message: Message) => {
       // Thread replies belong to the panel; the main DM stream renders only
@@ -229,7 +282,7 @@ export default function InboxDMPage() {
       // pollute the live DM view of older clients.
       if (message.parentId) return;
       if (message.conversationId === conversationId) {
-        setMessages((prev) =>
+        changeMessages((prev) =>
           reconcileOptimistic(prev, message, senderOf, looksLikeSameSend),
         );
 
@@ -244,7 +297,7 @@ export default function InboxDMPage() {
     };
 
     const handleReactionAdded = (data: { messageId: string; reaction: Reaction }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== data.messageId) return m;
           const exists = m.reactions?.some((r) => r.id === data.reaction.id);
@@ -264,7 +317,7 @@ export default function InboxDMPage() {
     };
 
     const handleReactionRemoved = (data: { messageId: string; emoji: string; userId: string }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) => {
           if (m.id !== data.messageId) return m;
           return {
@@ -282,7 +335,7 @@ export default function InboxDMPage() {
       replyCount: number;
       lastReplyAt: string;
     }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) =>
           m.id === data.rootId
             ? { ...m, replyCount: data.replyCount, lastReplyAt: data.lastReplyAt }
@@ -292,7 +345,7 @@ export default function InboxDMPage() {
     };
 
     const handleMessageEdited = (data: { messageId: string; content: string; editedAt: string }) => {
-      setMessages((prev) =>
+      changeMessages((prev) =>
         prev.map((m) =>
           m.id === data.messageId ? { ...m, content: data.content, isEdited: true, editedAt: data.editedAt } : m
         )
@@ -300,7 +353,7 @@ export default function InboxDMPage() {
     };
 
     const handleMessageDeleted = (data: { messageId: string }) => {
-      setMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+      changeMessages((prev) => prev.filter((m) => m.id !== data.messageId));
     };
 
     socket.on('new_dm_message', handleNewMessage);
@@ -317,9 +370,8 @@ export default function InboxDMPage() {
       socket.off('thread_reply_count_updated', handleThreadCountUpdated);
       socket.off('message_edited', handleMessageEdited);
       socket.off('message_deleted', handleMessageDeleted);
-      socket.emit('leave_dm_conversation', conversationId);
     };
-  }, [conversationId, user, socket]);
+  }, [conversationId, user, socket, changeMessages]);
 
   const handleAddReaction = useCallback(async (messageId: string, emoji: string) => {
     if (!user) return;
@@ -397,7 +449,7 @@ export default function InboxDMPage() {
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
     const editedAt = new Date().toISOString();
-    setMessages((prev) =>
+    changeMessages((prev) =>
       prev.map((m) => m.id === messageId ? { ...m, content, isEdited: true, editedAt } : m)
     );
     setEditingMessageId(null);
@@ -406,16 +458,16 @@ export default function InboxDMPage() {
     } catch {
       toast.error('Failed to edit message');
     }
-  }, [conversationId]);
+  }, [conversationId, changeMessages]);
 
   const handleDeleteMessage = useCallback(async (messageId: string) => {
-    setMessages((prev) => prev.filter((m) => m.id !== messageId));
+    changeMessages((prev) => prev.filter((m) => m.id !== messageId));
     try {
       await del(`/api/messages/${conversationId}/${messageId}`, {});
     } catch {
       toast.error('Failed to delete message');
     }
-  }, [conversationId]);
+  }, [conversationId, changeMessages]);
 
   const handleStartQuote = useCallback((m: Message) => {
     if (m.id.startsWith('temp-')) return;
@@ -516,7 +568,7 @@ export default function InboxDMPage() {
       const response = await post<{ message?: Message }>(`/api/messages/${conversationId}`, body);
       const persistedMessage = response.message;
       if (persistedMessage) {
-        setMessages((prev) =>
+        changeMessages((prev) =>
           reconcileOptimistic(prev, persistedMessage, senderOf, looksLikeSameSend),
         );
       }

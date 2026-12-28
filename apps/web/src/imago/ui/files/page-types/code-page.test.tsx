@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { act } from 'react';
-import { mount, unmountAll } from '../../test-support/dom';
+import { act, type ReactNode } from 'react';
+import { mount as mountTree, unmountAll } from '../../test-support/dom';
+import { createMockSocket } from '@/test/socket-mocks';
+import { realtimeWrapper } from '@/test/realtime-mocks';
 import { treeRow } from '../file-model/fixtures';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import type { TreePage } from '@/hooks/usePageTree';
@@ -26,6 +28,10 @@ beforeEach(() => {
 });
 
 afterEach(unmountAll);
+
+const Realtime = realtimeWrapper(createMockSocket());
+/** Mounts inside the shell's realtime connection, as every page is. */
+const mount = (tree: ReactNode) => mountTree(<Realtime>{tree}</Realtime>);
 
 describe('CodePage Page tools strip', () => {
   test('renders a labelled Page tools toolbar', () => {

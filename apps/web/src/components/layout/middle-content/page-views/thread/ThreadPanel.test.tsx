@@ -443,6 +443,23 @@ describe('ThreadPanel text of a reply being edited', () => {
     useThreadPanelStore.setState({ replyEdits: {} });
   });
 
+  test('asks for the replies again after a reconnect, and keeps the edit', async () => {
+    const { fetcher } = renderPanel({}, mine);
+    await flush();
+    const before = fetcher.mock.calls.length;
+    clickOn('Edit reply');
+    typeInto(field() as HTMLTextAreaElement, 'My reply, longer');
+    fetcher.mockResolvedValue({ ...mine, messages: [...mine.messages, { ...CHANNEL_REPLY, id: 'missed', content: 'Sent while away' }] });
+    act(() => listeners.get('connect')?.({}));
+    await flush();
+    assert({
+      given: 'a reply sent while the socket was down, and an edit open when it reconnects',
+      should: 'ask once, show the missed reply and leave the edit as typed',
+      actual: [before, fetcher.mock.calls.length, document.body.textContent?.includes('Sent while away'), field()?.value],
+      expected: [1, 2, true, 'My reply, longer'],
+    });
+  });
+
   test('stays, as an edit of that reply, when the thread moves between sheet and side column', async () => {
     await startEdit('My reply, longer');
     await move();
