@@ -408,7 +408,7 @@ export async function POST(request: Request): Promise<Response> {
 
     let finalTools: ToolSet;
     // PageSpace's tools in this run, those behind execute_tool included: what the agent's skills are judged by. A tool
-    // the caller supplies is not one of them, even under the same name.
+    // the caller supplies is not one of them.
     let agentToolNames: string[] = [];
     let toolDiscoveryPrompt = '';
     const stopConditions = inServerOnlyMode
@@ -504,8 +504,10 @@ export async function POST(request: Request): Promise<Response> {
       // ever refuse (codex round 8). Dispatch signs its own hop now, so an SDK,
       // CLI or Claude-Code caller on an API key can drive a worker like any
       // other client, and the token's drive ceiling rides the signed payload.
-      agentToolNames = Object.keys(filteredTools).filter((name) => !(name in clientToolSet));
+      const serverToolNames = Object.keys(filteredTools);
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS);
+      // A caller's tool takes the place of ours only where the model calls ours by name, not behind execute_tool.
+      agentToolNames = serverToolNames.filter((name) => !(name in clientToolSet && name in exposure.tools));
       filteredTools = exposure.tools;
       toolDiscoveryPrompt = exposure.toolDiscoveryPrompt;
       finalTools = { ...filteredTools, ...clientToolSet } as ToolSet;

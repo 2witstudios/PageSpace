@@ -243,6 +243,12 @@ describe('the completions API', () => {
     expect(await ask(await keyOf(ownerId, [driveId]), agent.id, { tools })).toMatchObject({ status: 200, loaded: [FIND] });
   });
 
+  it("given a caller's tool named like one the agent reaches through tool_search, should still count the agent's", async () => {
+    const agent = await agentWith({ enabledSkills: null, toolExposureMode: 'search' });
+    const tools = [{ type: 'function', function: { name: 'edit_sheet_cells', parameters: { type: 'object', properties: {} } } }];
+    expect(await ask(await keyOf(ownerId), agent.id, { tools })).toMatchObject({ status: 200, loaded: [SHEETS, FIND] });
+  });
+
   it.each([
     ['its owner', () => ownerId, [SHEETS, FIND]],
     ['anyone else', () => otherId, [FIND]],
