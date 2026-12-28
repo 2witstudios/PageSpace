@@ -1,0 +1,2 @@
+- **Live updates come back after a lost connection.** After sleep, a network change or a server update, an open direct message goes on receiving new messages, and the messages, edits, deletions and thread replies you missed appear without leaving the page. What you are typing or sending is kept. Open documents, code pages and page history also catch up, and you are shown again as viewing the page.
+- **No more people shown on a page they have left.** Leaving a page right after opening it could leave you listed as viewing it until you disconnected.

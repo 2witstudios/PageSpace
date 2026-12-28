@@ -21,7 +21,8 @@ interface OptimisticallySent {
   clientNonce?: string;
 }
 
-const isPending = (row: OptimisticallySent) => row.id.startsWith('temp-');
+/** An optimistic row whose send the server has not confirmed. */
+export const isPending = (row: { id: string }) => row.id.startsWith('temp-');
 
 interface AttachmentRef {
   fileId?: string | null;

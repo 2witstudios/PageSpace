@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { act, type ReactNode } from 'react';
 import type { TreePage } from '@/hooks/usePageTree';
-import { mount, unmountAll, click } from '../../test-support/dom';
+import { mount as mountTree, unmountAll, click } from '../../test-support/dom';
+import { createMockSocket } from '@/test/socket-mocks';
+import { realtimeWrapper } from '@/test/realtime-mocks';
 import { pressFind } from '../../test-support/press-find';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import type { SheetToolsControls } from '@/components/layout/middle-content/page-views/sheet/SheetView';
@@ -33,6 +35,10 @@ beforeEach(() => {
 });
 
 afterEach(unmountAll);
+
+const Realtime = realtimeWrapper(createMockSocket());
+/** Mounts inside the shell's realtime connection, as every page is. */
+const mount = (tree: ReactNode) => mountTree(<Realtime>{tree}</Realtime>);
 
 describe('SheetPageTools (IMC-3.3)', () => {
   test('renders a labelled Page tools strip with the sheet size', () => {

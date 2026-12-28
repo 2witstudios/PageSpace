@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
-import { act } from 'react';
-import { click, mount, unmountAll } from '../../test-support/dom';
+import { act, type ReactNode } from 'react';
+import { click, mount as mountTree, unmountAll } from '../../test-support/dom';
+import { createMockSocket } from '@/test/socket-mocks';
+import { realtimeWrapper } from '@/test/realtime-mocks';
 import { usePublishStatusStore, EMPTY_PUBLISH_SETTINGS, type PublishStatus } from '@/stores/usePublishStatusStore';
 import type { TreePage } from '@/hooks/usePageTree';
 
@@ -49,6 +51,10 @@ beforeEach(() => {
 });
 
 afterEach(unmountAll);
+
+const Realtime = realtimeWrapper(createMockSocket());
+/** Mounts inside the shell's realtime connection, as every page is. */
+const mount = (tree: ReactNode) => mountTree(<Realtime>{tree}</Realtime>);
 
 describe('CanvasPage Page tools strip', () => {
   test('renders the strip as a Page tools toolbar holding a Canvas tablist', () => {

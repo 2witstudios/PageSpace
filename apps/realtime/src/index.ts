@@ -2,6 +2,7 @@ import './instrument';
 import { getDrivePolicies, getResourceAuthenticationPolicies } from '@pagespace/lib/organizations/policy-reader';
 import { credentialActor, type AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { createOrgRoomWatch, createPolicyChangeFanout, ORG_REAUTHENTICATION_REQUIRED_EVENT, type OrgRoomWatch } from './org-room-watch';
+import { createPendingJoins } from './pending-joins';
 import { ORG_CHANGED_EVENT } from '@pagespace/lib/realtime/org-wallet-events';
 import * as Sentry from '@sentry/node';
 import { createServer, IncomingMessage, ServerResponse } from 'http';
@@ -1231,6 +1232,9 @@ io.use(async (socket: AuthSocket, next) => {
   return next(new Error('Authentication error: Invalid token format.'));
 });
 
+/** A page's presence among the pending joins: being listed as a viewer is apart from being in the page's room. */
+const presenceKey = (pageId: string): string => `presence:${pageId}`;
+
 /** Who is on a page, for the people in the drive's room who can view it. */
 const emitDrivePresence = (pageId: string, driveId: string): Promise<void> =>
   emitToPageViewers(io, driveRoom(driveId), 'presence:page_viewers', pageId, () => ({
@@ -1259,6 +1263,8 @@ io.on('connection', (socket: AuthSocket) => {
     onError: (error) => loggers.realtime.error('Org room re-check failed', error instanceof Error ? error : new Error(String(error)), { socketId: socket.id }),
   });
   orgRoomWatches.set(socket.id, orgRoomWatch);
+  // Every join below re-checks this after its awaits, so a leave (or a disconnect) meanwhile wins.
+  const pendingJoins = createPendingJoins();
 
   // Register socket in the registry for permission revocation tracking
   if (user?.id) {
@@ -1302,9 +1308,11 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const pageId = validation.value;
 
+    const join = pendingJoins.start(pageId);
     try {
       const accessLevel = await getUserAccessLevel(actor, pageId);
       if (accessLevel) {
+        if (join.cancelled) return;
         socket.join(pageId);
         socketRegistry.trackRoomJoin(socket.id, pageId);
         void orgRoomWatch.track(pageId, pageId);
@@ -1318,6 +1326,8 @@ io.on('connection', (socket: AuthSocket) => {
     } catch (error) {
       loggers.realtime.error('Error joining channel', error as Error, { channelId: pageId });
       socket.disconnect();
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1330,6 +1340,7 @@ io.on('connection', (socket: AuthSocket) => {
       return;
     }
     const pageId = validation.value;
+    pendingJoins.cancel(pageId);
     socket.leave(pageId);
     socketRegistry.trackRoomLeave(socket.id, pageId);
     orgRoomWatch.untrack(pageId);
@@ -1348,6 +1359,7 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const driveId = validation.value;
 
+    const join = pendingJoins.start(driveRoom(driveId));
     try {
       const hasAccess = await getUserDriveAccess(actor, driveId);
       if (hasAccess) {
@@ -1355,6 +1367,7 @@ io.on('connection', (socket: AuthSocket) => {
         // X-4: wallet:changed reaches only people with a wallet view of the drive, never a
         // page-share collaborator whose drive-room access comes from a page grant alone.
         if (await canViewDriveWallet(actor, driveId)) rooms.push(driveWalletRoom(driveId));
+        if (join.cancelled) return;
         for (const room of rooms) {
           socket.join(room);
           socketRegistry.trackRoomJoin(socket.id, room);
@@ -1370,6 +1383,8 @@ io.on('connection', (socket: AuthSocket) => {
       }
     } catch (error) {
       loggers.realtime.error('Error joining drive', error as Error, { driveId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1406,6 +1421,7 @@ io.on('connection', (socket: AuthSocket) => {
       return conversation !== undefined && (await canAccessConversation(actor, conversation)) ? conversation : null;
     };
 
+    const join = pendingJoins.start(conversationRoom(conversationId));
     try {
       const conversation = await accessible();
       if (!conversation) {
@@ -1417,6 +1433,7 @@ io.on('connection', (socket: AuthSocket) => {
       }
 
       const room = conversationRoom(conversationId);
+      if (join.cancelled) return;
       socket.join(room);
       socketRegistry.trackRoomJoin(socket.id, room);
       // A page or drive conversation carries that org's content: watched like the page itself.
@@ -1434,6 +1451,8 @@ io.on('connection', (socket: AuthSocket) => {
       loggers.realtime.debug('User joined conversation room', { userId, room });
     } catch (error) {
       loggers.realtime.error('Error joining conversation', error as Error, { conversationId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1456,6 +1475,7 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const workspaceId = validation.value;
 
+    const join = pendingJoins.start(sessionRoom(workspaceId));
     try {
       const store = await dbAgentSessionStorePromise;
       const row = await store.findById(workspaceId);
@@ -1482,12 +1502,15 @@ io.on('connection', (socket: AuthSocket) => {
       }
 
       const room = sessionRoom(workspaceId);
+      if (join.cancelled) return;
       socket.join(room);
       socketRegistry.trackRoomJoin(socket.id, room);
       if (row?.driveId) void orgRoomWatch.track(room, row.driveId);
       loggers.realtime.debug('User joined session layout room', { userId, room });
     } catch (error) {
       loggers.realtime.error('Error joining session layout room', error as Error, { workspaceId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1502,6 +1525,7 @@ io.on('connection', (socket: AuthSocket) => {
       return;
     }
     const room = sessionRoom(validation.value);
+    pendingJoins.cancel(room);
     socket.leave(room);
     socketRegistry.trackRoomLeave(socket.id, room);
     orgRoomWatch.untrack(room);
@@ -1519,6 +1543,7 @@ io.on('connection', (socket: AuthSocket) => {
       return;
     }
     const room = conversationRoom(validation.value);
+    pendingJoins.cancel(room);
     socket.leave(room);
     socketRegistry.trackRoomLeave(socket.id, room);
     orgRoomWatch.untrack(room);
@@ -1540,6 +1565,7 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const conversationId = validation.value;
 
+    const join = pendingJoins.start(dmRoom(conversationId));
     try {
       // Filter-in-query: Authorization is part of the WHERE clause
       // Only returns a row if the user is a participant
@@ -1563,11 +1589,14 @@ io.on('connection', (socket: AuthSocket) => {
       }
 
       const room = dmRoom(conversationId);
+      if (join.cancelled) return;
       socket.join(room);
       socketRegistry.trackRoomJoin(socket.id, room);
       loggers.realtime.debug('User joined DM room', { userId, room });
     } catch (error) {
       loggers.realtime.error('Error joining DM conversation', error as Error, { conversationId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1585,6 +1614,7 @@ io.on('connection', (socket: AuthSocket) => {
     const conversationId = validation.value;
 
     const room = dmRoom(conversationId);
+    pendingJoins.cancel(room);
     socket.leave(room);
     socketRegistry.trackRoomLeave(socket.id, room);
     loggers.realtime.debug('User left DM room', { userId, room });
@@ -1603,6 +1633,7 @@ io.on('connection', (socket: AuthSocket) => {
     const driveId = validation.value;
 
     const rooms = [driveRoom(driveId), driveCalendarRoom(driveId), driveWalletRoom(driveId)];
+    pendingJoins.cancel(driveRoom(driveId));
     for (const room of rooms) {
       socket.leave(room);
       socketRegistry.trackRoomLeave(socket.id, room);
@@ -1627,10 +1658,12 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const driveId = validation.value;
 
+    const join = pendingJoins.start(driveActivityRoom(driveId));
     try {
       const hasAccess = await getUserDriveAccess(actor, driveId);
       if (hasAccess) {
         const activityRoom = driveActivityRoom(driveId);
+        if (join.cancelled) return;
         socket.join(activityRoom);
         socketRegistry.trackRoomJoin(socket.id, activityRoom);
         void orgRoomWatch.track(activityRoom, driveId);
@@ -1641,6 +1674,8 @@ io.on('connection', (socket: AuthSocket) => {
       }
     } catch (error) {
       loggers.realtime.error('Error joining activity drive', error as Error, { driveId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1656,10 +1691,12 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const pageId = validation.value;
 
+    const join = pendingJoins.start(pageActivityRoom(pageId));
     try {
       const accessLevel = await getUserAccessLevel(actor, pageId);
       if (accessLevel) {
         const activityRoom = pageActivityRoom(pageId);
+        if (join.cancelled) return;
         socket.join(activityRoom);
         socketRegistry.trackRoomJoin(socket.id, activityRoom);
         void orgRoomWatch.track(activityRoom, pageId);
@@ -1670,6 +1707,8 @@ io.on('connection', (socket: AuthSocket) => {
       }
     } catch (error) {
       loggers.realtime.error('Error joining activity page', error as Error, { pageId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1686,6 +1725,7 @@ io.on('connection', (socket: AuthSocket) => {
     const driveId = validation.value;
 
     const activityRoom = driveActivityRoom(driveId);
+    pendingJoins.cancel(activityRoom);
     socket.leave(activityRoom);
     socketRegistry.trackRoomLeave(socket.id, activityRoom);
     orgRoomWatch.untrack(activityRoom);
@@ -1705,6 +1745,7 @@ io.on('connection', (socket: AuthSocket) => {
     const pageId = validation.value;
 
     const activityRoom = pageActivityRoom(pageId);
+    pendingJoins.cancel(activityRoom);
     socket.leave(activityRoom);
     socketRegistry.trackRoomLeave(socket.id, activityRoom);
     orgRoomWatch.untrack(activityRoom);
@@ -1722,6 +1763,7 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const pageId = pageValidation.value;
 
+    const join = pendingJoins.start(presenceKey(pageId));
     try {
       // Verify the user has access to this page
       const accessLevel = await getUserAccessLevel(actor, pageId);
@@ -1752,6 +1794,7 @@ io.on('connection', (socket: AuthSocket) => {
         accountType: user.accountType,
       };
 
+      if (join.cancelled) return;
       presenceTracker.addViewer(pageId, driveId, presenceUser);
       const uniqueViewers = presenceTracker.getUniqueViewers(pageId);
 
@@ -1771,6 +1814,8 @@ io.on('connection', (socket: AuthSocket) => {
       });
     } catch (error) {
       loggers.realtime.error('Error joining page presence', error as Error, { pageId });
+    } finally {
+      pendingJoins.finish(join);
     }
   });
 
@@ -1785,6 +1830,7 @@ io.on('connection', (socket: AuthSocket) => {
     }
     const pageId = pageValidation.value;
 
+    pendingJoins.cancel(presenceKey(pageId));
     const driveId = presenceTracker.getDriveId(pageId);
     presenceTracker.removeViewer(socket.id, pageId);
     const uniqueViewers = presenceTracker.getUniqueViewers(pageId);
@@ -1878,6 +1924,7 @@ io.on('connection', (socket: AuthSocket) => {
   socket.on('app:logs:unsubscribe', (payload) => appLogHandlers.onUnsubscribe(payload));
 
   socket.on('disconnect', (reason) => {
+    pendingJoins.close();
     orgRoomWatch.dispose();
     orgRoomWatches.delete(socket.id);
     shellHandlers.onDisconnect();

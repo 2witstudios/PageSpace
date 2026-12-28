@@ -3,6 +3,7 @@ import { act, useState } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, test, vi } from 'vitest';
 import { assert } from 'riteway/vitest';
 import { ImagoSWRProvider } from '@/imago/api/swr-provider';
+import { RealtimeProvider } from '@/imago/realtime/realtime-provider';
 import type { TreePage } from '@/hooks/usePageTree';
 import { createEmptySheet, serializeSheetContent } from '@pagespace/lib/sheets/sheet';
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
@@ -39,15 +40,16 @@ vi.mock('next/dynamic', async () => {
     },
   };
 });
-const socket = vi.hoisted(() => ({ heard: new Map<string, Set<(event: object) => void>>() }));
-vi.mock('@/hooks/useSocket', () => {
+const socket = vi.hoisted(() => {
+  const heard = new Map<string, Set<(...args: unknown[]) => void>>();
   const fake = {
-    id: 'mine', connected: true, emit: () => {},
-    on: (name: string, run: (event: object) => void) => socket.heard.set(name, (socket.heard.get(name) ?? new Set()).add(run)),
-    off: (name: string, run: (event: object) => void) => socket.heard.get(name)?.delete(run),
+    id: 'mine', connected: true, emit: () => {}, connect: () => {}, disconnect: () => {},
+    on: (name: string, run: (...args: unknown[]) => void) => heard.set(name, (heard.get(name) ?? new Set()).add(run)),
+    off: (name: string, run: (...args: unknown[]) => void) => heard.get(name)?.delete(run),
   };
-  return { useSocket: () => fake };
+  return { heard, client: { socket: () => fake, disconnect: () => {} } };
 });
+vi.mock('@/hooks/useSocket', () => ({ useSocket: () => socket.client.socket() }));
 vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ permissions: { canEdit: true } }) }));
 vi.mock('@/components/editors/RichEditor', async () => {
   const { useEffect } = await import('react');
@@ -92,9 +94,11 @@ function App({ client, type }: { readonly client: ReturnType<typeof fakeWeb>['cl
   show = setShown;
   return (
     <ImagoSWRProvider client={client}>
+      <RealtimeProvider client={socket.client}>
       <PageTextShownProvider value={onText}>
         {shown ? <PageObject driveId="d1" pageId="p1"><View page={pageOf(type)} driveId="d1" pageId="p1" /></PageObject> : null}
       </PageTextShownProvider>
+      </RealtimeProvider>
     </ImagoSWRProvider>
   );
 }
@@ -123,6 +127,23 @@ afterEach(() => {
 });
 
 describe('opening a document', () => {
+  test('back after a lost connection', async () => {
+    code.arrive();
+    const root = open();
+    await settle(() => drawn(root) === '<p>first</p>');
+    const tell = (event: string) => act(() => { for (const run of [...(socket.heard.get(event) ?? [])]) run(); });
+    tell('disconnect');
+    Object.assign(server, { text: '<p>changed while away</p>', revision: 2 });
+    tell('connect');
+    await settle(() => drawn(root) === '<p>changed while away</p>');
+    assert({
+      given: 'a document changed while its socket was down, then the same socket connecting again',
+      should: 'draw the new text from one more request',
+      actual: server.asked,
+      expected: 2,
+    });
+  });
+
   test('its requests', async () => {
     code.arrive();
     const root = open();

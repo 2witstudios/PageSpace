@@ -8,7 +8,6 @@ import Toolbar from '@/components/editors/Toolbar';
 import { motion, AnimatePresence } from 'motion/react';
 import { useDocumentStore } from '@/stores/useDocumentStore';
 import { usePageContentSocket } from '@/hooks/usePageContentSocket';
-import { PageEventPayload } from '@/imago/retained-adapters/ui-contracts';
 import { toast } from 'sonner';
 import { usePermissions } from '@/hooks/usePermissions';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
@@ -151,7 +150,7 @@ const DocumentView = ({ pageId, driveId, takeFreshPage, onTextShown, renderToolb
   // Live content updates from AI or other users while the document is open.
   // contentMode is updated atomically with content to prevent mode/content mismatch
   // if another user converts while we have unsaved edits.
-  const handleContentUpdate = useCallback(async (_eventData: PageEventPayload) => {
+  const handleContentUpdate = useCallback(async () => {
     try {
       const response = await fetchWithAuth(`/api/pages/${pageId}`);
       if (response.ok) {
