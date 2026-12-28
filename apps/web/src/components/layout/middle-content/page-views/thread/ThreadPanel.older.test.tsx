@@ -191,6 +191,17 @@ describe.each(['channel', 'dm'] as const)('ThreadPanel — a long %s thread', (s
     expect(screen.queryByText('Failed to load replies')).toBeNull();
   });
 
+  it('keeps a Follow made while the replies were being asked for again', async () => {
+    await open(1, 2);
+    const asked = held<Response>();
+    mockFetch.mockImplementation(async (url) => (url.startsWith(`${list}?`) ? asked.promise : Response.json({})));
+    act(() => dropSocket(socket));
+    await act(async () => connectSocket(socket));
+    await act(async () => fireEvent.click(screen.getByLabelText('Follow thread')));
+    await act(async () => asked.resolve(await answer(`${list}?parentId=root&order=newest`)));
+    expect(screen.getByLabelText('Unfollow thread')).toBeInTheDocument();
+  });
+
   if (source !== 'channel') return;
 
   const undone = (id: string, parentId: string | null = 'root') => ({ messageId: id, channelId: 'c1', parentId });

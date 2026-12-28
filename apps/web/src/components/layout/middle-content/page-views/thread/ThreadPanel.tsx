@@ -246,6 +246,8 @@ export function ThreadPanel({
   const [submitError, setSubmitError] = useState<string | null>(null);
   // The follow state as the server last gave it; undefined until it has.
   const [storedFollowing, setStoredFollowing] = useState<boolean | undefined>(undefined);
+  /** When the server last stored a toggle (`performance.now()`). */
+  const followStoredAt = useRef(0);
   // Optimistic follow state: starts undefined until the replies load. Once we have
   // the server truth, optimistic updates lead the UI and the toggle reverts on
   // POST/DELETE failure (mirrors the reaction toggle pattern elsewhere).
@@ -307,8 +309,11 @@ export function ThreadPanel({
   } = useMessageHistory<RawReply, ListResponse>(listUrl, {
     authorOf: authorIdOf,
     looksLikeSameSend,
-    onLatest: ({ isFollowing }) => setStoredFollowing(isFollowing),
-    refreshOnFocus: true,
+    // An answer asked for before the last toggle was stored may predate it.
+    onLatest: ({ isFollowing }, askedAt) => {
+      if (askedAt >= followStoredAt.current) setStoredFollowing(isFollowing);
+    },
+    refreshOften: true,
     messageUrl: buildReplyUrl,
     fetcher,
   });
@@ -354,6 +359,7 @@ export function ThreadPanel({
         throw new Error(`Follow toggle failed: ${res.status}`);
       }
       if (activeThreadKeyRef.current !== submitThreadKey) return;
+      followStoredAt.current = performance.now();
       setStoredFollowing(next);
       setOptimisticFollowing(undefined);
     } catch (err) {

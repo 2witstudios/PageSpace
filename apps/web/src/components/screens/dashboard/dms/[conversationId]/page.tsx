@@ -202,7 +202,7 @@ export default function InboxDMPage() {
       // so the bell/nav badge correct without a page reload (useSidebarBadges watches unreadCount for this).
       onLatest: (answer) => refetchNotificationsIfMarkedRead(answer.notificationsMarkedRead),
       // Nothing tells that the other one has read a message.
-      refreshOnFocus: true,
+      refreshOften: true,
     });
 
   // The "N new" divider marks what was unread when the conversation opened: the GET reports messages as they

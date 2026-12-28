@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@/test/imago-setup';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import React from 'react';
 import { SWRConfig } from 'swr';
@@ -221,5 +221,41 @@ describe('InboxDMPage — reconnecting on the same socket', () => {
     await waitFor(() => expect(shown()).toEqual(['other']));
     await act(async () => loading.resolve(ok({ messages: [message('first', 1), message('late', 2)] })));
     expect(shown()).toEqual(['other']);
+  });
+
+  it('shows what was sent between its load and the tab’s first connect', async () => {
+    socket.connected = false;
+    open();
+    await waitFor(() => expect(shown()).toEqual(['first']));
+    stored = [...stored, message('missed', 2)];
+    await reconnect();
+    await waitFor(() => expect(shown()).toEqual(['first', 'missed']));
+  });
+
+  describe('when its first load fails', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const failing = async (url: string) => (url.includes('/conversations/') ? answer(url) : { ok: false, status: 503, json: async () => ({}) });
+
+    it('opens however long the server was away', async () => {
+      mockFetch.mockImplementation(failing);
+      open();
+      await wait(120_000);
+      expect(shown()).toEqual([]);
+      mockFetch.mockImplementation(answer);
+      await wait(16_000);
+      expect(shown()).toEqual(['first']);
+    });
+
+    it.each([['the viewer comes back', 'focus'], ['the browser is back online', 'online']])('asks at once when %s', async (_when, event) => {
+      mockFetch.mockImplementation(failing);
+      open();
+      await wait(16_000);
+      mockFetch.mockImplementation(answer);
+      await act(async () => { window.dispatchEvent(new Event(event)); });
+      await wait(0);
+      expect(shown()).toEqual(['first']);
+    });
   });
 });

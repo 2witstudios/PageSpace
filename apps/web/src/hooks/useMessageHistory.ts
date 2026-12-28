@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
-import { useSocketReconnected } from '@/imago/realtime/realtime-provider';
+import { useSocketEvent, useSocketReconnected } from '@/imago/realtime/realtime-provider';
 import { fetchBackTo, mergeRange, sentAt, type HistoryPage } from '@/lib/messages/catch-up';
 import { putInPlace } from '@/lib/messages/put-in-place';
 import { reconcileOptimistic } from '@/lib/messages/reconcile-optimistic';
@@ -28,17 +28,20 @@ interface MessageHistoryOptions<T, A> {
   onOpened?: () => void;
   /** Messages missed while the connection was down are on screen. */
   onMissedShown?: () => void;
-  /** The server's answer for the latest page, each time it is shown. */
-  onLatest?: (answer: A) => void;
-  /** Asks again when the viewer comes back to the window, for what no event tells (that a DM was read). */
-  refreshOnFocus?: boolean;
+  /** The server's answer for the latest page, each time it is shown, and when it was asked for (`performance.now()`). */
+  onLatest?: (answer: A, askedAt: number) => void;
+  /**
+   * Asks again also when the viewer comes back to the window, for what no event tells (that a DM was read),
+   * and on the tab's first connect, for what was sent between the load and that.
+   */
+  refreshOften?: boolean;
   /** Where one message of the list is read, for `restore`. */
   messageUrl?: (messageId: string) => string;
   /** For tests: reads a page in place of the server. */
   fetcher?: (url: string) => Promise<unknown>;
 }
 
-/** Waits between attempts when the server cannot answer. After the last one, the next reconnect asks. */
+/** Waits between attempts when the server cannot answer. After the last one the next reconnect asks; a list with nothing on screen repeats it. */
 const RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 16000];
 /** Coming back to the window asks at most this often. */
 const FOCUS_REFRESH_MS = 5000;
@@ -60,16 +63,17 @@ const readJson = async (url: string): Promise<unknown> => {
 const withCursor = (url: string, cursor: string | null): string =>
   cursor === null ? url : `${url}${url.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}`;
 
-/** `run`, again after a wait while the server cannot answer and the answer is `wanted`. */
-async function withRetries<R>(run: () => Promise<R>, wanted: () => boolean, onFailure: () => void = () => {}): Promise<R> {
+/** `run`, again after a wait while the server cannot answer and the answer is `wanted`. `onFailure` says whether to go on past the last wait. */
+async function withRetries<R>(run: () => Promise<R>, wanted: () => boolean, onFailure: () => boolean = () => false): Promise<R> {
   for (let tries = 0; ; tries += 1) {
     try {
       return await run();
     } catch (error) {
       if (!wanted()) throw error;
-      onFailure();
-      if (error instanceof Refused || tries === RETRY_DELAYS_MS.length) throw error;
-      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[tries]));
+      const endless = onFailure();
+      if (error instanceof Refused || (tries >= RETRY_DELAYS_MS.length && !endless)) throw error;
+      const wait = RETRY_DELAYS_MS[Math.min(tries, RETRY_DELAYS_MS.length - 1)];
+      await new Promise((resolve) => setTimeout(resolve, wait));
       if (!wanted()) throw error;
     }
   }
@@ -189,6 +193,7 @@ export function useMessageHistory<T extends MessageRow, A extends Answer<T> = An
   const attempt = useCallback(async () => {
     const since = record();
     changesSinceRefresh.current = since;
+    const askedAt = performance.now();
     const wanted = () => changesSinceRefresh.current === since;
     let answer: A | null = null;
     try {
@@ -215,7 +220,7 @@ export function useMessageHistory<T extends MessageRow, A extends Answer<T> = An
       });
       completeUpTo.current = newest ? sentAt(newest) : seenUpTo;
       mayMissSome.current = false;
-      if (answer) onLatest?.(answer);
+      if (answer) onLatest?.(answer, askedAt);
       if (!opened.current) {
         opened.current = true;
         onOpened?.();
@@ -235,7 +240,10 @@ export function useMessageHistory<T extends MessageRow, A extends Answer<T> = An
     refreshing.current = mine;
     const wanted = () => refreshing.current === mine;
     try {
-      await withRetries(attempt, wanted, () => setHistory((held) => (held.opened ? held : { ...held, failed: true })));
+      await withRetries(attempt, wanted, () => {
+        setHistory((held) => (held.opened ? held : { ...held, failed: true }));
+        return !opened.current;
+      });
     } catch (error) {
       if (wanted()) console.error('Failed to load messages:', error);
     }
@@ -268,28 +276,34 @@ export function useMessageHistory<T extends MessageRow, A extends Answer<T> = An
   // so the question waits for this event's listeners to finish and goes out after the join. Realtime
   // enters the room only after its own access check and does not say when: a message stored after the
   // list is read and before that check ends is in neither, until the next reconnect or reopening.
-  useSocketReconnected(() => {
+  const refreshOften = options.refreshOften ?? false;
+  const catchUp = () => {
     if (listUrl === null) return;
     mayMissSome.current = true;
     queueMicrotask(() => void refresh());
-  });
+  };
+  useSocketReconnected(() => { if (!refreshOften) catchUp(); });
+  useSocketEvent('connect', () => { if (refreshOften) catchUp(); });
 
-  const refreshOnFocus = options.refreshOnFocus ?? false;
   useEffect(() => {
-    if (!refreshOnFocus) return;
+    if (!refreshOften || listUrl === null) return;
     let asked = Date.now();
     const onBack = () => {
-      if (!opened.current || document.visibilityState !== 'visible' || Date.now() - asked < FOCUS_REFRESH_MS) return;
+      if (changesSinceRefresh.current !== null || document.visibilityState !== 'visible' || Date.now() - asked < FOCUS_REFRESH_MS) return;
       asked = Date.now();
       void refresh();
     };
+    // A list that has opened hears of the outage from the socket.
+    const onOnline = () => { if (!opened.current) void refresh(); };
     window.addEventListener('focus', onBack);
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', onBack);
     return () => {
       window.removeEventListener('focus', onBack);
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', onBack);
     };
-  }, [refreshOnFocus, refresh]);
+  }, [refreshOften, listUrl, refresh]);
 
   const { nextCursor } = history;
   const messages = useMemo(() => history.messages.filter(isOnScreen), [history.messages]);
