@@ -643,7 +643,7 @@ describe('scrubDriveScopedTaskAssociations', () => {
 
   // The ordering that matters: task_triggers.taskItemId cascades from task_items, so
   // anything that removes triggers before reading them leaves the workflows rows
-  // orphaned and unreachable — the hazard disableTaskTriggers documents.
+  // orphaned and unreachable — the hazard deleteTaskTriggers documents.
   it('deletes the linked workflows by id, letting the cascade take the triggers', async () => {
     const { tx, deletedTables } = makeTx({
       scrubTaskItemIds: ['item-1'],

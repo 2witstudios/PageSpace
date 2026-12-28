@@ -1,0 +1,3 @@
+- **Deleting a task now takes its sub-tasks with it.** Sub-task pages, and any other pages inside the task, go to the trash together with the task's own page. Before, they stayed live and turned up at the top level of the drive. This holds for tasks deleted by you and by an AI agent.
+  - **All or nothing.** If there is a page inside the task that you may not delete, nothing is deleted and you are told why.
+  - **Restoring brings the sub-tasks back.** Restore the task's page from the trash and its sub-tasks return with their status, assignees and dates. Their agent triggers come back switched off, so save them again to turn them on.

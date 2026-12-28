@@ -614,7 +614,7 @@ export async function scrubDriveScopedTaskAssociations(
  *
  * Order is the whole point: `task_triggers.taskItemId` cascades from `task_items`, so
  * anything that removes the task (or its triggers) first leaves the workflows behind,
- * unreachable from any task and never cleaned up. `disableTaskTriggers` documents the
+ * unreachable from any task and never cleaned up. `deleteTaskTriggers` documents the
  * same hazard for the hard-delete paths; this variant runs inside the caller's
  * transaction so a failed move rolls the deletion back with it.
  *

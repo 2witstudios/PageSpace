@@ -5,16 +5,18 @@ import { pages } from '@pagespace/db/schema/core'
 import { taskItems, taskLists, taskStatusConfigs, taskAssignees } from '@pagespace/db/schema/tasks';
 import { authenticateRequestWithOptions, isAuthError, checkMCPPageScope } from '@/lib/auth';
 import { isChatPageClosedTo } from '@/lib/auth/chat-page-scope';
-import { canPrincipalEditPage, canPrincipalViewPage } from '@/lib/auth'
+import { canPrincipalEditPage, canPrincipalViewPage, getPrincipalBatchPagePermissions } from '@/lib/auth'
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
 import { getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
+import { DescendantDeleteForbiddenError } from '@/services/api/page-trash-tree';
+import { broadcastTrashedPages, deleteTaskWithPages, type TrashedTaskPage } from '@/services/api/task-delete-service';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
 import { createTaskAssignedNotification } from '@pagespace/lib/notifications/notifications';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
-import { syncTaskDueDateTrigger, cancelTaskDueDateTrigger, fireCompletionTrigger, disableTaskTriggers, createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
+import { syncTaskDueDateTrigger, cancelTaskDueDateTrigger, fireCompletionTrigger, createTaskTriggerWorkflow, type TaskTriggerWorkflowResult } from '@/lib/workflows/task-trigger-helpers';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { checkSubTasksComplete, SUBTASKS_INCOMPLETE_STATUS } from '@/lib/tasks/completion-guard';
 import { reorderTaskPeers } from '@/lib/ai/tools/task-helpers';
@@ -565,7 +567,7 @@ export async function PATCH(
 
 /**
  * DELETE /api/pages/[pageId]/tasks/[taskId]
- * "Delete" a task by trashing its linked page
+ * Delete a task, trashing its linked page with every page below it
  */
 export async function DELETE(
   req: Request,
@@ -589,12 +591,6 @@ export async function DELETE(
     }, { status: 403 }));
   }
 
-  // Get task list page for driveId
-  const taskListPage = await db.query.pages.findFirst({
-    where: eq(pages.id, pageId),
-    columns: { driveId: true },
-  });
-
   // Look up task list for broadcast metadata
   const taskList = await db.query.taskLists.findFirst({
     where: eq(taskLists.pageId, pageId),
@@ -614,61 +610,46 @@ export async function DELETE(
   }
 
   const linkedPageId = existingTask.pageId;
-  const existingTitle = existingTask.page?.title ?? '';
-
-  // Task has a linked page - trash the page
   const actorInfo = await getActorInfo(userId);
-  const [linkedPage] = await db
-    .select({ revision: pages.revision })
-    .from(pages)
-    .where(eq(pages.id, linkedPageId))
-    .limit(1);
 
-  if (linkedPage) {
-    try {
-      await applyPageMutation({
-        pageId: linkedPageId,
-        operation: 'trash',
-        updates: { isTrashed: true, trashedAt: new Date() },
-        updatedFields: ['isTrashed', 'trashedAt'],
-        expectedRevision: linkedPage.revision,
-        context: {
-          userId,
-          actorEmail: actorInfo.actorEmail,
-          actorDisplayName: actorInfo.actorDisplayName ?? undefined,
-          metadata: {
-            taskId,
-            taskListId: taskList?.id,
-            taskListPageId: pageId,
-          },
+  let trashed: TrashedTaskPage[];
+  try {
+    trashed = await deleteTaskWithPages({
+      taskId,
+      pageId: linkedPageId,
+      deletablePages: async (ids) => {
+        const permissions = await getPrincipalBatchPagePermissions(auth, ids);
+        return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+      },
+      context: {
+        userId,
+        actorEmail: actorInfo.actorEmail,
+        actorDisplayName: actorInfo.actorDisplayName ?? undefined,
+        metadata: {
+          taskId,
+          taskListId: taskList?.id,
+          taskListPageId: pageId,
         },
-      });
-    } catch (error) {
-      if (error instanceof PageRevisionMismatchError) {
-        return NextResponse.json(
-          {
-            error: error.message,
-            currentRevision: error.currentRevision,
-            expectedRevision: error.expectedRevision,
-          },
-          { status: error.expectedRevision === undefined ? 428 : 409 }
-        );
-      }
-      throw error;
+      },
+    });
+  } catch (error) {
+    if (error instanceof DescendantDeleteForbiddenError) {
+      return deniedResponse(actorFromAuth(auth), linkedPageId, NextResponse.json({ error: error.message }, { status: 403 }));
     }
+    if (error instanceof PageRevisionMismatchError) {
+      return NextResponse.json(
+        {
+          error: error.message,
+          currentRevision: error.currentRevision,
+          expectedRevision: error.expectedRevision,
+        },
+        { status: error.expectedRevision === undefined ? 428 : 409 }
+      );
+    }
+    throw error;
   }
 
-  // Disable triggers before hard-deleting the task row: task_triggers cascades on
-  // taskItemId, so deleting first would wipe the rows this helper needs to read.
-  await disableTaskTriggers(taskId, 'Task deleted');
-
-  // Hard-delete the task row (REST parity with the internal delete_task tool) —
-  // trashing the linked page alone left a resurrectable "deleted" task: restoring
-  // the trashed page brought the task back since the taskItems row still existed.
-  await db.delete(taskItems).where(eq(taskItems.id, taskId));
-
-  // Broadcast events
-  const broadcasts: Promise<void>[] = [
+  await Promise.all([
     broadcastTaskEvent({
       type: 'task_deleted',
       taskId,
@@ -677,24 +658,11 @@ export async function DELETE(
       pageId,
       data: { id: taskId },
     }),
-  ];
+    broadcastTrashedPages(trashed),
+  ]);
 
-  if (linkedPage && taskListPage) {
-    broadcasts.push(
-      broadcastPageEvent(
-        createPageEventPayload(taskListPage.driveId, linkedPageId, 'trashed', {
-          title: existingTitle,
-          parentId: pageId,
-        }),
-      ),
-    );
-  }
-
-  await Promise.all(broadcasts);
-
-  // Only the task's own page went to the trash.
   const site = await unpublishTrashed([linkedPageId], {
-    below: false,
+    below: true,
     canView: (id) => canPrincipalViewPage(auth, id),
     canEdit: (id) => canPrincipalEditPage(auth, id),
   });

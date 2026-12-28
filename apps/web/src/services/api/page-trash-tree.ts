@@ -71,17 +71,25 @@ export async function approvedTrashTree(tx: Executor, rootIds: string[], approva
   return below;
 }
 
-/** Trash a page with the approved pages below it, deepest first. Says how many pages below went with it. */
+/**
+ * Trash a page with the approved pages below it, deepest first. Says how many pages below went with it.
+ * `beforeTrash` is given every page about to go, and runs before the first of them is written: from that write on the
+ * transaction holds the global activity log lock, so what else belongs in it is done there.
+ */
 export async function trashTree(
   pageId: string,
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
   approval: TrashTreeApproval,
   context: PageMutationContext,
+  beforeTrash?: (pageIds: string[]) => Promise<void>,
 ): Promise<{ triggers: DeferredWorkflowTrigger[]; trashedBelow: number }> {
   const triggers: DeferredWorkflowTrigger[] = [];
   const below = await approvedTrashTree(tx, [pageId], approval);
 
-  for (const id of [...below].reverse().concat(pageId)) {
+  const deepestFirst = [...below].reverse().concat(pageId);
+  await beforeTrash?.(deepestFirst);
+
+  for (const id of deepestFirst) {
     const [pageRecord] = await tx.select({ revision: pages.revision }).from(pages).where(eq(pages.id, id)).limit(1);
     if (!pageRecord) continue;
 

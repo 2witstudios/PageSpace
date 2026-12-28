@@ -15,6 +15,7 @@ vi.mock('@/lib/auth', () => ({
     const { canUserViewPage } = await import('@pagespace/lib/permissions/permissions');
     return canUserViewPage(credentialActor(auth.userId, null), pageId);
   },
+  getPrincipalBatchPagePermissions: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({
@@ -37,7 +38,6 @@ vi.mock('@/lib/workflows/task-trigger-helpers', () => ({
   syncTaskDueDateTrigger: vi.fn().mockResolvedValue(undefined),
   cancelTaskDueDateTrigger: vi.fn().mockResolvedValue(undefined),
   fireCompletionTrigger: vi.fn().mockResolvedValue(undefined),
-  disableTaskTriggers: vi.fn().mockResolvedValue(undefined),
   createTaskTriggerWorkflow: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -90,6 +90,16 @@ vi.mock('@/services/api/page-mutation-service', () => ({
       this.expectedRevision = expectedRevision;
     }
   },
+}));
+
+// What the delete does to the pages, the row and the triggers is proven against a real database in
+// lib/tasks/__tests__/delete-task-tree.integration.test.ts; here only what the route makes of its answers.
+vi.mock('@/services/api/page-trash-tree', () => ({
+  DescendantDeleteForbiddenError: class DescendantDeleteForbiddenError extends Error {},
+}));
+vi.mock('@/services/api/task-delete-service', () => ({
+  deleteTaskWithPages: vi.fn(),
+  broadcastTrashedPages: vi.fn().mockResolvedValue(undefined),
 }));
 
 // REVIEW: Deep ORM chain mocks (db.update().set().where().returning(), db.transaction(tx => ...))
@@ -172,6 +182,9 @@ vi.mock('@/lib/tasks/completion-guard', () => ({
 // ---------- Imports (after mocks) ----------
 
 import { PATCH, DELETE } from '../route';
+import { DescendantDeleteForbiddenError } from '@/services/api/page-trash-tree';
+import { PageRevisionMismatchError } from '@/services/api/page-mutation-service';
+import { broadcastTrashedPages, deleteTaskWithPages } from '@/services/api/task-delete-service';
 import { authenticateRequestWithOptions, checkMCPPageScope } from '@/lib/auth';
 import { canUserEditPage, canUserViewPage } from '@pagespace/lib/permissions/permissions';
 import { db } from '@pagespace/db/db';
@@ -1479,215 +1492,56 @@ describe('DELETE /api/pages/[pageId]/tasks/[taskId]', () => {
     expect(body.error).toBe('Task not found');
   });
 
-  it('trashes linked page when task has a pageId', async () => {
+  const setupDeletable = () => {
     setupAuth();
     setupCanEdit(true);
     vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
+    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({ ...baseTask, pageId: 'linked-page-1' } as never);
+  };
+  const remove = () => DELETE(createDeleteRequest(), context);
 
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
+  it('deletes the task with its page and broadcasts the task and every trashed page', async () => {
+    setupDeletable();
+    const trashed = [{ id: 'linked-page-1', parentId: 'page-456', driveId: 'drive-1' }, { id: 'sub-1', parentId: 'linked-page-1', driveId: 'drive-1' }];
+    vi.mocked(deleteTaskWithPages).mockResolvedValueOnce(trashed);
 
-    vi.mocked(applyPageMutation).mockResolvedValue({ deferredTrigger: undefined } as never);
+    expect((await remove()).status).toBe(200);
 
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(200);
-    expect(applyPageMutation).toHaveBeenCalledWith(expect.objectContaining({
-      pageId: 'linked-page-1',
-      operation: 'trash',
-    }));
-    expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'task_deleted',
-      taskId: mockTaskId,
-    }));
-    expect(createPageEventPayload).toHaveBeenCalledWith(
-      'drive-1',
-      'linked-page-1',
-      'trashed',
-      expect.objectContaining({ title: 'Existing Task', parentId: 'page-456' })
-    );
-    expect(broadcastPageEvent).toHaveBeenCalledTimes(1);
+    expect(deleteTaskWithPages).toHaveBeenCalledWith(expect.objectContaining({ taskId: mockTaskId, pageId: 'linked-page-1' }));
+    expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'task_deleted', taskId: mockTaskId }));
+    expect(broadcastTrashedPages).toHaveBeenCalledWith(trashed);
   });
 
-  it('handles PageRevisionMismatchError on trash with expectedRevision (409)', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
+  it.each([
+    ['409 with both revisions when a page changed meanwhile', 409, 3],
+    ['428 when no revision was expected', 428, undefined],
+  ])('answers %s, and broadcasts nothing', async (_name, status, expectedRevision) => {
+    setupDeletable();
+    vi.mocked(deleteTaskWithPages).mockRejectedValueOnce(new PageRevisionMismatchError('Conflict', 5, expectedRevision));
 
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
+    const response = await remove();
 
-    const { PageRevisionMismatchError: PRME } = await import('@/services/api/page-mutation-service');
-    vi.mocked(applyPageMutation).mockRejectedValueOnce(new PRME('Conflict', 5, 3));
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(409);
-    const body = await response.json();
-    expect(body.error).toBe('Conflict');
+    expect(response.status).toBe(status);
+    expect(await response.json()).toEqual({ error: 'Conflict', currentRevision: 5, ...(expectedRevision && { expectedRevision }) });
+    expect(broadcastTaskEvent).not.toHaveBeenCalled();
+    expect(broadcastTrashedPages).not.toHaveBeenCalled();
   });
 
-  it('handles PageRevisionMismatchError on trash without expectedRevision (428)', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
+  it('answers 403 with the reason when a page below may not be deleted, and broadcasts nothing', async () => {
+    setupDeletable();
+    vi.mocked(deleteTaskWithPages).mockRejectedValueOnce(Object.assign(new DescendantDeleteForbiddenError(), { message: 'Not that one' }));
 
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
+    const response = await remove();
 
-    const { PageRevisionMismatchError: PRME } = await import('@/services/api/page-mutation-service');
-    vi.mocked(applyPageMutation).mockRejectedValueOnce(new PRME('Missing rev', 5, undefined));
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(428);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error: 'Not that one' });
+    expect(broadcastTaskEvent).not.toHaveBeenCalled();
   });
 
-  it('rethrows non-PageRevisionMismatchError from trash', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
-
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
-
-    vi.mocked(applyPageMutation).mockRejectedValueOnce(new Error('Unknown error'));
-
-    await expect(DELETE(createDeleteRequest(), context)).rejects.toThrow('Unknown error');
-  });
-
-  it('handles linked page not found (no revision row)', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
-
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([]),
-        })),
-      })),
-    } as never);
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(200);
-    expect(applyPageMutation).not.toHaveBeenCalled();
-    expect(broadcastPageEvent).not.toHaveBeenCalled();
-  });
-
-  it('hard-deletes the taskItems row after trashing the linked page (no resurrection on restore)', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
-
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
-    vi.mocked(applyPageMutation).mockResolvedValue({ deferredTrigger: undefined } as never);
-
-    let deleteWhereArg: unknown = null;
-    vi.mocked(db.delete).mockReturnValue({
-      where: vi.fn((cond: unknown) => {
-        deleteWhereArg = cond;
-        return Promise.resolve(undefined);
-      }),
-    } as never);
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(200);
-    expect(db.delete).toHaveBeenCalledTimes(1);
-    expect(deleteWhereArg).toBeTruthy();
-  });
-
-  it('does not hard-delete the taskItems row when trashing hits a revision conflict', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
-
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 3 }]),
-        })),
-      })),
-    } as never);
-
-    const { PageRevisionMismatchError: PRME } = await import('@/services/api/page-mutation-service');
-    vi.mocked(applyPageMutation).mockRejectedValueOnce(new PRME('Conflict', 5, 3));
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(409);
-    expect(db.delete).not.toHaveBeenCalled();
-  });
-
-  it('skips page broadcast when taskListPage is null but linkedPage exists', async () => {
-    setupAuth();
-    setupCanEdit(true);
-    vi.mocked(db.query.pages.findFirst).mockResolvedValue(null as never);
-    vi.mocked(db.query.taskLists.findFirst).mockResolvedValue({ id: mockTaskListId } as never);
-    vi.mocked(db.query.taskItems.findFirst).mockResolvedValue({
-      ...baseTask, pageId: 'linked-page-1',
-    } as never);
-
-    vi.mocked(db.select).mockReturnValue({
-      from: vi.fn(() => ({
-        where: vi.fn(() => ({
-          limit: vi.fn().mockResolvedValue([{ revision: 1 }]),
-        })),
-      })),
-    } as never);
-
-    vi.mocked(applyPageMutation).mockResolvedValue({ deferredTrigger: undefined } as never);
-
-    const response = await DELETE(createDeleteRequest(), context);
-    expect(response.status).toBe(200);
-    expect(broadcastTaskEvent).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'task_deleted',
-      taskId: mockTaskId,
-    }));
-    expect(broadcastPageEvent).not.toHaveBeenCalled();
+  it('rethrows any other failure', async () => {
+    setupDeletable();
+    vi.mocked(deleteTaskWithPages).mockRejectedValueOnce(new Error('Unknown error'));
+    await expect(remove()).rejects.toThrow('Unknown error');
   });
 });
 

@@ -114,7 +114,7 @@ import {
   syncTaskDueDateTrigger,
   cancelTaskDueDateTrigger,
   fireCompletionTrigger,
-  disableTaskTriggers,
+  deleteTaskTriggers,
   createTaskTriggerWorkflow,
   recomputeTaskTriggerMetadata,
 } from '../task-trigger-helpers';
@@ -428,14 +428,12 @@ describe('task-trigger-helpers', () => {
       const fail = () => { throw failedQuery(); };
       mockSelect.mockImplementationOnce(fail);
       await fireCompletionTrigger('task-1');
-      mockSelect.mockImplementationOnce(fail);
-      await disableTaskTriggers('task-1', 'Task deleted');
       mockUpdate.mockImplementationOnce(fail);
       await syncTaskDueDateTrigger('task-1', new Date());
       mockUpdate.mockImplementationOnce(fail);
       await cancelTaskDueDateTrigger('task-1', 'Task deleted');
 
-      for (const message of ['Failed to fire completion trigger', 'Failed to disable task triggers', 'Failed to sync task due date trigger', 'Failed to cancel task due date trigger']) {
+      for (const message of ['Failed to fire completion trigger', 'Failed to sync task due date trigger', 'Failed to cancel task due date trigger']) {
         expect(logged()).toContain(message);
       }
       expect(logged()).not.toContain('bound-secret');
@@ -516,14 +514,14 @@ describe('task-trigger-helpers', () => {
     });
   });
 
-  describe('disableTaskTriggers', () => {
+  describe('deleteTaskTriggers', () => {
     it('given a task ID with active triggers, should delete linked workflow rows (cascade wipes task_triggers)', async () => {
       mockFrom.mockImplementationOnce(() => ({ where: vi.fn().mockResolvedValueOnce([
         { workflowId: 'wf-1' },
         { workflowId: 'wf-2' },
       ]) }));
 
-      await disableTaskTriggers('task-1', 'Task deleted');
+      await deleteTaskTriggers(db, 'task-1');
 
       expect(mockDelete).toHaveBeenCalled();
     });
@@ -531,7 +529,7 @@ describe('task-trigger-helpers', () => {
     it('given no triggers for the task, should return without writing', async () => {
       mockFrom.mockImplementationOnce(() => ({ where: vi.fn().mockResolvedValueOnce([]) }));
 
-      await disableTaskTriggers('task-1', 'Task deleted');
+      await deleteTaskTriggers(db, 'task-1');
 
       expect(mockDelete).not.toHaveBeenCalled();
     });
@@ -545,15 +543,15 @@ describe('task-trigger-helpers', () => {
         { workflowId: 'wf-1' },
       ]) }));
 
-      await disableTaskTriggers('task-1', 'Task deleted');
+      await deleteTaskTriggers(db, 'task-1');
 
       expect(mockUpdate).not.toHaveBeenCalled();
     });
 
-    it('given a DB error, should not throw (internal try/catch)', async () => {
+    it('given a DB error, should throw so the transaction deleting the task rolls back', async () => {
       mockSelect.mockImplementationOnce(() => { throw new Error('DB connection lost'); });
 
-      await expect(disableTaskTriggers('task-1', 'reason')).resolves.toBeUndefined();
+      await expect(deleteTaskTriggers(db, 'task-1')).rejects.toThrow('DB connection lost');
     });
   });
 

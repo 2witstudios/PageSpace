@@ -27,7 +27,7 @@ import { useTaskListPageFilter } from './useTaskListPageFilter';
 import { groupTasksByStatus, type TaskStatusGroup } from './task-groups';
 import type { TaskListPageFilter } from '@/stores/useLayoutStore';
 import { TreePage } from '@/hooks/usePageTree';
-import { fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
+import { ApiRequestError, fetchWithAuth, post, patch, del } from '@/lib/auth/auth-fetch';
 import { noticeStillPublished } from '@/lib/canvas/still-published-notice';
 import { useSocketStore } from '@/stores/useSocketStore';
 import type { TaskEventPayload } from '@/imago/retained-adapters/ui-contracts';
@@ -953,8 +953,9 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
       refreshSelfTask();
       toast.success('Task deleted');
       noticeStillPublished(answer, 'trash');
-    } catch {
-      toast.error('Failed to delete task');
+    } catch (error) {
+      // A refusal says why: a page below the task that this person may not delete.
+      toast.error(error instanceof ApiRequestError && error.status === 403 ? error.message : 'Failed to delete task');
     }
   };
 

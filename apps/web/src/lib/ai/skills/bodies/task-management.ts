@@ -25,7 +25,7 @@ Always \`read_page\` the TASK_LIST page before creating or updating tasks. It re
 
 - \`create_task\` — create a task on a TASK_LIST page (never \`update_task\` with no taskId).
 - \`update_task\` — update fields of an existing task by taskId: title, status, priority, assignees, dueDate, note, agentTrigger.
-- \`delete_task\` — hard-delete a task and trash its linked page.
+- \`delete_task\` — hard-delete a task and trash its linked page with every page below it (sub-tasks included). Refused as a whole if you may not delete one of the pages below.
 - \`reorder_task\` — move a task to a new index in its list.
 - \`get_assigned_tasks\` — list tasks assigned to an agent (defaults to you when you run as an agent).
 - \`create_task_status\` — add a custom status slug to a list.

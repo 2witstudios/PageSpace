@@ -453,13 +453,13 @@ Agent Triggers:
   }),
 
   /**
-   * Delete a task and trash its linked TASK_LIST page.
+   * Delete a task and trash its linked TASK_LIST page with every page below it.
    * Explicit delete verb — hard-removes the task.
    */
   delete_task: tool({
     description: `Hard-delete a task and trash its linked TASK_LIST page.
 
-This permanently removes the task row and moves its linked page to the trash. Returns the refreshed task list so clients can drop the deleted task immediately.`,
+This permanently removes the task row and moves its linked page to the trash, with every page below it (sub-tasks included). It needs delete permission on each page below; without it nothing is deleted. Returns the refreshed task list so clients can drop the deleted task immediately.`,
     inputSchema: z.object({
       taskId: z.string().describe('ID of the task to delete'),
     }),
@@ -473,7 +473,7 @@ This permanently removes the task row and moves its linked page to the trash. Re
 
       try {
         const { existingTask, taskList } = await resolveTaskForUpdate(ctx, userId, taskId);
-        return await deleteTask(ctx, userId, existingTask, taskList, 'Task deleted via delete_task');
+        return await deleteTask(ctx, userId, existingTask, taskList);
       } catch (error) {
         logger.error('Error in delete_task', errorLogFields(error));
         throw new Error(`Failed to delete task: ${errorLogFields(error).error}`);
