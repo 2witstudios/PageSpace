@@ -7,7 +7,6 @@ import type {
   QueueStats,
   IngestFileJobData,
   ImageOptimizeJobData,
-  TextExtractJobData,
   OCRJobData,
   VideoProcessJobData,
   PullVerifyJobData,
@@ -21,7 +20,7 @@ import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcess
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
 import { toStorableError } from '../utils/storable-text';
-import { PdfTimeLimitError } from '../services/pdf-reader';
+import { FileTimeLimitError } from '../services/file-child';
 import { QueueFaults, superviseQueue, type QueueHealth } from './queue-faults';
 
 export function mapJobState(state: string): ProcessingJob['status'] {
@@ -39,6 +38,19 @@ export function mapJobState(state: string): ProcessingJob['status'] {
       return 'failed';
     default:
       return 'pending';
+  }
+}
+
+/**
+ * A throw is what makes pg-boss try again, and a file that ran out of time would
+ * take as long again, holding up the ones behind it each time.
+ */
+async function withoutRetryAfterTimeLimit<T>(work: () => Promise<T>): Promise<T | { success: false; error: string }> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof FileTimeLimitError) return { success: false, error: error.message };
+    throw error;
   }
 }
 
@@ -105,7 +117,6 @@ export class QueueManager {
       await this.boss.createQueue('ingest-file');
       await this.boss.createQueue('pull-verify');
       await this.boss.createQueue('image-optimize');
-      await this.boss.createQueue('text-extract');
       await this.boss.createQueue('ocr-process');
       await this.boss.createQueue('video-process');
       await this.boss.createQueue('siem-delivery');
@@ -199,7 +210,7 @@ export class QueueManager {
               return { success: true, status: 'completed', textLength: text.length } satisfies IngestResult;
             }
 
-            // No text found (likely scanned PDF) → visual, optionally queue OCR
+            // No text found → visual, optionally queue OCR
             await setPageVisual(fileId);
 
             if (process.env.ENABLE_OCR === 'true') {
@@ -217,8 +228,8 @@ export class QueueManager {
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
           }
-          // It would take as long again, holding up other PDFs each time.
-          if (error instanceof PdfTimeLimitError) {
+          // It would take as long again, holding up other files each time.
+          if (error instanceof FileTimeLimitError) {
             return { success: false, status: 'failed' } satisfies IngestResult;
           }
           throw toStorableError(error);
@@ -230,15 +241,7 @@ export class QueueManager {
     await this.boss.work('image-optimize',
       async ([job]) => {
         console.log(`Processing image job: ${job.id}`);
-        return await processImage(job.data as ImageOptimizeJobData);
-      }
-    );
-
-    // Text extraction worker
-    await this.boss.work('text-extract',
-      async ([job]) => {
-        console.log(`Processing text extraction job: ${job.id}`);
-        return await extractText(job.data as TextExtractJobData);
+        return await withoutRetryAfterTimeLimit(() => processImage(job.data as ImageOptimizeJobData));
       }
     );
 
@@ -246,7 +249,7 @@ export class QueueManager {
     await this.boss.work('ocr-process',
       async ([job]) => {
         console.log(`Processing OCR job: ${job.id}`);
-        return await processOCR(job.data as OCRJobData);
+        return await withoutRetryAfterTimeLimit(() => processOCR(job.data as OCRJobData));
       }
     );
 
@@ -413,7 +416,6 @@ export class QueueManager {
 
     // Set priority based on queue type
     const priority = queue === 'image-optimize' ? 100 :
-                    queue === 'text-extract' ? 50 :
                     queue === 'ingest-file' ? 60 : 10;
 
     // Retry policy. email-broadcast needs one that outlasts sendEmail's
@@ -497,7 +499,7 @@ export class QueueManager {
   }
 
   getQueueStatus(): Record<QueueName, QueueStats> {
-    const queues: QueueName[] = ['ingest-file', 'pull-verify', 'image-optimize', 'text-extract', 'ocr-process', 'video-process', 'siem-delivery', 'account-erasure', 'audit-chainer', 'email-broadcast', 'stuck-page-reconciler', 'app-build', 'app-build-reconciler', 'app-build-source-retention'];
+    const queues: QueueName[] = ['ingest-file', 'pull-verify', 'image-optimize', 'ocr-process', 'video-process', 'siem-delivery', 'account-erasure', 'audit-chainer', 'email-broadcast', 'stuck-page-reconciler', 'app-build', 'app-build-reconciler', 'app-build-source-retention'];
     const perQueue = this.cachedStates?.queues ?? {};
 
     const status = {} as Record<QueueName, QueueStats>;

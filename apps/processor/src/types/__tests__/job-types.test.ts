@@ -48,10 +48,9 @@ describe('Job data interfaces', () => {
 });
 
 describe('QueueName type', () => {
-  it('is a union of the 5 queue names', () => {
+  it('is a union of the queue names', () => {
     expectTypeOf<'ingest-file'>().toMatchTypeOf<QueueName>();
     expectTypeOf<'image-optimize'>().toMatchTypeOf<QueueName>();
-    expectTypeOf<'text-extract'>().toMatchTypeOf<QueueName>();
     expectTypeOf<'ocr-process'>().toMatchTypeOf<QueueName>();
     expectTypeOf<'siem-delivery'>().toMatchTypeOf<QueueName>();
 
@@ -64,7 +63,6 @@ describe('JobDataMap type', () => {
   it('maps queue names to their job data types', () => {
     expectTypeOf<JobDataMap['ingest-file']>().toEqualTypeOf<IngestFileJobData>();
     expectTypeOf<JobDataMap['image-optimize']>().toEqualTypeOf<ImageOptimizeJobData>();
-    expectTypeOf<JobDataMap['text-extract']>().toEqualTypeOf<TextExtractJobData>();
     expectTypeOf<JobDataMap['ocr-process']>().toEqualTypeOf<OCRJobData>();
   });
 });

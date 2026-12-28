@@ -14,13 +14,12 @@ vi.mock('../text-extractor', () => ({
 }));
 
 import { mapJobState } from '../queue-manager';
-import type { QueueName, QueueStats, JobDataMap, IngestFileJobData, ImageOptimizeJobData, TextExtractJobData, OCRJobData } from '../../types';
+import type { QueueName, QueueStats, JobDataMap, IngestFileJobData, ImageOptimizeJobData, OCRJobData } from '../../types';
 
 describe('QueueManager type contracts', () => {
   it('given a QueueName, JobDataMap should resolve to the correct job data type', () => {
     expectTypeOf<JobDataMap['ingest-file']>().toEqualTypeOf<IngestFileJobData>();
     expectTypeOf<JobDataMap['image-optimize']>().toEqualTypeOf<ImageOptimizeJobData>();
-    expectTypeOf<JobDataMap['text-extract']>().toEqualTypeOf<TextExtractJobData>();
     expectTypeOf<JobDataMap['ocr-process']>().toEqualTypeOf<OCRJobData>();
   });
 
@@ -37,7 +36,6 @@ describe('QueueManager type contracts', () => {
       'ingest-file': { active: 0, pending: 0, completed: 0, failed: 0 },
       'pull-verify': { active: 0, pending: 0, completed: 0, failed: 0 },
       'image-optimize': { active: 0, pending: 0, completed: 0, failed: 0 },
-      'text-extract': { active: 0, pending: 0, completed: 0, failed: 0 },
       'ocr-process': { active: 0, pending: 0, completed: 0, failed: 0 },
       'video-process': { active: 0, pending: 0, completed: 0, failed: 0 },
       'siem-delivery': { active: 0, pending: 0, completed: 0, failed: 0 },
@@ -45,9 +43,9 @@ describe('QueueManager type contracts', () => {
 
     assert({
       given: 'a Record<QueueName, QueueStats>',
-      should: 'have 7 queue keys',
+      should: 'have 6 queue keys',
       actual: Object.keys(status).length,
-      expected: 7,
+      expected: 6,
     });
   });
 });

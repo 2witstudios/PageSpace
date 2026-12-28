@@ -4,13 +4,12 @@ import { promisify } from 'util';
 import fs from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import sharp from 'sharp';
-import mammoth from 'mammoth';
-import Tesseract from 'tesseract.js';
 import {
   detectContentTypeFromBytes,
   type DetectedContentType,
 } from './content-detector';
+import { renderImageInChild, type ImageVariants } from './image-renderer';
+import { readWordDocument } from './word-reader';
 import { IMAGE_PRESETS } from '../types';
 
 const execFileAsync = promisify(execFile);
@@ -59,12 +58,6 @@ export function isAllowedContentType(result: MagikaResult): boolean {
   return !BLOCKED_LABELS.has(result.label.toLowerCase());
 }
 
-export interface ImageVariant {
-  buffer: Buffer;
-  mimeType: string;
-}
-export type ImageVariants = Record<string, ImageVariant>;
-
 export interface VideoMetadata {
   duration?: number;
   width?: number;
@@ -77,27 +70,22 @@ const FFPROBE_TIMEOUT_MS = 30_000;
 const TEXT_DECODE_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv']);
 
 /**
- * Extract searchable text from a document or image. Documents (DOCX/text/JSON)
- * are parsed in-process; images are run through OCR. Returns null for any
- * content type with no text to extract. PDFs are read by
- * pdf-pipeline instead, since a scan is also rendered.
+ * Extract searchable text from a document. Text and JSON take time in
+ * proportion to their size and are read here; a Word document is read in a
+ * process of its own. Returns null for any content type with no text to extract.
+ * PDFs are read by pdf-reader instead, since a scan is also rendered.
  */
 export async function extractTextContent(bytes: Buffer, contentType: string): Promise<string | null> {
   // mammoth only reads OOXML .docx — not legacy binary .doc. .doc falls through
   // to null and is handled as a non-text (visual) file.
   if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-    const result = await mammoth.extractRawText({ buffer: bytes });
-    return cleanText(result.value);
+    return cleanText((await readWordDocument(bytes)).text);
   }
   if (TEXT_DECODE_TYPES.has(contentType)) {
     return cleanText(bytes.toString('utf-8'));
   }
   if (contentType === 'application/json') {
     return cleanText(JSON.stringify(JSON.parse(bytes.toString('utf-8')), null, 2));
-  }
-  if (contentType.startsWith('image/')) {
-    const { data } = await Tesseract.recognize(bytes, 'eng');
-    return cleanText(data.text);
   }
   return null;
 }
@@ -107,20 +95,8 @@ function cleanText(text: string): string {
 }
 
 /** Resize+re-encode the image into every standard preset. Bytes in, bytes per preset out. */
-export async function generateImageVariants(bytes: Buffer): Promise<ImageVariants> {
-  const variants: ImageVariants = {};
-  const { width } = await sharp(bytes).metadata();
-  for (const [name, preset] of Object.entries(IMAGE_PRESETS)) {
-    let pipeline = sharp(bytes).rotate();
-    if (width && width > preset.maxWidth) {
-      pipeline = pipeline.resize(preset.maxWidth, preset.maxHeight, { fit: 'inside', withoutEnlargement: true });
-    }
-    if (preset.format === 'jpeg') pipeline = pipeline.jpeg({ quality: preset.quality, progressive: true, mozjpeg: true });
-    else if (preset.format === 'webp') pipeline = pipeline.webp({ quality: preset.quality, effort: 4 });
-    else pipeline = pipeline.png({ quality: preset.quality, compressionLevel: 9, adaptiveFiltering: true });
-    variants[name] = { buffer: await pipeline.toBuffer(), mimeType: `image/${preset.format}` };
-  }
-  return variants;
+export function generateImageVariants(bytes: Buffer): Promise<ImageVariants> {
+  return renderImageInChild(bytes, Object.keys(IMAGE_PRESETS));
 }
 
 async function withTempFile<T>(bytes: Buffer, suffix: string, work: (inputPath: string) => Promise<T>): Promise<T> {

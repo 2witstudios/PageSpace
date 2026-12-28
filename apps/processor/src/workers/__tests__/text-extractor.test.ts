@@ -1,17 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Mock pdfjs-dist
-vi.mock('pdfjs-dist', () => ({
-  getDocument: vi.fn(),
-}));
-
-// Mock mammoth
-vi.mock('mammoth', () => ({
-  default: {
-    extractRawText: vi.fn(),
-  },
-  extractRawText: vi.fn(),
-}));
+const mockReadWord = vi.hoisted(() => vi.fn());
+vi.mock('../../services/word-reader', () => ({ readWordDocument: mockReadWord }));
 
 // Mock content store
 const mockGetOriginal = vi.fn();
@@ -25,8 +15,6 @@ vi.mock('../../server', () => ({
 }));
 
 import { extractText, needsTextExtraction } from '../text-extractor';
-import * as pdfjsLib from 'pdfjs-dist';
-import mammoth from 'mammoth';
 
 const VALID_HASH = 'a'.repeat(64);
 
@@ -122,93 +110,16 @@ describe('extractText', () => {
     expect(result.error).toContain('Unsupported file type');
   });
 
-  it('extracts text from PDF', async () => {
-    const mockPage = {
-      getTextContent: vi.fn().mockResolvedValue({
-        items: [{ str: 'Page 1 text' }, { str: ' more text' }],
-      }),
-    };
-    const mockPdf = {
-      numPages: 1,
-      getPage: vi.fn().mockResolvedValue(mockPage),
-      getMetadata: vi.fn().mockResolvedValue({
-        info: { Title: 'Test PDF', Author: 'Test Author' },
-      }),
-    };
-    (pdfjsLib.getDocument as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
-      promise: Promise.resolve(mockPdf),
-    });
-
+  it('leaves PDFs to the PDF reader', async () => {
     const result = await extractText({
-      contentHash: VALID_HASH,
-      fileId: 'page-1',
-      mimeType: 'application/pdf',
-      originalName: 'test.pdf',
+      contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf', originalName: 'test.pdf',
     });
 
-    expect(result.success).toBe(true);
-    expect(result.text).toContain('Page 1 text');
-  });
-
-  it('extracts text from multi-page PDF', async () => {
-    const mockPage1 = {
-      getTextContent: vi.fn().mockResolvedValue({ items: [{ str: 'Page 1' }] }),
-    };
-    const mockPage2 = {
-      getTextContent: vi.fn().mockResolvedValue({ items: [{ str: 'Page 2' }] }),
-    };
-    const mockPdf = {
-      numPages: 2,
-      getPage: vi.fn().mockImplementation((n: number) =>
-        n === 1 ? Promise.resolve(mockPage1) : Promise.resolve(mockPage2)
-      ),
-      getMetadata: vi.fn().mockResolvedValue({ info: null }),
-    };
-    (pdfjsLib.getDocument as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
-      promise: Promise.resolve(mockPdf),
-    });
-
-    const result = await extractText({
-      contentHash: VALID_HASH,
-      fileId: 'page-1',
-      mimeType: 'application/pdf',
-      originalName: 'test.pdf',
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.text).toContain('Page 1');
-    expect(result.text).toContain('Page 2');
-  });
-
-  it('handles PDF with null metadata info', async () => {
-    const mockPage = {
-      getTextContent: vi.fn().mockResolvedValue({ items: [{ str: 'text' }] }),
-    };
-    const mockPdf = {
-      numPages: 1,
-      getPage: vi.fn().mockResolvedValue(mockPage),
-      getMetadata: vi.fn().mockResolvedValue({ info: null }),
-    };
-    (pdfjsLib.getDocument as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
-      promise: Promise.resolve(mockPdf),
-    });
-
-    const result = await extractText({
-      contentHash: VALID_HASH,
-      fileId: 'page-1',
-      mimeType: 'application/pdf',
-      originalName: 'test.pdf',
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.metadata?.title).toBe('');
+    expect(result).toEqual({ success: false, error: 'Unsupported file type: application/pdf' });
   });
 
   it('extracts text from docx file', async () => {
-    (mammoth.extractRawText as ReturnType<typeof vi.fn>).mockResolvedValue({
-      value: 'Extracted DOCX text',
-      messages: [],
-    });
+    mockReadWord.mockResolvedValue({ text: 'Extracted DOCX text', warningCount: 0 });
 
     const result = await extractText({
       contentHash: VALID_HASH,
@@ -222,10 +133,7 @@ describe('extractText', () => {
   });
 
   it('extracts text from old .doc format', async () => {
-    (mammoth.extractRawText as ReturnType<typeof vi.fn>).mockResolvedValue({
-      value: 'Old Word document text',
-      messages: [],
-    });
+    mockReadWord.mockResolvedValue({ text: 'Old Word document text', warningCount: 0 });
 
     const result = await extractText({
       contentHash: VALID_HASH,
@@ -239,10 +147,7 @@ describe('extractText', () => {
   });
 
   it('handles docx with extraction warnings', async () => {
-    (mammoth.extractRawText as ReturnType<typeof vi.fn>).mockResolvedValue({
-      value: 'Text with warnings',
-      messages: [{ type: 'warning', message: 'Some warning' }],
-    });
+    mockReadWord.mockResolvedValue({ text: 'Text with warnings', warningCount: 1 });
 
     const result = await extractText({
       contentHash: VALID_HASH,
@@ -271,21 +176,17 @@ describe('extractText', () => {
     expect(result.text).toBe('HelloWorld');
   });
 
-  it('throws when PDF processing fails', async () => {
-    const pdfError = Promise.reject(new Error('PDF parse error'));
-    pdfError.catch(() => {}); // suppress unhandledRejection — consumed when extractText awaits it
-    (pdfjsLib.getDocument as unknown as ReturnType<typeof vi.fn>).mockReturnValue({
-      promise: pdfError,
-    });
+  it('throws when a Word document cannot be read', async () => {
+    mockReadWord.mockRejectedValue(new Error('not a zip file'));
 
     await expect(
       extractText({
         contentHash: VALID_HASH,
         fileId: 'page-1',
-        mimeType: 'application/pdf',
-        originalName: 'bad.pdf',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        originalName: 'bad.docx',
       })
-    ).rejects.toThrow('PDF parse error');
+    ).rejects.toThrow('not a zip file');
   });
 
   it('writes extracted text to cache', async () => {
@@ -341,8 +242,8 @@ describe('extractText', () => {
 });
 
 describe('needsTextExtraction', () => {
-  it('returns true for application/pdf', () => {
-    expect(needsTextExtraction('application/pdf')).toBe(true);
+  it('returns false for application/pdf, which has its own reader', () => {
+    expect(needsTextExtraction('application/pdf')).toBe(false);
   });
 
   it('returns true for docx', () => {

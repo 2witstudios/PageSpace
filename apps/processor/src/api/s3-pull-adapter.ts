@@ -17,10 +17,10 @@ import {
   extractVideoMetadata,
   extractVideoThumbnail,
 } from '../services/processing-pipeline';
+import { documentLine } from '../services/document-line';
 import { pdfPagePreset, resolveMaxRasterizedPdfPages } from '../services/pdf-pipeline';
 import { readPdfInChild } from '../services/pdf-reader';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import { createSemaphore, positiveIntOr } from '../utils/semaphore';
 
 /**
  * S3 pull adapter — the only layer that performs I/O. It fetches the stored
@@ -155,15 +155,6 @@ async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mime
 }
 
 /**
- * Rendering a scan is the heaviest thing the processor does (hundreds of MB off
- * heap, near a second of CPU per page), and both the upload queue (pull-verify)
- * and Reprocess (ingest-file) reach processPdfPage. One process-wide limit
- * covers the whole PDF pass, so a PDF waiting its turn holds no parsed document.
- * readPdfInChild ends in bounded time, so the line always moves.
- */
-const pdfProcessing = createSemaphore(positiveIntOr(process.env.PDF_RASTER_CONCURRENCY, 1));
-
-/**
  * A PDF with a real text layer stays a `completed` text document with all its
  * text, so every text reader (read_page, MCP, search) keeps it. Its low-text
  * pages that paint an image — scanned exhibits, photos — are still rendered to
@@ -179,7 +170,7 @@ const pdfProcessing = createSemaphore(positiveIntOr(process.env.PDF_RASTER_CONCU
  */
 export async function processPdfPage(pageId: string, contentHash: string, bytes: Buffer): Promise<'completed' | 'visual'> {
   const mimeType = 'application/pdf';
-  const { text, pageCount, scan, renderedPages, renderError } = await pdfProcessing.run(() =>
+  const { text, pageCount, scan, renderedPages, renderError } = await documentLine.run(() =>
     readPdfInChild(bytes, {
       maxPages: resolveMaxRasterizedPdfPages(),
       // Each page is cached as soon as it is rendered, and one at a time:
