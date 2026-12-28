@@ -71,7 +71,7 @@ describe('machine activity is charged at most once for each second of the machin
     const world = fakeRecord();
     const terminals: TimeSpan[] = [];
     const lock = oneLock();
-    const kinds: MachineActivityKind[] = ['preview', 'another-kind' as MachineActivityKind];
+    const kinds: MachineActivityKind[] = ['preview', 'files'];
 
     // Two processes. A restart cuts the old one off from the record and starts afresh, its connections gone.
     let late = 0;
@@ -176,6 +176,19 @@ describe('settleMachineActivity', () => {
     const world = await tenMinutes();
     expect(await settleMachineActivity({ ...world.settle, charge: async () => 'not-recorded' })).toMatchObject({ failed: 1, finished: 0, chargedSeconds: 0 });
     expect(await settleMachineActivity(world.settle)).toMatchObject({ finished: 1, chargedSeconds: 600 });
+  });
+
+  it.each([['preview', 'files'], ['files', 'preview']] as const)('two kinds at the same moment are charged once, with %s settled first', async (first, second) => {
+    const world = fakeRecord();
+    const meter = createActivityMeter(world.meter);
+    for (const kind of [first, second]) await meter.fund(kind, PLACE);
+    const ends = [first, second].map((kind) => meter.begin(kind, PLACE));
+    await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    for (const end of ends) end();
+    await vi.advanceTimersByTimeAsync(20 * MINUTE);
+    const run = await settleMachineActivity({ ...world.settle, listUnsettled: async () => [first, second].map((kind) => world.rows.find((r) => r.kind === kind)!) });
+    expect(run).toMatchObject({ finished: 2, chargedSeconds: 120, alreadyPaidSeconds: 120 });
+    expect(world.log.map((c) => c.kind)).toEqual([first]);
   });
 
   it('stretches that fail on every run do not keep the others waiting', async () => {

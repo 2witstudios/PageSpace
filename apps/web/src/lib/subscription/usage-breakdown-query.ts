@@ -79,7 +79,7 @@ export async function getUserUsageBreakdown(
       durationMs: aiUsageLogs.duration,
       // ENVIRONMENT attribution. `aiUsageLogs.sessionId` is a shared analytics
       // column many sources write, so this join is only MEANINGFUL for the env
-      // storage and preview rows the aggregator selects — every other row simply
+      // storage, preview and files rows the aggregator selects — every other row simply
       // fails to match a `drive_envs` id and comes back with a null name, which
       // the aggregator never reads. Left-joined (not inner) so a DELETED
       // environment still surfaces its spend, under "Deleted environment",

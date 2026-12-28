@@ -48,6 +48,13 @@ vi.mock('@pagespace/lib/organizations/status', () => ({ isOrgLapsedForDrive: asy
 vi.mock('@pagespace/lib/services/drive-envs/home-env', () => ({ resolveHomeEnvId: async () => undefined }));
 vi.mock('@pagespace/lib/monitoring/activity-logger', () => ({ getActorInfo: async () => ({ actorEmail: 'reader@example.com' }) }));
 
+const mockFund = vi.fn();
+const mockEnd = vi.fn();
+const mockBegin = vi.fn();
+const mockTakeUnfunded = vi.fn();
+vi.mock('@pagespace/lib/services/sandbox/activity/activity-meter', () => ({ machineActivityMeter: () => ({ fund: mockFund, begin: mockBegin }) }));
+vi.mock('@pagespace/lib/services/sandbox/activity/unfunded-access', () => ({ takeUnfundedAccess: (...args: unknown[]) => mockTakeUnfunded(...args) }));
+
 const { resolveSessionActorContext, resolveSessionSandboxHandle } = await import('../workspace-sandbox-runtime');
 
 const REQUESTER = 'user-requester';
@@ -70,6 +77,9 @@ beforeEach(() => {
   mockCanRunCodeForSession.mockResolvedValue(true);
   mockResolveLiveSandboxId.mockResolvedValue('pgs-env-abc');
   mockAttach.mockResolvedValue({ sandboxId: 'pgs-env-abc' });
+  mockFund.mockResolvedValue({ ok: true });
+  mockBegin.mockReturnValue(mockEnd);
+  mockTakeUnfunded.mockResolvedValue(null);
 });
 
 describe('resolveSessionSandboxHandle — the capability gate', () => {
@@ -167,5 +177,56 @@ describe('resolveSessionActorContext: a read runs on the plan of whoever pays', 
   it('given a drive that is gone, should use the plan that allows least', async () => {
     mockDrive.mockResolvedValue(undefined);
     expect((await resolveSessionActorContext('reader', place)).tier).toBe('free');
+  });
+});
+
+describe('resolveSessionSandboxHandle — who pays for reaching the files', () => {
+  const PLACE = { machine: 'pgs-env-abc', driveId: 'drive-1', ownerId: 'user-owner', envId: 'env-1', workspaceId: WORKSPACE };
+  const resolve = () => resolveSessionSandboxHandle(WORKSPACE, credentialActor(REQUESTER, null));
+  async function use() {
+    const readFile = vi.fn(async () => { expect(mockEnd).not.toHaveBeenCalled(); return Buffer.from('x'); });
+    const exec = vi.fn(async () => { throw new Error('gone'); });
+    mockAttach.mockResolvedValue({ sandboxId: 'pgs-env-abc', readFile, exec });
+    const result = await resolve();
+    if (!result.ok) throw new Error(result.reason);
+    expect(await result.handle.readFile({ path: '/a' })).toEqual(Buffer.from('x'));
+    await expect(result.handle.exec({ cmd: 'ls', args: [] } as never)).rejects.toThrow('gone');
+    expect(readFile).toHaveBeenCalledWith({ path: '/a' });
+  }
+
+  it('records the machine as busy for as long as each call runs, also one that fails', async () => {
+    await use();
+    expect(mockFund).toHaveBeenCalledWith('files', PLACE);
+    expect(mockBegin.mock.calls).toEqual([['files', PLACE], ['files', PLACE]]);
+    expect(mockEnd).toHaveBeenCalledTimes(2);
+    expect(mockTakeUnfunded).not.toHaveBeenCalled();
+  });
+
+  it('a credit check that could not be made lets it through, still recorded', async () => {
+    mockFund.mockResolvedValue({ ok: false, reason: 'unknown' });
+    await use();
+    expect(mockBegin).toHaveBeenCalledTimes(2);
+    expect(mockTakeUnfunded).not.toHaveBeenCalled();
+  });
+
+  it('without credits it goes through within the limit, and is not recorded', async () => {
+    mockFund.mockResolvedValue({ ok: false, reason: 'no_credits' });
+    await use();
+    expect(mockTakeUnfunded).toHaveBeenCalledWith('pgs-env-abc');
+    expect(mockBegin).not.toHaveBeenCalled();
+  });
+
+  it('over the limit it says when, and never reaches the machine', async () => {
+    const nextAt = new Date();
+    mockFund.mockResolvedValue({ ok: false, reason: 'org_wallet_empty' });
+    mockTakeUnfunded.mockResolvedValue(nextAt);
+    expect(await resolve()).toEqual({ ok: false, reason: 'limited', nextAt });
+    expect(mockAttach).not.toHaveBeenCalled();
+  });
+
+  it("someone's own computer is nobody's to pay for", async () => {
+    mockResolveLiveSandboxId.mockResolvedValue('local-env:env-1');
+    await resolve();
+    expect(mockFund).not.toHaveBeenCalled();
   });
 });

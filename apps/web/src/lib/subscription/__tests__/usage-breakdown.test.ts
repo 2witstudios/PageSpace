@@ -312,7 +312,7 @@ describe('aggregateUsageBreakdown', () => {
       expect(r.byEnvironment[0]).toMatchObject({ envId: 'env-1', label: 'staging', spendCents: 8, calls: 1 });
     });
 
-    it('given preview charges, should say they are previews, where, and for how long, apart from agents and storage', () => {
+    it('given preview and files charges, should say which they are, where, and for how long, apart from agents and storage', () => {
       const preview = (over: Partial<UsageLedgerRow>) => row({ source: 'preview', model: MACHINE_ACTIVITY_MODELS.preview, provider: 'sprites', totalTokens: 0, machineHolder: 'env', ...over });
       const r = aggregateUsageBreakdown(
         [
@@ -320,6 +320,7 @@ describe('aggregateUsageBreakdown', () => {
           preview({ sessionId: 'env-1', envName: 'staging', durationMs: 90_000, chargeMillicents: 1_000 }),
           preview({ sessionId: 'env-gone', durationMs: 1_000, chargeMillicents: 3_000 }),
           preview({ sessionId: 'ws-1', machineHolder: 'session', durationMs: 1_000, chargeMillicents: 1_000 }),
+          preview({ source: 'files', model: MACHINE_ACTIVITY_MODELS.files, sessionId: 'env-1', envName: 'staging', durationMs: 5_000, chargeMillicents: 500 }),
         ],
         PERIOD,
       );
@@ -328,8 +329,9 @@ describe('aggregateUsageBreakdown', () => {
         { holderId: 'env-gone', label: 'Preview in a deleted environment', activeSeconds: 1, spendCents: 3, sharePct: 30 },
         { holderId: 'ws-1', label: "Preview in a session's own sandbox", activeSeconds: 1, spendCents: 1, sharePct: 10 },
       ]);
+      expect(r.byFiles).toMatchObject([{ holderId: 'env-1', label: 'Files in staging', activeSeconds: 5, sharePct: 100 }]);
       expect([r.byAgentSession, r.byEnvironment]).toEqual([[], []]);
-      expect(r.byFeature[0]!.label).toBe('Previews');
+      expect(r.byFeature.map((f) => f.label)).toEqual(['Previews', 'Sandbox files']);
       expect(r.byModel[0]!.model).toBe('Sandbox time for previews');
     });
 

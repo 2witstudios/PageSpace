@@ -53,8 +53,9 @@ export interface RecordedUsage {
   /** Null when the row names no machine: browser usage, or a session deleted since. */
   machine: string | null;
   activeSeconds: number;
-  /** The part of `activeSeconds` charged for previews. The rest is terminals, commands and browsers. */
+  /** The parts of `activeSeconds` charged for previews and for reaching files. The rest is terminals, commands and browsers. */
   previewSeconds: number;
+  filesSeconds: number;
   /** Before markup. */
   costDollars: number;
 }
@@ -68,6 +69,9 @@ export interface ComputeUsageReconcileDeps {
   now: () => Date;
 }
 
+const secondsOf = (model: string) =>
+  sql<number>`(coalesce(sum(${aiUsageLogs.duration}) filter (where ${aiUsageLogs.model} = ${model}), 0) / 1000.0)::float8`;
+
 export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
   resolveConfig: resolveProviderUsageConfig,
   fetchUsage: fetchProviderUsage,
@@ -80,7 +84,8 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
       .select({
         machine,
         activeSeconds: sql<number>`(coalesce(sum(${aiUsageLogs.duration}), 0) / 1000.0)::float8`,
-        previewSeconds: sql<number>`(coalesce(sum(${aiUsageLogs.duration}) filter (where ${aiUsageLogs.model} = ${MACHINE_ACTIVITY_MODELS.preview}), 0) / 1000.0)::float8`,
+        previewSeconds: secondsOf(MACHINE_ACTIVITY_MODELS.preview),
+        filesSeconds: secondsOf(MACHINE_ACTIVITY_MODELS.files),
         costDollars: sql<number>`coalesce(sum(${aiUsageLogs.cost}::float8), 0)`,
       })
       .from(aiUsageLogs)
@@ -114,7 +119,7 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
 
 export interface ComparedUsage {
   provider: { cpuHours: number; memoryGbHours: number; costDollars: number };
-  recorded: { activeHours: number; previewHours: number; costDollars: number };
+  recorded: { activeHours: number; previewHours: number; filesHours: number; costDollars: number };
   /** Provider minus recorded, at the same rates. Positive: the provider recorded more than we did. */
   differenceDollars: number;
 }
@@ -155,7 +160,7 @@ function compare(usage: Omit<MachineUsage, 'machine'>, recorded: Omit<RecordedUs
   const providerCost = cpuHours * MACHINE_RATES.usdPerCpuHour + memoryGbHours * MACHINE_RATES.usdPerMemGbHour;
   return {
     provider: { cpuHours: round(cpuHours), memoryGbHours: round(memoryGbHours), costDollars: round(providerCost) },
-    recorded: { activeHours: round(recorded.activeSeconds / SECONDS_PER_HOUR), previewHours: round(recorded.previewSeconds / SECONDS_PER_HOUR), costDollars: round(recorded.costDollars) },
+    recorded: { activeHours: round(recorded.activeSeconds / SECONDS_PER_HOUR), previewHours: round(recorded.previewSeconds / SECONDS_PER_HOUR), filesHours: round(recorded.filesSeconds / SECONDS_PER_HOUR), costDollars: round(recorded.costDollars) },
     differenceDollars: round(providerCost - recorded.costDollars),
   };
 }
@@ -180,11 +185,12 @@ export async function reconcileComputeUsage(
   // One row per machine: the query groups by it.
   const recordedRows = await deps.listRecordedUsage(window);
   const recordedByMachine = new Map<string, RecordedUsage>();
-  const recordedTotal = { activeSeconds: 0, previewSeconds: 0, costDollars: 0 };
+  const recordedTotal = { activeSeconds: 0, previewSeconds: 0, filesSeconds: 0, costDollars: 0 };
   let recordedWithoutMachineDollars = 0;
   for (const row of recordedRows) {
     recordedTotal.activeSeconds += row.activeSeconds;
     recordedTotal.previewSeconds += row.previewSeconds;
+    recordedTotal.filesSeconds += row.filesSeconds;
     recordedTotal.costDollars += row.costDollars;
     if (row.machine === null) recordedWithoutMachineDollars += row.costDollars;
     else recordedByMachine.set(row.machine, row);
@@ -200,7 +206,7 @@ export async function reconcileComputeUsage(
   for (const machine of names) {
     const provider = providerByMachine.get(machine) ?? { cpuSeconds: 0, memoryByteSeconds: 0 };
     const kind = kinds.get(machine) ?? (BROWSER_MACHINE_NAME.test(machine) ? 'browser' : 'unknown');
-    const compared = compare(provider, recordedByMachine.get(machine) ?? { activeSeconds: 0, previewSeconds: 0, costDollars: 0 });
+    const compared = compare(provider, recordedByMachine.get(machine) ?? { activeSeconds: 0, previewSeconds: 0, filesSeconds: 0, costDollars: 0 });
     providerTotal.cpuSeconds += provider.cpuSeconds;
     providerTotal.memoryByteSeconds += provider.memoryByteSeconds;
     providerCostByKind[kind] = round(providerCostByKind[kind] + compared.provider.costDollars);

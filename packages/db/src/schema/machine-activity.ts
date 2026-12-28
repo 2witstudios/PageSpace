@@ -8,7 +8,7 @@ import { organizations } from './organizations';
  * What kept a machine busy. Plain text with no CHECK, so a new kind of activity needs no migration; the type is
  * the list every writer and reader shares.
  */
-export const MACHINE_ACTIVITY_KINDS = ['preview'] as const;
+export const MACHINE_ACTIVITY_KINDS = ['preview', 'files'] as const;
 export type MachineActivityKind = (typeof MACHINE_ACTIVITY_KINDS)[number];
 
 /** Whose machine it is: an environment's, or a single session's. */
