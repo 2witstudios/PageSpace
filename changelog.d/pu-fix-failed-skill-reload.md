@@ -1,0 +1,1 @@
+- **A failed skill reload no longer costs an agent its instructions.** In long conversations, an agent that reloaded a skill and got an error could lose the earlier copy it was still following. The last successful load now stays until a newer one succeeds. If a loaded skill no longer fits in full, the agent is told to load it again.

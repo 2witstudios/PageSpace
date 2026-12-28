@@ -23,6 +23,10 @@ const unit = (role: TrimUnit['role'], tokens: number, stubbedTokens = tokens, dr
   droppable,
 });
 
+/** A genuine load_skill result (buildSkillLoadResult in apps/web). */
+const skillBody = (name: string) =>
+  `<skill_instructions name="${name}">\n${`${name} rules `.repeat(400)}\n</skill_instructions>`;
+
 describe('planOldestFirstTrim', () => {
   it('keeps everything when nothing needs to go', () => {
     assert({
@@ -351,7 +355,7 @@ describe('trimTailSteps — history reloaded from the database (no step-start pa
 describe('trimTailSteps — active skill instructions', () => {
   const loadSkill = (n: number, name: string): CompactionMessagePart[] => [
     { type: 'step-start' },
-    { type: 'tool-load_skill', toolCallId: `s${n}`, toolName: 'load_skill', input: { name }, output: { body: `${name} rules `.repeat(400) } } as CompactionMessagePart,
+    { type: 'tool-load_skill', toolCallId: `s${n}`, toolName: 'load_skill', input: { name }, output: skillBody(name) } as CompactionMessagePart,
   ];
 
   it('never stubs or drops the newest load of a skill, and points a superseded load at load_skill', () => {
@@ -380,7 +384,7 @@ describe('trimTailSteps — a skill loaded through execute_tool', () => {
   it('protects the newest dispatched load like a direct one', () => {
     const dispatchedLoad: CompactionMessagePart[] = [
       { type: 'step-start' },
-      { type: 'tool-execute_tool', toolCallId: 'd1', toolName: 'execute_tool', input: { tool_name: 'load_skill', parameters: { name: 'writing' } }, output: { body: 'writing rules '.repeat(400) } } as CompactionMessagePart,
+      { type: 'tool-execute_tool', toolCallId: 'd1', toolName: 'execute_tool', input: { tool_name: 'load_skill', parameters: { name: 'writing' } }, output: skillBody('writing') } as CompactionMessagePart,
     ];
     const turn: CompactionMessage = {
       id: 'a1',
@@ -405,7 +409,7 @@ describe('trimTailSteps and the forced cut — edge shapes', () => {
     parts: [
       { type: 'step-start' },
       { type: 'tool-call', toolCallId: `${id}c`, toolName, args },
-      { type: 'tool-result', toolCallId: `${id}c`, toolName, result: 'skill body '.repeat(400) },
+      { type: 'tool-result', toolCallId: `${id}c`, toolName, result: skillBody('writing') },
       ...toolStep(1),
       ...toolStep(2),
       { type: 'step-start' },
@@ -431,9 +435,9 @@ describe('trimTailSteps and the forced cut — edge shapes', () => {
       given: 'canonical-dialect skill loads, direct and dispatched, and a dispatched non-skill read',
       should: 'keep both skill bodies whole and let the read be cut',
       actual: [
-        String(resultOf(direct, 'a1c')).startsWith('skill body'),
-        String(resultOf(dispatched, 'a1c')).startsWith('skill body'),
-        String(resultOf(otherTool, 'a1c') ?? 'cut').startsWith('skill body'),
+        String(resultOf(direct, 'a1c')).startsWith('<skill_instructions'),
+        String(resultOf(dispatched, 'a1c')).startsWith('<skill_instructions'),
+        String(resultOf(otherTool, 'a1c') ?? 'cut').startsWith('<skill_instructions'),
       ],
       expected: [true, true, false],
     });

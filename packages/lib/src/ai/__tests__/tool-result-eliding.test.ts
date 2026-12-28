@@ -312,20 +312,22 @@ describe('DEFAULT_ELIDABLE_TOOLS', () => {
   });
 });
 
-describe('protectMostRecentByArgs (MRU skill-load protection)', () => {
+describe('newest skill-load protection', () => {
   const SKILL_ELIDABLE = new Set(['load_skill', 'read_page']);
   const opts = (boundary: number): ElisionOptions => ({
     elisionBoundaryTurnIndex: boundary,
     minOutputChars: 100,
     elidableTools: SKILL_ELIDABLE,
     writeTools: WRITE_TOOLS,
-    protectMostRecentByArgs: new Set(['load_skill']),
   });
+
+  const instructions = (name: string, text: string) =>
+    `<skill_instructions name="${name}">\n${text}\n</skill_instructions>`;
 
   const skillLoad = (callId: string, name: string, body: string) =>
     makeMsg('assistant', [
       toolCallPart(callId, 'load_skill', { name }),
-      { type: 'tool-result', toolCallId: callId, toolName: 'load_skill', args: { name }, result: body },
+      { type: 'tool-result', toolCallId: callId, toolName: 'load_skill', args: { name }, result: instructions(name, body) },
     ]);
 
   it('protects the only load of a skill even past the boundary', () => {
@@ -339,7 +341,7 @@ describe('protectMostRecentByArgs (MRU skill-load protection)', () => {
     ];
     const result = elideStaleToolOutputs(msgs, opts(2));
     const part = result[1].parts?.find((p) => p.type === 'tool-result');
-    expect(part?.result).toBe('s'.repeat(2000));
+    expect(part?.result).toBe(instructions('spreadsheets', 's'.repeat(2000)));
   });
 
   it('elides an older load of the SAME skill when a newer one exists', () => {
@@ -357,7 +359,7 @@ describe('protectMostRecentByArgs (MRU skill-load protection)', () => {
     const oldPart = result[1].parts?.find((p) => p.type === 'tool-result');
     const newPart = result[3].parts?.find((p) => p.type === 'tool-result');
     expect(oldPart?.result).toContain('elided');
-    expect(newPart?.result).toBe('new'.repeat(700));
+    expect(newPart?.result).toBe(instructions('spreadsheets', 'new'.repeat(700)));
   });
 
   it('protects the newest load of EACH distinct skill independently', () => {
@@ -373,10 +375,10 @@ describe('protectMostRecentByArgs (MRU skill-load protection)', () => {
     ];
     const result = elideStaleToolOutputs(msgs, opts(3));
     expect(result[1].parts?.find((p) => p.type === 'tool-result')?.result).toBe(
-      'sheet'.repeat(400)
+      instructions('spreadsheets', 'sheet'.repeat(400))
     );
     expect(result[3].parts?.find((p) => p.type === 'tool-result')?.result).toBe(
-      'canvas'.repeat(400)
+      instructions('canvas-websites', 'canvas'.repeat(400))
     );
   });
 
@@ -394,25 +396,5 @@ describe('protectMostRecentByArgs (MRU skill-load protection)', () => {
     ];
     const result = elideStaleToolOutputs(msgs, opts(2));
     expect(result[1].parts?.find((p) => p.type === 'tool-result')?.result).toContain('elided');
-  });
-
-  it('output is unchanged when protectMostRecentByArgs is absent (back-compat)', () => {
-    const msgs: ElisionMessage[] = [
-      makeMsg('user', [textPart('q1')]),
-      skillLoad('c1', 'spreadsheets', 's'.repeat(2000)),
-      makeMsg('user', [textPart('q2')]),
-      makeMsg('assistant', [textPart('a2')]),
-      makeMsg('user', [textPart('q3')]),
-      makeMsg('assistant', [textPart('a3')]),
-    ];
-    const withoutProtection = elideStaleToolOutputs(msgs, {
-      elisionBoundaryTurnIndex: 2,
-      minOutputChars: 100,
-      elidableTools: SKILL_ELIDABLE,
-      writeTools: WRITE_TOOLS,
-    });
-    expect(
-      withoutProtection[1].parts?.find((p) => p.type === 'tool-result')?.result
-    ).toContain('elided');
   });
 });

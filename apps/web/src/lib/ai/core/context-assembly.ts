@@ -33,7 +33,7 @@ import {
   DEFAULT_ELIDABLE_TOOLS,
   type ElisionMessage,
 } from '@pagespace/lib/ai/tool-result-eliding';
-import { SKILL_TOOL_NAME, requestedSkillName } from '@pagespace/lib/ai/skill-loads';
+import { skillLoadsIn } from '@pagespace/lib/ai/skill-loads';
 import { WRITE_TOOLS } from '@/lib/ai/core/tool-filtering';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { withCacheBreakpoints } from '@/lib/ai/core/prompt-assembly';
@@ -117,24 +117,6 @@ export interface FinishRequestResult {
   stableBoundaryIndex: number;
 }
 
-/**
- * Distinct skill names passed to load_skill across a message array (SDK
- * UIMessage dialect: tool parts are `type: 'tool-{name}'` with the input
- * under `input`), directly or through execute_tool. Used to detect skills
- * whose loads were compacted away entirely.
- */
-function collectSkillNames(messages: readonly UIMessage[]): string[] {
-  const names = new Set<string>();
-  for (const message of messages) {
-    if (message.role !== 'assistant') continue;
-    for (const part of message.parts ?? []) {
-      const name = requestedSkillName(part.type.replace(/^tool-/, ''), (part as { input?: unknown }).input);
-      if (name !== undefined) names.add(name);
-    }
-  }
-  return [...names];
-}
-
 // ─── Seam ──────────────────────────────────────────────────────────────────────
 
 /**
@@ -180,19 +162,22 @@ export async function prepareHistoryForModel(
   const tailUIMessages = (hasSummary ? compacted.slice(1) : compacted) as UIMessage[];
 
   // Compaction can cut a conversation's most recent load_skill turn: the
-  // MRU elision protection below only sees the surviving tail, and the
+  // newest-load protection in elision below only sees the surviving tail, and the
   // summarizer truncates tool results far below skill-body size, so active
   // skill instructions would silently vanish mid-work. Skill bodies are
   // deterministic re-fetchable reads — so rather than re-attaching tens of
   // kilobytes into the summary, append a deterministic re-load pointer for
-  // every skill loaded in the compacted head that no longer appears in the
-  // tail. The model re-loads on its next step in that domain.
+  // every skill the conversation loaded whose instructions the tail no longer
+  // holds whole. A failed reload, a stub or a cut load in the tail does not hold
+  // them, and a skill that only ever failed to load was never lost (#3539). The
+  // model re-loads on its next step in that domain.
   if (hasSummary) {
-    const tailSkillNames = new Set(collectSkillNames(tailUIMessages));
-    const lostSkills = collectSkillNames(sanitized).filter((name) => !tailSkillNames.has(name));
+    const heldSkills = new Set(skillLoadsIn(tailUIMessages).flatMap(([load]) => (load.whole ? [load.name] : [])));
+    const loadedSkills = new Set(skillLoadsIn(sanitized).map(([load]) => load.name));
+    const lostSkills = [...loadedSkills].filter((name) => !heldSkills.has(name));
     if (lostSkills.length > 0) {
       summaryText +=
-        `\n\n[Skill instructions previously loaded in this conversation are no longer in context: ` +
+        `\n\n[Skill instructions previously loaded in this conversation are no longer whole in context: ` +
         lostSkills.map((name) => `"${name}"`).join(', ') +
         `. Call load_skill again for any of them before continuing work in that area.]`;
     }
@@ -220,9 +205,6 @@ export async function prepareHistoryForModel(
           minOutputChars: ELISION_MIN_OUTPUT_CHARS,
           elidableTools: new Set(DEFAULT_ELIDABLE_TOOLS),
           writeTools: WRITE_TOOLS,
-          // The newest load of each skill is the agent's active instructions —
-          // protected from elision (superseded loads of the same skill decay).
-          protectMostRecentByArgs: new Set([SKILL_TOOL_NAME]),
         }) as UIMessage[])
       : tailUIMessages;
 

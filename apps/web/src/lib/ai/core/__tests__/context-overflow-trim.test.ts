@@ -123,7 +123,7 @@ describe('trimModelMessagesToBudget', () => {
   it('never cuts the newest load of a skill: its instructions are the agent\'s active rules', () => {
     const skill: ModelMessage[] = [
       { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'k1', toolName: 'load_skill', input: { name: 'writing' } }] },
-      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'load_skill', output: { type: 'text', value: 'writing rules '.repeat(600) } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'load_skill', output: { type: 'text', value: `<skill_instructions name="writing">\n${'writing rules '.repeat(600)}\n</skill_instructions>` } }] },
     ];
     const messages = [user('write it'), ...skill, ...step(2), ...step(3), ...step(4)];
     const trimmed = trimModelMessagesToBudget(messages, 500);
@@ -131,7 +131,7 @@ describe('trimModelMessagesToBudget', () => {
     assert({
       given: 'a skill load among large steps and a budget nothing can meet',
       should: 'keep the skill body whole',
-      actual: String(body).startsWith('writing rules'),
+      actual: String(body).startsWith('<skill_instructions'),
       expected: true,
     });
   });
@@ -152,14 +152,14 @@ describe('trimModelMessagesToBudget', () => {
   it('protects a skill loaded through the execute_tool dispatcher too', () => {
     const skill: ModelMessage[] = [
       { role: 'assistant', content: [{ type: 'tool-call', toolCallId: 'k1', toolName: 'execute_tool', input: { tool_name: 'load_skill', parameters: { name: 'writing' } } }] },
-      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'execute_tool', output: { type: 'text', value: 'writing rules '.repeat(600) } }] },
+      { role: 'tool', content: [{ type: 'tool-result', toolCallId: 'k1', toolName: 'execute_tool', output: { type: 'text', value: `<skill_instructions name="writing">\n${'writing rules '.repeat(600)}\n</skill_instructions>` } }] },
     ];
     const trimmed = trimModelMessagesToBudget([user('write it'), ...skill, ...step(2), ...step(3), ...step(4)], 500);
     const body = (trimmed.find((m) => m.role === 'tool' && (m.content as Array<{ toolCallId: string }>)[0].toolCallId === 'k1')?.content as Array<{ output: { value: unknown } }> | undefined)?.[0].output.value;
     assert({
       given: 'a dispatched skill load (execute_tool { tool_name, parameters }) and a budget nothing can meet',
       should: 'keep the skill body whole',
-      actual: String(body).startsWith('writing rules'),
+      actual: String(body).startsWith('<skill_instructions'),
       expected: true,
     });
   });

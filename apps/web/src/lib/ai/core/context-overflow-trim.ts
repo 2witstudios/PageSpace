@@ -15,9 +15,8 @@
  */
 import type { ModelMessage } from 'ai';
 import { CONTEXT_TARGET_RATIO, planOldestFirstTrim, type TrimUnit } from '@pagespace/lib/ai/context-window';
-import { newestSkillLoads, requestedSkillName } from '@pagespace/lib/ai/skill-loads';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
-import { stubToolPayloads } from './cap-step-tool-payloads';
+import { newestSkillLoadPositions, stubToolPayloads } from './cap-step-tool-payloads';
 import { WRITE_TOOLS } from './tool-filtering';
 
 /** Payloads shorter than this are left alone: their stub would be about as long. */
@@ -110,17 +109,6 @@ function madeWrite(unit: ModelMessage[]): boolean {
   );
 }
 
-/** The skills a step loads, each called directly or dispatched through execute_tool. */
-function skillsLoaded(unit: ModelMessage[]): string[] {
-  return unit.flatMap((message) =>
-    message.role !== 'assistant' || typeof message.content === 'string'
-      ? []
-      : message.content.flatMap((part) =>
-          part.type === 'tool-call' ? (requestedSkillName(part.toolName, part.input) ?? []) : [],
-        ),
-  );
-}
-
 /**
  * Bring model messages within `budgetTokens`, oldest steps first. Returns the same array when
  * nothing had to change, and untouched messages as the same objects.
@@ -140,13 +128,13 @@ export function trimModelMessagesToBudget(messages: ModelMessage[], budgetTokens
   });
   // The newest load of each skill is the agent's active instructions: never cut. Superseded
   // loads decay like any read, with the stub's advice to call the tool again.
-  const activeSkillUnits = new Set(
-    newestSkillLoads(units.flatMap((unit, i) => skillsLoaded(unit).map((name) => [name, i] as const))),
+  const activeSkillMessages = new Set(
+    newestSkillLoadPositions(messages).map((position) => messages[Number(position.split(':')[0])]),
   );
   const trimUnits: TrimUnit[] = units.map((unit, i) => {
     const tokens = estimateModelMessagesTokens(unit);
     // A system message stays where it is; an active skill load stays whole.
-    const fixed = unit[0].role === 'system' || activeSkillUnits.has(i);
+    const fixed = unit[0].role === 'system' || unit.some((message) => activeSkillMessages.has(message));
     return {
       // Only a person's message counts as the latest user message the plan protects.
       role: unit[0].role === 'user' ? 'user' : 'assistant',
