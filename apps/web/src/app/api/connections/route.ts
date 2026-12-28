@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
-import { eq, and, or, desc, inArray } from '@pagespace/db/operators'
+import { eq, ne, and, or, desc, inArray } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { userProfiles } from '@pagespace/db/schema/members'
 import { connections } from '@pagespace/db/schema/social';
@@ -11,6 +11,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { createNotification } from '@pagespace/lib/notifications/notifications';
 import { isEmailVerified } from '@pagespace/lib/auth/verification-utils';
+import { CONNECTION_EXISTS_ERROR, requestConnection } from '@/lib/repositories/connection-request-repository';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 
 const AUTH_OPTIONS_READ = { allow: ['session', 'mcp'] as const, requireCSRF: false };
@@ -48,7 +49,9 @@ export async function GET(request: Request) {
             eq(connections.user1Id, userId),
             eq(connections.user2Id, userId)
           ),
-          eq(connections.status, status as 'PENDING' | 'ACCEPTED' | 'BLOCKED')
+          eq(connections.status, status as 'PENDING' | 'ACCEPTED' | 'BLOCKED'),
+          // A block is shown only to the person who placed it.
+          or(ne(connections.status, 'BLOCKED'), eq(connections.blockedBy, userId))
         )
       )
       .orderBy(desc(connections.acceptedAt), desc(connections.requestedAt));
@@ -143,58 +146,15 @@ export async function POST(request: Request) {
       );
     }
 
-    // Check if connection already exists
-    const existingConnection = await db
-      .select()
-      .from(connections)
-      .where(
-        or(
-          and(
-            eq(connections.user1Id, userId),
-            eq(connections.user2Id, targetUserId)
-          ),
-          and(
-            eq(connections.user1Id, targetUserId),
-            eq(connections.user2Id, userId)
-          )
-        )
-      )
-      .limit(1);
-
-    if (existingConnection.length > 0) {
-      const conn = existingConnection[0];
-      if (conn.status === 'ACCEPTED') {
-        return NextResponse.json(
-          { error: 'Already connected with this user' },
-          { status: 400 }
-        );
-      } else if (conn.status === 'PENDING') {
-        return NextResponse.json(
-          { error: 'Connection request already pending' },
-          { status: 400 }
-        );
-      } else if (conn.status === 'BLOCKED') {
-        return NextResponse.json(
-          { error: 'Cannot send connection request' },
-          { status: 400 }
-        );
-      }
+    const result = await requestConnection({
+      requesterId: userId,
+      targetId: targetUserId,
+      requestMessage: message ?? null,
+    });
+    if (!result.ok) {
+      return NextResponse.json({ error: CONNECTION_EXISTS_ERROR[result.status] }, { status: 400 });
     }
-
-    // Ensure user1Id < user2Id for consistency
-    const [user1Id, user2Id] = [userId, targetUserId].sort();
-
-    // Create new connection request
-    const [newConnection] = await db
-      .insert(connections)
-      .values({
-        user1Id,
-        user2Id,
-        status: 'PENDING',
-        requestedBy: userId,
-        requestMessage: message,
-      })
-      .returning();
+    const newConnection = result.connection;
 
     // Get sender's name for the notification
     const [sender] = await db

@@ -154,7 +154,7 @@ export interface PageAcceptancePorts {
 
 export type ConsumeConnectionReason = Extract<
   InviteAcceptanceErrorCode,
-  'TOKEN_CONSUMED'
+  'TOKEN_CONSUMED' | 'TOKEN_NOT_FOUND'
 > | 'ALREADY_CONNECTED';
 
 export type ConsumeConnectionResult =
@@ -169,6 +169,8 @@ export interface ConnectionAcceptancePorts {
     userId: string;
     inviterId: string;
   }) => Promise<{ id: string; status: 'PENDING' | 'ACCEPTED' | 'BLOCKED' } | null>;
+  // Refuses, leaving the invite unconsumed, when the pair already has a connection
+  // in either direction: TOKEN_NOT_FOUND for a block, else ALREADY_CONNECTED.
   // Atomically: mark invite consumed and insert a connections row in PENDING
   // state with [userId, inviterId].sort() as (user1Id, user2Id) so the
   // connections_user_pair_key unique constraint is satisfied regardless of

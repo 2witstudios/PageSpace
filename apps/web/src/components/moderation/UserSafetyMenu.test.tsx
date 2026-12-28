@@ -74,6 +74,22 @@ describe("UserSafetyMenu", () => {
   })
 })
 
+describe("UserSafetyMenu when the block is refused", () => {
+  afterEach(cleanup)
+
+  it("shows the server's message and does not report the person as blocked", async () => {
+    const refusal = "That change could not be made. Nothing was updated."
+    toast.success.mockReset()
+    post.mockReset().mockRejectedValue(Object.assign(new Error(refusal), { status: 409 }))
+    const onBlocked = vi.fn()
+    render(<UserSafetyDialogs userId="u2" displayName="Dana" dialog="block" onDialogChange={vi.fn()} onBlocked={onBlocked} />)
+    fireEvent.click(screen.getByRole("button", { name: "Block" }))
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(refusal))
+    expect(toast.success).not.toHaveBeenCalled()
+    expect(onBlocked).not.toHaveBeenCalled()
+  })
+})
+
 describe("UserSafetyDialogs", () => {
   afterEach(cleanup)
 

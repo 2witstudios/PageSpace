@@ -5,6 +5,7 @@ import { assert } from 'riteway/vitest';
 import { mount, unmountAll } from '@/imago/ui/test-support/dom';
 import { useNotificationStore } from '@/stores/useNotificationStore';
 import type { StoredNotification } from '@/lib/notifications/notification-groups';
+import { toast } from 'sonner';
 import NotificationsPage from './notifications-page';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -13,6 +14,7 @@ const del = vi.hoisted(() => vi.fn());
 const push = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth, patch, del }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/imago/routing/navigation', () => ({ useRouter: () => ({ push }) }));
 
 // A fixed midday clock so "22 minutes ago" and the Today/Yesterday groups do not depend on when the suite runs.
@@ -167,6 +169,23 @@ describe('NotificationsPage', () => {
       should: 'PATCH the connection with reject and read Declined in its place',
       actual: [patch.mock.calls[0]?.[1], container.textContent?.includes('Declined')],
       expected: [{ action: 'reject' }, true],
+    });
+  });
+
+  test('a 409 on Accept shows the server’s message and reloads the feed', async () => {
+    await renderPage();
+    const refusal = 'That change could not be made. Nothing was updated.';
+    patch.mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 409 }));
+    fetchWithAuth.mockClear();
+    press(byText(container, 'button', 'Accept'));
+    await settle(() => {
+      if (fetchWithAuth.mock.calls.length === 0) throw new Error('not reloaded');
+    });
+    assert({
+      given: 'a connection request that can no longer be accepted',
+      should: 'show the refusal, without reading Accepted',
+      actual: [vi.mocked(toast.error).mock.calls.at(-1)?.[0], container.textContent?.includes('Accepted')],
+      expected: [refusal, false],
     });
   });
 

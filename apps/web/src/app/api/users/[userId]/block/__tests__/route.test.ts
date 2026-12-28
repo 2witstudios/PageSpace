@@ -9,10 +9,11 @@ vi.mock('@/lib/auth', () => ({
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
 vi.mock('@pagespace/lib/logging/logger-config', () => ({ loggers: { api: { error: vi.fn(), info: vi.fn() } } }));
 const { blockUser, unblockUser } = vi.hoisted(() => ({ blockUser: vi.fn(), unblockUser: vi.fn() }));
-vi.mock('@/lib/repositories/user-block-repository', () => ({ blockUser, unblockUser }));
+vi.mock('@/lib/repositories/user-block-repository', () => ({ blockUser, unblockUser, CONNECTION_CHANGE_REFUSED: 'refused' }));
 
 import { POST, DELETE } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
+import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
 const ME = 'user_me';
 const auth = (userId = ME): SessionAuthResult => ({
@@ -25,7 +26,7 @@ describe('/api/users/[userId]/block', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(auth());
-    blockUser.mockResolvedValue(undefined);
+    blockUser.mockResolvedValue({ blocked: true });
     unblockUser.mockResolvedValue(true);
   });
 
@@ -58,5 +59,13 @@ describe('/api/users/[userId]/block', () => {
     unblockUser.mockResolvedValue(false);
     const res = await call(DELETE, 'user_other');
     expect(res.status).toBe(404);
+  });
+
+  it('given a block that was not recorded, should answer 409 and not audit a block', async () => {
+    blockUser.mockResolvedValue({ blocked: false });
+    const res = await call(POST, 'user_other');
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'refused' });
+    expect(auditRequest).not.toHaveBeenCalled();
   });
 });

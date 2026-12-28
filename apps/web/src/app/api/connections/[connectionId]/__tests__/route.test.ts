@@ -19,18 +19,19 @@ vi.mock('@pagespace/db/db', () => ({
             user1Id: 'user_123',
             user2Id: 'user_456',
             status: 'PENDING',
-            initiatorId: 'user_456',
+            requestedBy: 'user_456',
+            blockedBy: null,
           }]),
         }),
       }),
     }),
     update: vi.fn().mockReturnValue({
       set: vi.fn().mockReturnValue({
-        where: vi.fn().mockResolvedValue(undefined),
+        where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'conn-1' }]) }),
       }),
     }),
     delete: vi.fn().mockReturnValue({
-      where: vi.fn().mockResolvedValue(undefined),
+      where: vi.fn().mockReturnValue({ returning: vi.fn().mockResolvedValue([{ id: 'conn-1' }]) }),
     }),
   },
 }));
@@ -64,6 +65,12 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
 vi.mock('@pagespace/lib/notifications/notifications', () => ({
   createNotification: vi.fn(),
   markConnectionRequestActioned: vi.fn(),
+}));
+
+vi.mock('@/lib/repositories/user-block-repository', () => ({
+  blockUser: vi.fn(),
+  isBlockedBetween: vi.fn().mockResolvedValue(false),
+  CONNECTION_CHANGE_REFUSED: 'refused',
 }));
 
 import { PATCH, DELETE } from '../route';

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { blockUser, unblockUser } from '@/lib/repositories/user-block-repository';
+import { blockUser, CONNECTION_CHANGE_REFUSED, unblockUser } from '@/lib/repositories/user-block-repository';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -17,7 +17,10 @@ export async function POST(request: Request, context: { params: Promise<{ userId
       return NextResponse.json({ error: 'You cannot block yourself' }, { status: 400 });
     }
 
-    await blockUser(auth.userId, targetId);
+    const { blocked } = await blockUser(auth.userId, targetId);
+    if (!blocked) {
+      return NextResponse.json({ error: CONNECTION_CHANGE_REFUSED }, { status: 409 });
+    }
     auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'user_block', resourceId: targetId, details: { action: 'block' } });
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -33,6 +36,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ user
     if (isAuthError(auth)) return auth.error;
     const { userId: targetId } = await context.params;
 
+    // The same answer whether there is no block or only the other person's: the caller is not told which.
     const lifted = await unblockUser(auth.userId, targetId);
     if (!lifted) {
       return NextResponse.json({ error: 'No block found' }, { status: 404 });
