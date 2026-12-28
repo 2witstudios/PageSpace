@@ -1,5 +1,6 @@
 import { computeTierForDrive, isSandboxAvailable } from '@pagespace/lib/billing/sandbox-eligibility';
 import { toPersonalSubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
+import { checkDriveEnvAllowance } from '@pagespace/lib/services/sandbox/quota';
 import { isHomeDrive } from '@pagespace/lib/services/drive-guards';
 import { isDriveLead, type DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 import { applyOpenDriveFloor } from '@pagespace/lib/permissions/open-drive-floor';
@@ -44,6 +45,33 @@ export function computeSandboxEligibilityByDrive(
       return [drive.id, isSandboxAvailable(tier) || (isSandboxAvailable(tier, { homeEnv: isHomeDrive(drive) }) && 'home')];
     }),
   );
+}
+
+/**
+ * The drives whose PAYER's plan allows no created environment, cloud or a connected computer: the
+ * answer `createDriveEnv` would refuse `tier_ineligible` with, asked of the same
+ * `checkDriveEnvAllowance`. Only the plan is asked, so nothing is counted: a payer at their ceiling
+ * is told so on creating, not shown an upgrade. A lapsed org is left out for the same reason: its
+ * remedy is billing, which the create says.
+ */
+export async function findDrivesWithoutEnvironmentPlan(
+  driveOwners: readonly { id: string; ownerId: string; orgId: string | null }[],
+  ownerRows: readonly { id: string; subscriptionTier: string | null }[],
+  lapsedOrgIds: ReadonlySet<string>,
+): Promise<Set<string>> {
+  const tierByOwnerId = new Map(ownerRows.map((row) => [row.id, toPersonalSubscriptionTier(row.subscriptionTier)]));
+  const refused = await Promise.all(
+    driveOwners.map(async (drive) => {
+      if (drive.orgId !== null && lapsedOrgIds.has(drive.orgId)) return null;
+      const allowance = await checkDriveEnvAllowance({
+        payerId: drive.ownerId,
+        tier: computeTierForDrive(drive, tierByOwnerId.get(drive.ownerId) ?? 'free', false),
+        countEnvsOwnedBy: async () => 0,
+      });
+      return !allowance.allowed && allowance.reason === 'tier_ineligible' ? drive.id : null;
+    }),
+  );
+  return new Set(refused.filter((id): id is string => id !== null));
 }
 
 /**
