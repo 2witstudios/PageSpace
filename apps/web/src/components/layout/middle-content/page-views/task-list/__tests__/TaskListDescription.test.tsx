@@ -11,7 +11,7 @@ import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
  * neither be edited over nor cached as an empty description.
  */
 
-type DocState = { content: string; isDirty: boolean };
+type DocState = { content: string; isDirty: boolean; contentRevision?: number };
 const docRef: { current: DocState | undefined } = { current: undefined };
 const initializeAndActivate = vi.fn<(options?: { emptyOnFailure?: boolean }) => Promise<boolean>>();
 const saveWithDebounce = vi.fn();
@@ -60,7 +60,7 @@ describe('TaskListDescriptionContent', () => {
   it('fetches without an empty fallback and stays read-only until the document exists', () => {
     initializeAndActivate.mockReturnValue(new Promise(() => {}));
 
-    render(<TaskListDescriptionContent pageId="tl-1" canEdit />);
+    render(<TaskListDescriptionContent pageId="tl-1" canEdit page={{}} />);
 
     expect(initializeAndActivate).toHaveBeenCalledWith({ emptyOnFailure: false });
     const editor = screen.getByLabelText('description') as HTMLTextAreaElement;
@@ -69,10 +69,10 @@ describe('TaskListDescriptionContent', () => {
 
   it('is editable once the document has loaded', () => {
     initializeAndActivate.mockResolvedValue(true);
-    docRef.current = { content: '<p>hi</p>', isDirty: false };
-    useDocumentManagerStore.getState().upsertDocument('tl-1', '<p>hi</p>', 'html');
+    docRef.current = { content: '<p>hi</p>', isDirty: false, contentRevision: 1 };
+    useDocumentManagerStore.getState().upsertDocument('tl-1', '<p>hi</p>', 'html', 1);
 
-    render(<TaskListDescriptionContent pageId="tl-1" canEdit />);
+    render(<TaskListDescriptionContent pageId="tl-1" canEdit page={{}} />);
 
     const editor = screen.getByLabelText('description') as HTMLTextAreaElement;
     expect(editor.readOnly).toBe(false);
@@ -81,7 +81,7 @@ describe('TaskListDescriptionContent', () => {
   it('shows a retry instead of an editable empty description when the fetch fails', async () => {
     initializeAndActivate.mockResolvedValueOnce(false).mockReturnValueOnce(new Promise(() => {}));
 
-    render(<TaskListDescriptionContent pageId="tl-1" canEdit />);
+    render(<TaskListDescriptionContent pageId="tl-1" canEdit page={{}} />);
 
     const retry = await screen.findByRole('button', { name: /retry/i });
     expect(screen.queryByLabelText('description')).toBeNull();
@@ -97,8 +97,8 @@ describe('TaskListDescriptionContent', () => {
       .mockReturnValueOnce(new Promise<boolean>((resolve) => { finishA = resolve; }))
       .mockResolvedValueOnce(false);
 
-    const { rerender } = render(<TaskListDescriptionContent pageId="tl-a" canEdit />);
-    rerender(<TaskListDescriptionContent pageId="tl-b" canEdit />);
+    const { rerender } = render(<TaskListDescriptionContent pageId="tl-a" canEdit page={{}} />);
+    rerender(<TaskListDescriptionContent pageId="tl-b" canEdit page={{}} />);
     await screen.findByRole('button', { name: /retry/i });
 
     await act(async () => { finishA(true); });

@@ -12,7 +12,7 @@ import { Fragment, useState, useEffect, useId, useRef, useCallback, memo, useMem
 import { type Editor } from '@tiptap/react';
 import { useRouter } from '@/imago/retained-adapters/navigation';
 import { toast } from 'sonner';
-import useSWRInfinite from 'swr/infinite';
+import useSWRInfinite, { unstable_serialize as serializeInfiniteKey } from 'swr/infinite';
 import { useDebounce } from '@/hooks/useDebounce';
 import { useSWRConfig } from 'swr';
 import { formatDistanceToNow } from 'date-fns';
@@ -24,6 +24,9 @@ import { useFindStore } from '@/stores/useFindStore';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { useLayoutStore } from '@/stores/useLayoutStore';
 import { useTaskListPageFilter } from './useTaskListPageFilter';
+import { useDeferredRefresh } from './use-deferred-refresh';
+import { applyTaskMove, findTaskOrigin, revertTaskMove, type TaskMove, type TaskOrigin } from './task-reorder';
+import type { DescriptionPage } from './description-seed';
 import { groupTasksByStatus, type TaskStatusGroup } from './task-groups';
 import type { TaskListPageFilter } from '@/stores/useLayoutStore';
 import { TreePage } from '@/hooks/usePageTree';
@@ -72,7 +75,6 @@ import {
   SortableContext,
   useSortable,
   verticalListSortingStrategy,
-  arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { cn } from '@/lib/utils';
@@ -152,7 +154,7 @@ export interface TaskListToolsControls {
 
 interface TaskListViewProps {
   // Tree nodes carry no content; a page fetched from /api/pages does.
-  page: TreePage & { content?: string | null };
+  page: TreePage & DescriptionPage;
   /** When given, the page type supplies the list controls and the page's title, description and progress sit above the list. */
   readonly renderTools?: (controls: TaskListToolsControls) => React.ReactNode;
 }
@@ -341,22 +343,6 @@ export const getLoadMoreButtonLabel = (
   if (loadMoreState === 'loading') return 'Loading…';
   if (loadMoreState === 'failed') return 'Retry';
   return 'Load more tasks';
-};
-
-// Splits a reordered task list back into the same number of pages, each keeping its
-// original size (and every other field, e.g. hasMore, untouched) — used for the
-// drag-reorder optimistic update so getHasMoreTasks/isLoadingNextTaskPage stay correct
-// through the optimistic window instead of collapsing every loaded page into one.
-export const redistributeTasksAcrossPages = <P extends { tasks: TaskItem[] }>(
-  pages: P[],
-  reorderedTasks: TaskItem[],
-): P[] => {
-  let cursor = 0;
-  return pages.map((p) => {
-    const chunk = reorderedTasks.slice(cursor, cursor + p.tasks.length);
-    cursor += p.tasks.length;
-    return { ...p, tasks: chunk };
-  });
 };
 
 /**
@@ -572,6 +558,9 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
     if (debouncedSearch) params.set('search', debouncedSearch);
     return `${tasksKeyPrefix}?${params}`;
   };
+  // Reads the store, not `isAnyEditing` from the last render: refreshes held back while editing
+  // run from the store's notification, before this view renders again.
+  const isRefreshPaused = () => hasLoadedRef.current && useEditingStore.getState().isAnyEditing();
   const {
     data: taskPages,
     error,
@@ -601,10 +590,9 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
       // bypass isPaused for one call, so instead of a click that silently no-ops,
       // getLoadMoreButtonLabel + the disabled prop below surface it honestly: the
       // control disables with an explanation while any edit session is active, and
-      // works normally again once it ends. This isPaused gate itself is a pre-existing
-      // pattern, not new to pagination — every write handler in this file already had
-      // the identical exposure through its own post-write mutate() call.
-      isPaused: () => hasLoadedRef.current && isAnyEditing,
+      // works normally again once it ends. A refresh the view itself asks for goes through
+      // mutateTasks below, which keeps it until editing ends instead of losing it here.
+      isPaused: isRefreshPaused,
       onSuccess: () => { hasLoadedRef.current = true; },
       refreshInterval: 300000, // 5 minutes
     }
@@ -616,7 +604,8 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
   // `mutate` (with no args, forcing every loaded page to refetch — see swr/infinite's
   // `_i` "revalidate all" flag) reaches the right key.
   const { mutate: globalMutate } = useSWRConfig();
-  const mutateTasks = useCallback(() => mutateTaskPages(), [mutateTaskPages]);
+  const revalidateTasks = useCallback(() => { void mutateTaskPages(); }, [mutateTaskPages]);
+  const mutateTasks = useDeferredRefresh(revalidateTasks, isRefreshPaused);
   // The native list meter/detail reads a different projection of the same API.
   // Refresh it when the retained list hydrates or confirms an edit, so navigating
   // to a newly created task cannot reuse the meter's earlier empty tree.
@@ -1015,6 +1004,9 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
     collapsedForDrag.current = EMPTY_EXPANDED;
   };
 
+  // Moves the server has not answered yet, oldest first.
+  const movesInFlight = useRef<(TaskMove & { origin: TaskOrigin | null })[]>([]);
+
   // Handle drag end - reorder pages (page position is source of truth)
   const handleDragEnd = async (event: DragEndEvent) => {
     const { active, over } = event;
@@ -1055,17 +1047,23 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
       newPosition = (beforePos + afterPos) / 2;
     }
 
-    // Optimistic update: redistribute the reordered (filtered) list back across the
-    // same pages, preserving each page's size and hasMore — the pre-existing,
-    // single-page version of this view already dropped filtered-out tasks from the
-    // cache during this same optimistic window (arrayMove over `filteredTasks`, not
-    // the full list); redistributing by page here just keeps getHasMoreTasks /
-    // isLoadingNextTaskPage accurate through it instead of collapsing every loaded
-    // page into one. The revalidate below always restores the real server state.
-    const reorderedTasks = arrayMove(tasks, oldIndex, newIndex);
-    if (taskPages && taskPages.length > 0) {
-      mutateTaskPages(redistributeTasksAcrossPages(taskPages, reorderedTasks), false);
-    }
+    const move: TaskMove & { origin: TaskOrigin | null } = {
+      taskId: draggedTask.id,
+      toPosition: newPosition,
+      origin: null,
+    };
+    // The list this drag paints. Another filter or view shows a different one by the time a
+    // failure arrives, and the undo belongs to this one.
+    const paintedKey = serializeInfiniteKey(getTasksPageKey);
+    movesInFlight.current.push(move);
+    void mutateTaskPages((current) => {
+      move.origin = findTaskOrigin(current, move.taskId);
+      return applyTaskMove(current, {
+        ...move,
+        overId: String(over.id),
+        placeAfter: newIndex > oldIndex,
+      });
+    }, { revalidate: false });
 
     try {
       // Call page reorder API (page position is source of truth)
@@ -1074,12 +1072,27 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
         newParentId: page.id, // Keep same parent
         newPosition,
       });
-      // Refetch to get server state
-      mutateTasks();
     } catch {
-      // Revert on error
-      mutateTasks();
+      // Undo it here, not by refetching: a refetch waits while anything is being edited.
+      const { origin } = move;
+      if (origin) {
+        void globalMutate<TaskListData[]>(
+          paintedKey,
+          (current) => revertTaskMove(current, move, origin),
+          { revalidate: false },
+        );
+        // A later drag of the same task started from the place just refused. If it fails too,
+        // the task goes back to where this one found it.
+        const later = movesInFlight.current
+          .slice(movesInFlight.current.indexOf(move) + 1)
+          .find((m) => m.taskId === move.taskId);
+        if (later) later.origin = origin;
+      }
       toast.error('Failed to reorder task');
+    } finally {
+      movesInFlight.current = movesInFlight.current.filter((m) => m !== move);
+      // With another drag still unanswered, the server's order would undo it on screen.
+      if (movesInFlight.current.length === 0) mutateTasks();
     }
   };
 
@@ -1229,7 +1242,7 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
         <TaskListDescriptionContent
           pageId={page.id}
           canEdit={canEdit}
-          initialContent={page.content}
+          page={page}
           className="flex-1 overflow-auto px-4 py-3"
           onEditorChange={setEditorInstance}
           focusFrom={descriptionFocus.focusFrom}
@@ -1374,7 +1387,7 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
           <TaskListDescriptionContent
             pageId={page.id}
             canEdit={canEdit}
-            initialContent={page.content}
+            page={page}
             className="px-4 pt-2 pb-3 text-sm"
           />
           <TaskProgressLine summary={progress} />
@@ -1383,7 +1396,7 @@ function TaskListView({ page, renderTools }: TaskListViewProps) {
         <TaskListDescriptionContent
           pageId={page.id}
           canEdit={canEdit}
-          initialContent={page.content}
+          page={page}
           className="h-[40%] shrink-0 overflow-auto px-4 py-3 border-b"
           focusFrom={descriptionFocus.focusFrom}
         />

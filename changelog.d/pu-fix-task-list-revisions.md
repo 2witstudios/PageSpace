@@ -1,0 +1,3 @@
+- **Task list descriptions no longer overwrite someone else's edit.** The first save of a description now checks whether it changed since you opened it. If it did, you choose which version to keep, as in documents.
+- **A task that can't be moved goes back right away.** When a reorder fails, the task returns to its place at once, even while you are editing something else. Tasks added or moved in the meantime stay where they are.
+- **Task lists catch up when you finish editing.** Changes that arrive while you are typing now show as soon as you stop editing, instead of being missed.

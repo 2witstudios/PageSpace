@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useCallback, useState } from 'react';
+import { useEffect, useId, useRef, useCallback, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { type Editor } from '@tiptap/react';
 import type { FocusFrom } from '@/components/editors/use-editor-focus';
@@ -9,14 +9,15 @@ import DocumentConflictGate from '@/components/layout/middle-content/page-views/
 import { useDocumentManagerStore } from '@/stores/useDocumentManagerStore';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { Button } from '@/components/ui/button';
-import { resolveDescriptionSeed } from '@/components/layout/middle-content/page-views/task-list/description-seed';
+import { resolveDescriptionSeed, type DescriptionPage } from '@/components/layout/middle-content/page-views/task-list/description-seed';
 
 const RichEditor = dynamic(() => import('@/components/editors/RichEditor'), { ssr: false });
 
 interface TaskListDescriptionContentProps {
   pageId: string;
   canEdit: boolean;
-  initialContent?: string | null;
+  /** The page as it was read. One object, so its content and revision come from the same read. */
+  page: DescriptionPage;
   className?: string;
   onEditorChange?: (editor: Editor | null) => void;
   focusFrom?: FocusFrom;
@@ -25,7 +26,7 @@ interface TaskListDescriptionContentProps {
 export function TaskListDescriptionContent({
   pageId,
   canEdit,
-  initialContent,
+  page,
   className,
   onEditorChange,
   focusFrom,
@@ -40,6 +41,10 @@ export function TaskListDescriptionContent({
     resolveConflict,
     isResolvingConflict,
   } = useDocument(pageId);
+  // Two panes can show one list; with a shared key, the first to unmount would end the other's session.
+  const instanceId = useId();
+  // Text with no known revision cannot be checked against someone else's edit, so it may not be edited.
+  const isReady = docState?.contentRevision !== undefined;
 
   // Set when the fetch failed with nothing cached. Nothing is stored in that case, so the next attempt
   // fetches again instead of finding an empty description cached as if it were real.
@@ -53,14 +58,14 @@ export function TaskListDescriptionContent({
     setFailedPageId((failed) => (loaded ? (failed === pageId ? null : failed) : pageId));
   }, [initializeAndActivate, pageId]);
 
-  // Seed the store from caller-provided content when there is some; otherwise fetch it.
+  // Seed the store from the caller's page when it has content and its revision; otherwise fetch both.
   useEffect(() => {
     const seed = resolveDescriptionSeed({
-      hasCachedDocument: useDocumentManagerStore.getState().documents.has(pageId),
-      initialContent,
+      cached: useDocumentManagerStore.getState().documents.get(pageId),
+      page,
     });
     if (seed.kind === 'seed') {
-      useDocumentManagerStore.getState().upsertDocument(pageId, seed.content, 'html');
+      useDocumentManagerStore.getState().upsertDocument(pageId, seed.content, seed.contentMode, seed.contentRevision);
     } else if (seed.kind === 'fetch') {
       void loadDescription();
     }
@@ -69,14 +74,14 @@ export function TaskListDescriptionContent({
 
   // Register with useEditingStore while dirty so SWR doesn't revalidate mid-edit.
   useEffect(() => {
-    const componentId = `task-description-${pageId}`;
+    const componentId = `task-description-${pageId}-${instanceId}`;
     if (docState?.isDirty && canEdit) {
       useEditingStore.getState().startEditing(componentId, 'document', { pageId });
     } else {
       useEditingStore.getState().endEditing(componentId);
     }
     return () => { useEditingStore.getState().endEditing(componentId); };
-  }, [docState?.isDirty, pageId, canEdit]);
+  }, [docState?.isDirty, pageId, canEdit, instanceId]);
 
   // Keep a stable ref so the unmount cleanup always calls the latest forceSave.
   const forceSaveRef = useRef(forceSave);
@@ -90,9 +95,9 @@ export function TaskListDescriptionContent({
     saveWithDebounce(html);
   }, [updateContent, saveWithDebounce]);
 
-  const content = docState?.content ?? initialContent ?? '';
+  const content = docState?.content ?? page.content ?? '';
 
-  if (loadFailed && !docState) {
+  if (loadFailed && !isReady) {
     return (
       <div className={className}>
         <div role="alert" className="flex items-center gap-3 text-sm text-muted-foreground">
@@ -115,8 +120,8 @@ export function TaskListDescriptionContent({
       <RichEditor
         value={content}
         onChange={handleChange}
-        // No document record yet means the content is still loading; edits to the placeholder would be lost.
-        readOnly={!canEdit || !docState}
+        // Not ready means the content is still loading; edits to the placeholder would be lost.
+        readOnly={!canEdit || !isReady}
         contentMode="html"
         onEditorChange={onEditorChange}
         focusFrom={focusFrom}
