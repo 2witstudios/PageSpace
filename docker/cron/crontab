@@ -80,9 +80,9 @@
 # Task trigger execution - Every minute
 # Starts the agents of tasks whose due date has arrived, and retries completion
 # triggers that could not start. Each trigger is claimed in the database before it
-# runs, so two ticks never run one twice; flock -n keeps this container's own
-# ticks from overlapping.
-* * * * * flock -n /run/task-triggers.lock cron-curl POST __WEB_URL__/api/cron/task-triggers >> /var/log/cron/task-triggers.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/task-triggers.log
+# runs, so two ticks never run one twice. Ticks may overlap: a slow agent must not
+# hold back the triggers of others, so there is no flock here.
+* * * * * cron-curl POST __WEB_URL__/api/cron/task-triggers >> /var/log/cron/task-triggers.log 2>&1
 
 # Calendar trigger execution - Every 2 minutes
 # Fires scheduled agent work tied to calendar events

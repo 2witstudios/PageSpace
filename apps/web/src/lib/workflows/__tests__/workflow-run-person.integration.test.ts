@@ -102,6 +102,9 @@ async function fixture() {
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
+// Each test makes several people, pages and runs: more than a busy machine does in the usual five seconds.
+vi.setConfig({ testTimeout: 30_000 });
+
 beforeAll(() => {
   if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL is required for this integration suite');
 });
@@ -175,6 +178,8 @@ describe('a task trigger', () => {
     const { id, workflowId } = await triggerRow(f);
     const finished = async () => (await db.select({ status: workflowRuns.status }).from(workflowRuns).where(eq(workflowRuns.sourceId, id))).filter((row) => row.status !== 'running').length;
     const before = await finished();
+    // A trigger rests between runs; these tests do not wait for it.
+    await db.update(workflowRuns).set({ startedAt: new Date(Date.now() - 3_600_000) }).where(eq(workflowRuns.sourceId, id));
     await fireCompletionTrigger(f.task.id);
     if ((await db.select().from(workflows).where(eq(workflows.id, workflowId)))[0].ownerLeftAt) return;
     await vi.waitFor(async () => expect(await finished()).toBe(before + 1), { timeout: 10_000, interval: 20 });

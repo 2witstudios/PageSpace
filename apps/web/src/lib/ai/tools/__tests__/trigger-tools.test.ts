@@ -38,7 +38,7 @@ const {
     mockUpsertCalendarTriggerWorkflowInTx: vi.fn().mockResolvedValue({ workflowId: 'wf-1', triggerId: 'ct-1', nowRunsAsSaver: false }),
     mockRemoveCalendarTrigger: vi.fn(),
     mockValidateCalendarAgentTrigger: vi.fn(),
-    mockCreateTaskTriggerWorkflow: vi.fn(async () => ({ nowRunsAsSaver: false })),
+    mockCreateTaskTriggerWorkflow: vi.fn(async () => ({ nowRunsAsSaver: false, armed: true })),
     mockRecomputeTaskTriggerMetadata: vi.fn(),
     mockIsUserDriveMember: vi.fn(),
     mockCanActorEditPage: vi.fn(),

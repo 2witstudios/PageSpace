@@ -76,7 +76,9 @@ describe('runErrorText', () => {
     expect(shown('Drive moved to trash')).toBe('Drive moved to trash');
     expect(shown(DUE_DATE_PASSED_TRIGGER_REASON)).toBe('The due date had passed before this could run');
     expect(shown(COMPLETION_RETRY_EXPIRED_REASON)).toBe('The task was completed too long ago to run this now');
-    expect(shown(TASK_UNREADABLE_REASON)).toBe('The person this runs as can no longer open the task');
+    expect(shown(TASK_UNREADABLE_REASON)).toBe("The person this runs as can't open the task any more.");
+    expect(shown('Task no longer completed')).toBe('The task was reopened before this could run.');
+    expect(shown('Due date cleared')).toBe("The task's due date was removed, so this did not run.");
     expect(shown('Workflow owner no longer has access to the drive')).toBe('Its creator can no longer open this drive.');
     expect(shown('Agent page and workflow are in different drives (binding stale after a page move)')).toBe('Its agent and its workflow are no longer in the same drive.');
     expect(shown('Failed query: select 1 params: abc')).toBe(FAILED);
@@ -103,7 +105,7 @@ describe('runErrorText', () => {
 
   it('should keep why a task trigger was turned off, which stores no status', () => {
     expect(runErrorText('error', 'Disabled by user')).toBe('Disabled by user');
-    expect(runErrorText('error', 'Task completed before due date')).toBe('Task completed before due date');
+    expect(runErrorText('error', 'Task completed before due date')).toBe('The task was completed before its due date, so this did not run.');
   });
 
   it('should have nothing to say about a run with no error', () => {

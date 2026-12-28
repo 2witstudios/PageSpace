@@ -775,7 +775,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     position: createdPosition,
     title: createdTitle,
     pageId: result.page.id,
-    // nowRunsAsSaver is for the AI tools' own answer (undefined: left out of the JSON).
-    ...(result.agentTriggerResult ? { agentTrigger: { ...result.agentTriggerResult, nowRunsAsSaver: undefined } } : {}),
+    // nowRunsAsSaver and armed are for the AI tools' own answer (undefined: left out of the JSON).
+    ...(result.agentTriggerResult ? { agentTrigger: { ...result.agentTriggerResult, nowRunsAsSaver: undefined, armed: undefined } } : {}),
   }, { status: 201 });
 }

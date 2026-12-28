@@ -87,6 +87,8 @@ vi.mock('@pagespace/db/schema/task-triggers', () => ({
 // Who an edited workflow runs as is tested against PostgreSQL in workflow-run-person.integration.test.ts.
 const mockLockWorkflowForEdit = vi.hoisted(() => vi.fn());
 vi.mock('../run-definition', () => ({ lockWorkflowForEdit: mockLockWorkflowForEdit, editTakesOver: () => false }));
+// The runs and the rest between them are tested against PostgreSQL in automation-executors-spend.integration.test.ts.
+vi.mock('../task-trigger-runs', () => ({ hasRested: () => ({ op: 'hasRested' }), runsOfTriggers: async () => [] }));
 vi.mock('../workflow-executor', () => ({
   executeWorkflow: vi.fn(),
 }));
@@ -140,7 +142,8 @@ function makeTxMock(opts: {
   existingTriggers?: unknown[];
   insertReturnRows?: { workflows?: unknown[]; taskTriggers?: unknown[] };
 } = {}) {
-  const txSelectWhere = vi.fn().mockResolvedValue(opts.existingTriggers ?? []);
+  // Awaited as it is, or read under a lock.
+  const txSelectWhere = vi.fn(() => Object.assign(Promise.resolve(opts.existingTriggers ?? []), { for: async () => opts.existingTriggers ?? [] }));
   const txSelectFrom = vi.fn(() => ({ where: txSelectWhere }));
   const txSelect = vi.fn(() => ({ from: txSelectFrom }));
 
