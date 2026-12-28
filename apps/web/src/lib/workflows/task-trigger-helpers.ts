@@ -41,6 +41,11 @@ export interface TaskTriggerWorkflowResult {
 
 const logger = loggers.api.child({ module: 'task-trigger-helpers' });
 
+type DbTransaction = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** Why a trigger is off after its task went to the trash with the page above it. Listed in run-error-text.ts. */
+const TASK_TRASHED_TRIGGER_REASON = 'Task moved to trash';
+
 /**
  * Recompute taskItems.metadata.triggerTypes / hasTrigger from the live taskTriggers table.
  * Use this after any insert/upsert/disable so metadata never drifts from DB truth — in
@@ -48,7 +53,7 @@ const logger = loggers.api.child({ module: 'task-trigger-helpers' });
  * cascades to its task_triggers row, without touching the task itself.
  */
 export async function recomputeTaskTriggerMetadata(
-  database: typeof db,
+  database: Pick<typeof db, 'select' | 'update'>,
   taskId: string,
   baseMetadata: Record<string, unknown> | null,
 ): Promise<void> {
@@ -391,30 +396,40 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
 }
 
 /**
- * Disable all task triggers for a given task and delete their linked workflows
- * rows. MUST be called BEFORE the task is hard-deleted: task_triggers.taskItemId
- * has ON DELETE CASCADE, so deleting taskItems first wipes task_triggers and
- * the SELECT here returns empty, leaking orphan workflows rows.
- *
- * The function deletes the workflows rows; cascade wipes the task_triggers
- * rows via task_triggers.workflowId FK. No bookkeeping UPDATE is needed —
- * that earlier UPDATE was wasted work since the rows were about to be gone.
- *
- * The reason parameter is logged on failure but is not persisted (the rows
- * are deleted, not flagged).
+ * Delete a task's triggers with their linked workflows rows. MUST be called BEFORE the task is hard-deleted, in the
+ * same transaction: task_triggers.taskItemId has ON DELETE CASCADE, so deleting taskItems first wipes task_triggers
+ * and the SELECT here returns empty, leaking orphan workflows rows. Deleting the workflows rows cascades to the
+ * task_triggers rows. Throws on failure, so the caller's transaction rolls back.
  */
-export async function disableTaskTriggers(taskId: string, reason: string): Promise<void> {
-  try {
-    const triggerRows = await db
-      .select({ workflowId: taskTriggers.workflowId })
-      .from(taskTriggers)
-      .where(eq(taskTriggers.taskItemId, taskId));
+export async function deleteTaskTriggers(database: Pick<typeof db, 'select' | 'delete'>, taskId: string): Promise<void> {
+  const triggerRows = await database
+    .select({ workflowId: taskTriggers.workflowId })
+    .from(taskTriggers)
+    .where(eq(taskTriggers.taskItemId, taskId));
 
-    if (triggerRows.length === 0) return;
+  if (triggerRows.length === 0) return;
 
-    const workflowIds = triggerRows.map(r => r.workflowId);
-    await db.delete(workflows).where(inArray(workflows.id, workflowIds));
-  } catch (err) {
-    logger.error('Failed to disable task triggers', { taskItemId: taskId, reason, ...errorLogFields(err) });
+  await database.delete(workflows).where(inArray(workflows.id, triggerRows.map(r => r.workflowId)));
+}
+
+/**
+ * Switch off the triggers of the tasks on these pages, which are going to the trash. The rows and their workflows
+ * stay, so a restored task still shows what was set up and it can be saved again to re-arm it. Throws on failure, so
+ * the caller's transaction rolls back.
+ */
+export async function disableTriggersOfTrashedTasks(database: DbTransaction, pageIds: string[]): Promise<void> {
+  const armed = await database
+    .selectDistinct({ taskId: taskItems.id, metadata: taskItems.metadata })
+    .from(taskTriggers)
+    .innerJoin(taskItems, eq(taskItems.id, taskTriggers.taskItemId))
+    .where(and(inArray(taskItems.pageId, pageIds), eq(taskTriggers.isEnabled, true)));
+  if (armed.length === 0) return;
+
+  await database
+    .update(taskTriggers)
+    .set({ isEnabled: false, lastFireError: TASK_TRASHED_TRIGGER_REASON })
+    .where(and(inArray(taskTriggers.taskItemId, armed.map((task) => task.taskId)), eq(taskTriggers.isEnabled, true)));
+  for (const { taskId, metadata } of armed) {
+    await recomputeTaskTriggerMetadata(database, taskId, metadata as Record<string, unknown> | null);
   }
 }

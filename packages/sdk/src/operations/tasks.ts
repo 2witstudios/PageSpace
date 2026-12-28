@@ -202,7 +202,7 @@ export const deleteTask = defineOperation({
   inputSchema: z.strictObject({ pageId: z.string(), taskId: z.string() }),
   outputSchema: z.object({ success: z.boolean() }),
   requiredScope: 'drive',
-  description: 'Delete a task by trashing its linked TASK_LIST child page.',
+  description: 'Delete a task, trashing its linked TASK_LIST child page with every page below it (sub-tasks included). Needs delete permission on each page below; otherwise nothing is deleted.',
 });
 
 const taskStatusConfigSchema = z.object({

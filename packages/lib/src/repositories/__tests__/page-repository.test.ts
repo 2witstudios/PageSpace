@@ -27,7 +27,6 @@ vi.mock('@pagespace/db/operators', () => ({
   and: vi.fn((...args) => ({ and: args })),
   desc: vi.fn((a) => ({ desc: a })),
   isNull: vi.fn((a) => ({ isNull: a })),
-  inArray: vi.fn((a, b) => ({ inArray: { a, b } })),
 }));
 
 // ---------------------------------------------------------------------------
@@ -285,37 +284,6 @@ describe('pageRepository.update', () => {
 
     const updateData = setFn.mock.calls[0][0] as { updatedAt: Date };
     expect(updateData.updatedAt).toBeInstanceOf(Date);
-  });
-});
-
-// ---------------------------------------------------------------------------
-// trash
-// ---------------------------------------------------------------------------
-describe('pageRepository.trash', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-
-  it('calls update with isTrashed=true', async () => {
-    const setFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
-    vi.mocked(db.update).mockReturnValue({ set: setFn } as unknown as ReturnType<typeof db.update>);
-
-    await pageRepository.trash('page-1');
-    expect(setFn).toHaveBeenCalledWith(expect.objectContaining({ isTrashed: true }));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// trashMany
-// ---------------------------------------------------------------------------
-describe('pageRepository.trashMany', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
-
-  it('calls update with isTrashed=true for multiple pages', async () => {
-    const setFn = vi.fn().mockReturnValue({ where: vi.fn().mockResolvedValue(undefined) });
-    vi.mocked(db.update).mockReturnValue({ set: setFn } as unknown as ReturnType<typeof db.update>);
-
-    await pageRepository.trashMany('drive-1', ['page-1', 'page-2', 'page-3']);
-    expect(db.update).toHaveBeenCalled();
-    expect(setFn).toHaveBeenCalledWith(expect.objectContaining({ isTrashed: true }));
   });
 });
 

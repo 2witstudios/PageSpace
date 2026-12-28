@@ -7,7 +7,7 @@ import type { ToolExecutionContext } from '../core/types';
 import { unpublishTrashed } from '@/lib/canvas/find-still-published';
 import { trashedSiteForAgent } from '@/lib/canvas/still-published';
 import { broadcastTaskEvent, broadcastPageEvent, createPageEventPayload } from '@/lib/websocket';
-import { canActorEditPage, canActorViewPage, isChatPageClosed, viewableByActor } from './actor-permissions';
+import { canActorEditPage, canActorViewPage, getActorTreePermissions, isChatPageClosed, viewableByActor } from './actor-permissions';
 import type { ReadViewablePages } from '@/lib/auth/viewable-pages';
 import { resolveVisibleSlot } from '@/lib/tasks/visible-slot';
 import {
@@ -17,9 +17,10 @@ import {
 } from '@/services/api/task-sync-service';
 import { logPageActivity, getActorInfo } from '@pagespace/lib/monitoring/activity-logger';
 import type { DeferredWorkflowTrigger } from '@pagespace/lib/monitoring/activity-logger';
-import { createTaskTriggerWorkflow, disableTaskTriggers } from '@/lib/workflows/task-trigger-helpers';
+import { createTaskTriggerWorkflow } from '@/lib/workflows/task-trigger-helpers';
 import type { AgentTriggerInput } from '@/lib/workflows/task-trigger-helpers';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
+import { broadcastTrashedPages, deleteTaskWithPages, type TrashedTaskPage } from '@/services/api/task-delete-service';
 import { reorderTaskListChildPages } from '@/services/api/task-reorder-service';
 import { compareByPagePosition, computeTaskMovePosition } from '@/services/api/task-ordering';
 import { computeReorderPlan } from '@pagespace/lib/services/reorder';
@@ -666,11 +667,8 @@ export async function createTask(
 }
 
 /**
- * Hard-delete a task and trash its linked TASK_LIST page.
+ * Hard-delete a task and trash its linked TASK_LIST page with every page below it.
  *
- * disableTaskTriggers MUST run before the taskItems delete: task_triggers has
- * ON DELETE CASCADE on taskItemId, so deleting the task first wipes the trigger
- * rows and the helper's SELECT returns empty, leaking orphan workflows rows.
  * Returns the refreshed list so client UIs drop the deleted task immediately.
  * Backs the delete_task tool.
  */
@@ -679,7 +677,6 @@ export async function deleteTask(
   userId: string,
   existingTask: TaskForUpdate,
   taskList: typeof taskLists.$inferSelect,
-  reason: string,
 ) {
   const taskId = existingTask.id;
   const taskListPageId = taskList.pageId;
@@ -688,50 +685,30 @@ export async function deleteTask(
   const existingTitle = existingTask.page?.title ?? '';
   const actorInfo = await getActorInfo(userId);
 
-  await disableTaskTriggers(taskId, reason);
-
-  // Trash linked TASK_LIST page and hard-delete the task row in one transaction.
-  // taskAssignees rows cascade-delete via FK on taskItems.
-  // applyPageMutation returns a deferredTrigger that callers passing their own tx
-  // must invoke after commit so downstream workflows tied to page activity fire.
-  let deferredTrigger: DeferredWorkflowTrigger | undefined;
+  let trashed: TrashedTaskPage[];
   try {
-    await db.transaction(async (tx) => {
-      const [linkedPage] = await tx
-        .select({ revision: pages.revision })
-        .from(pages)
-        .where(eq(pages.id, linkedPageId))
-        .limit(1);
-
-      if (linkedPage) {
-        const mutationResult = await applyPageMutation({
-          pageId: linkedPageId,
-          operation: 'trash',
-          updates: { isTrashed: true, trashedAt: new Date() },
-          updatedFields: ['isTrashed', 'trashedAt'],
-          expectedRevision: linkedPage.revision,
-          context: {
-            userId,
-            actorEmail: actorInfo.actorEmail,
-            actorDisplayName: actorInfo.actorDisplayName ?? undefined,
-            isAiGenerated: true,
-            aiProvider: context.aiProvider,
-            aiModel: context.aiModel,
-            aiConversationId: context.conversationId,
-            metadata: {
-              taskId,
-              taskListId,
-              taskListPageId,
-            },
-          },
-          tx,
-        });
-        deferredTrigger = mutationResult.deferredTrigger;
-      }
-
-      await tx.delete(taskItems).where(eq(taskItems.id, taskId));
+    trashed = await deleteTaskWithPages({
+      taskId,
+      pageId: linkedPageId,
+      deletablePages: async (ids) => {
+        const permissions = await getActorTreePermissions(context, ids);
+        return new Set(ids.filter((id) => permissions.get(id)?.canDelete));
+      },
+      context: {
+        userId,
+        actorEmail: actorInfo.actorEmail,
+        actorDisplayName: actorInfo.actorDisplayName ?? undefined,
+        isAiGenerated: true,
+        aiProvider: context.aiProvider,
+        aiModel: context.aiModel,
+        aiConversationId: context.conversationId,
+        metadata: {
+          taskId,
+          taskListId,
+          taskListPageId,
+        },
+      },
     });
-    deferredTrigger?.();
   } catch (error) {
     if (error instanceof PageRevisionMismatchError) {
       throw new Error(`Linked page was modified concurrently — retry the delete: ${error.message}`);
@@ -739,17 +716,7 @@ export async function deleteTask(
     throw error;
   }
 
-  // Look up driveId for the page-trashed broadcast (best-effort)
-  let deletedDriveId: string | undefined;
-  if (taskListPageId) {
-    const taskListPage = await db.query.pages.findFirst({
-      where: eq(pages.id, taskListPageId),
-      columns: { driveId: true },
-    });
-    deletedDriveId = taskListPage?.driveId;
-  }
-
-  const broadcasts: Promise<void>[] = [
+  await Promise.all([
     broadcastTaskEvent({
       type: 'task_deleted',
       taskId,
@@ -758,18 +725,8 @@ export async function deleteTask(
       pageId: taskListPageId || undefined,
       data: { id: taskId },
     }),
-  ];
-  if (deletedDriveId) {
-    broadcasts.push(
-      broadcastPageEvent(
-        createPageEventPayload(deletedDriveId, linkedPageId, 'trashed', {
-          title: existingTitle,
-          parentId: taskListPageId || undefined,
-        }),
-      ),
-    );
-  }
-  await Promise.all(broadcasts);
+    broadcastTrashedPages(trashed),
+  ]);
 
   // Return the refreshed task list + remaining tasks so client UIs
   // (e.g. useAggregatedTasks → TasksDropdown) can drop the deleted
@@ -780,10 +737,13 @@ export async function deleteTask(
   });
 
   const site = await unpublishTrashed([linkedPageId], {
-    below: false,
+    below: true,
     canView: (pageId) => canActorViewPage(context, pageId),
     canEdit: (pageId) => canActorEditPage(context, pageId),
   });
+
+  const belowCount = trashed.length - 1;
+  const below = belowCount > 0 ? ` with ${belowCount} ${belowCount === 1 ? 'page' : 'pages'} below it` : '';
 
   return {
     success: true,
@@ -793,9 +753,9 @@ export async function deleteTask(
       title: existingTitle,
       pageId: linkedPageId,
     },
-    taskList: serializeTaskList(refreshedTaskList, deletedDriveId),
+    taskList: serializeTaskList(refreshedTaskList, trashed.find((page) => page.id === linkedPageId)?.driveId),
     tasks: remainingTasks.map(serializeTaskItem),
-    message: `Deleted task "${existingTitle}" and trashed its linked page`,
+    message: `Deleted task "${existingTitle}" and trashed its linked page${below}`,
     ...trashedSiteForAgent(site),
   };
 }

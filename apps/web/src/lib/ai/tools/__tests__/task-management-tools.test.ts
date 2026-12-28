@@ -70,7 +70,6 @@ vi.mock('@/lib/workflows/task-trigger-helpers', () => ({
   syncTaskDueDateTrigger: vi.fn(),
   cancelTaskDueDateTrigger: vi.fn(),
   fireCompletionTrigger: vi.fn(),
-  disableTaskTriggers: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/permissions/permissions', () => ({

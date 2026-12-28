@@ -31,7 +31,7 @@ vi.mock('@/lib/websocket', () => ({
 }));
 vi.mock('@/lib/workflows/task-trigger-helpers', () => ({
   createTaskTriggerWorkflow: vi.fn(), syncTaskDueDateTrigger: vi.fn(), cancelTaskDueDateTrigger: vi.fn(),
-  fireCompletionTrigger: vi.fn(), disableTaskTriggers: vi.fn(),
+  fireCompletionTrigger: vi.fn(),
 }));
 
 import { db } from '@pagespace/db/db';

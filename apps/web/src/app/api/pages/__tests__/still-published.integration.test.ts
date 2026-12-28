@@ -317,10 +317,11 @@ describe('moving a page to the trash', () => {
     expect(await publishedCount()).toBe(2);
   });
 
-  it('works the same for a deleted task, whose page goes to the trash', async () => {
+  it('works the same for a deleted task, whose page goes to the trash with the pages below it', async () => {
     if (!dbAvailable) return;
     const list = await page('List', null, { type: 'TASK_LIST' });
     const taskPage = await publish(await page('Task', list, { type: 'TASK_LIST' }));
+    await publish(await page('Sub-task', taskPage, { type: 'TASK_LIST' }));
     await db.insert(taskLists).values({ id: createId(), pageId: list, userId: w.owner, title: 'List' });
     const taskId = createId();
     await db.insert(taskItems).values({ id: taskId, pageId: taskPage, userId: w.owner });

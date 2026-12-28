@@ -67,15 +67,12 @@ vi.mock('@pagespace/db/schema/tasks', () => ({
   ],
 }));
 
-const { deferredTriggerMock } = vi.hoisted(() => ({
-  deferredTriggerMock: vi.fn(),
-}));
 vi.mock('@/services/api/page-mutation-service', () => ({
   applyPageMutation: vi.fn().mockResolvedValue({
     pageId: 'p',
     driveId: 'd',
     nextRevision: 1,
-    deferredTrigger: deferredTriggerMock,
+    deferredTrigger: undefined,
   }),
   PageRevisionMismatchError: class PageRevisionMismatchError extends Error {
     currentRevision = 0;
@@ -83,12 +80,16 @@ vi.mock('@/services/api/page-mutation-service', () => ({
   },
 }));
 
+vi.mock('@/services/api/task-delete-service', () => ({
+  deleteTaskWithPages: vi.fn(),
+  broadcastTrashedPages: vi.fn(),
+}));
+
 vi.mock('@/lib/workflows/task-trigger-helpers', () => ({
   createTaskTriggerWorkflow: vi.fn(),
   syncTaskDueDateTrigger: vi.fn(),
   cancelTaskDueDateTrigger: vi.fn(),
   fireCompletionTrigger: vi.fn(),
-  disableTaskTriggers: vi.fn(),
 }));
 
 vi.mock('../actor-permissions', async (load) => ({
@@ -356,43 +357,29 @@ describe('task verb tools', () => {
       mockDb.query.pages.findFirst = vi.fn().mockResolvedValue({ driveId: 'drive-1' });
       mockCanUserEditPage.mockResolvedValue(true);
 
-      const deleteCalls: unknown[] = [];
-      const tx = {
-        select: vi.fn().mockReturnThis(),
-        from: vi.fn().mockReturnThis(),
-        where: vi.fn().mockReturnThis(),
-        limit: vi.fn().mockResolvedValue([{ revision: 5 }]),
-        delete: vi.fn(() => ({
-          where: vi.fn().mockImplementation((arg: unknown) => {
-            deleteCalls.push(arg);
-            return Promise.resolve();
-          }),
-        })),
-      };
-      mockDb.transaction = vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(tx)) as unknown as typeof mockDb.transaction;
+      const { deleteTaskWithPages, broadcastTrashedPages } = await import('@/services/api/task-delete-service');
+      const trashed = [
+        { id: 'doc-page-1', parentId: 'task-list-page-1', driveId: 'drive-1' },
+        { id: 'sub-page-1', parentId: 'doc-page-1', driveId: 'drive-1' },
+      ];
+      vi.mocked(deleteTaskWithPages).mockResolvedValueOnce(trashed);
 
       const result = await taskManagementTools.delete_task.execute!(
         { taskId: 'task-1' },
         context
       );
 
-      const { applyPageMutation } = await import('@/services/api/page-mutation-service');
-      const { disableTaskTriggers } = await import('@/lib/workflows/task-trigger-helpers');
-
-      expect(applyPageMutation).toHaveBeenCalledWith(
-        expect.objectContaining({
-          pageId: 'doc-page-1',
-          operation: 'trash',
-          expectedRevision: 5,
-        }),
-      );
-      expect(disableTaskTriggers).toHaveBeenCalledWith('task-1', expect.any(String));
-      expect(deferredTriggerMock).toHaveBeenCalled();
-      expect(deleteCalls.length).toBeGreaterThanOrEqual(1);
+      expect(deleteTaskWithPages).toHaveBeenCalledWith(expect.objectContaining({
+        taskId: 'task-1',
+        pageId: 'doc-page-1',
+        context: expect.objectContaining({ isAiGenerated: true }),
+      }));
+      expect(broadcastTrashedPages).toHaveBeenCalledWith(trashed);
       expect(result).toEqual(
         expect.objectContaining({
           success: true,
           action: 'deleted',
+          message: 'Deleted task "Old Task" and trashed its linked page with 1 page below it',
           task: expect.objectContaining({ id: 'task-1', pageId: 'doc-page-1' }),
           taskList: expect.objectContaining({ id: 'list-1' }),
           tasks: expect.any(Array),

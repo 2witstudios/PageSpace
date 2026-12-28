@@ -118,8 +118,6 @@ vi.mock('@pagespace/lib/repositories/page-repository', () => ({
     getNextPosition: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
-    trash: vi.fn(),
-    trashMany: vi.fn(),
     restore: vi.fn(),
     getChildIds: vi.fn(),
   },

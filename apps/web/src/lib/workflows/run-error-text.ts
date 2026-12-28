@@ -68,6 +68,7 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
     'Task completed before due date',
     'Task deleted',
     'Task due date cleared or postponed',
+    'Task moved to trash',
     'Task no longer completed',
     'Task not found',
     'Workflow already running',

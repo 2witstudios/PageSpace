@@ -6,7 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { eq, and, desc, isNull, inArray } from '@pagespace/db/operators';
+import { eq, and, desc, isNull } from '@pagespace/db/operators';
 import { pages, type PageTypeEnum } from '@pagespace/db/schema/core';
 import { assertNoContentWrite } from './page-write-guard';
 
@@ -227,34 +227,6 @@ export const pageRepository = {
       });
 
     return updatedPage;
-  },
-
-  /**
-   * Trash a page (soft delete)
-   */
-  trash: async (pageId: string): Promise<void> => {
-    await db
-      .update(pages)
-      .set({
-        isTrashed: true,
-        trashedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(pages.id, pageId));
-  },
-
-  /**
-   * Trash multiple pages by IDs
-   */
-  trashMany: async (driveId: string, pageIds: string[]): Promise<void> => {
-    await db
-      .update(pages)
-      .set({
-        isTrashed: true,
-        trashedAt: new Date(),
-        updatedAt: new Date(),
-      })
-      .where(and(eq(pages.driveId, driveId), inArray(pages.id, pageIds)));
   },
 
   /**
