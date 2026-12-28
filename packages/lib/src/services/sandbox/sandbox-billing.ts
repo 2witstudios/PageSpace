@@ -59,7 +59,7 @@ export const defaultSandboxBillingDeps: SandboxBillingDeps = {
   async trackUsage({ charge, holdId, activeSeconds, pageId, driveId, workspaceId }) {
     // Settle on the wallet the hold named: the org pool for an org charge. A pool gone since
     // the hold does not settle (the hold is released by the caller) — never onto a person.
-    const walletId = await computeSettleWalletId(charge);
+    const walletId = await computeSettleWalletId(charge, holdId);
     if (walletId === null) return UNSETTLED_COMPUTE;
     // Returned, not awaited-and-discarded: the seam's whole point is that the
     // caller learns whether the charge is durable (see `UsageTrackingOutcome`).

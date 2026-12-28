@@ -964,8 +964,9 @@ async function gateSharedWallet(
  * applies lazily on the next call — so a free user who topped up before their first
  * AI request is not read as broke for the gap before that call).
  *
- * It reads the funded-balance columns and NOTHING else: ONE indexed row, no
- * aggregate. Going through `getCreditBalance` here would also run its `SUM` over
+ * Of the balance it reads the funded columns and NOTHING else: ONE indexed row, no
+ * aggregate. Who pays is the caller's question: `hasSpendableComputeBalance` finds the
+ * payer and their tier first, with one-row reads by key of its own. Going through `getCreditBalance` here would also run its `SUM` over
  * active `credit_holds` — a figure this gate then discards — on a path that runs
  * once per image and per stylesheet.
  *

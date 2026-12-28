@@ -42,7 +42,7 @@ export type BrowserBilling = {
 
 type BillingPrimitives = Pick<typeof defaultSandboxBillingDeps, 'resolveCharge' | 'gate' | 'releaseHold'> & {
   readonly trackUsage: typeof AIMonitoring.trackUsage;
-  /** The wallet the charge settles on: the org pool (null when gone), undefined for a person. */
+  /** The wallet the charge settles on: the org pool (null when gone), or the personal wallet the hold is on. */
   readonly settleWalletId: typeof computeSettleWalletId;
 };
 
@@ -84,7 +84,7 @@ export function createBrowserMeter(primitives: BillingPrimitives = realPrimitive
       }
       // Settle on the wallet the hold named. An org pool gone since the hold settles nothing
       // (the hold is released) — never onto the recorded person's wallet.
-      const walletId = await primitives.settleWalletId(charge);
+      const walletId = await primitives.settleWalletId(charge, hold.holdId ?? undefined);
       if (walletId === null) {
         if (hold.holdId !== null) await primitives.releaseHold(hold.holdId);
         return;

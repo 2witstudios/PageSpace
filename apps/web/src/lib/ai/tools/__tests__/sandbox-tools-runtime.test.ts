@@ -805,6 +805,20 @@ describe('buildRealSandboxRunDeps.resolveBillingSession', () => {
     expect(result).toEqual({ workspaceId: 'ses-1', driveId: null, ownerId: 'global-owner-1' });
   });
 
+  it.each([
+    ['a person\'s own computer', 'local', { ownComputer: true }],
+    ['a machine of ours', 'sprite', {}],
+  ])('given a session bound to %s, says whose machine it runs on', async (_where, substrate, said) => {
+    mockFindSessionForConversation.mockResolvedValue(makeSessionRecord({ envId: 'env-1' }));
+    mockFindEnvById.mockResolvedValue({ id: 'env-1', substrate });
+    const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
+    const result = await deps.resolveBillingSession?.({
+      userId: 'u1', tenantId: 'u1', conversationId: 'conv-1', actorEmail: 'u1@example.com', tier: 'pro',
+    });
+    expect(result).toEqual({ workspaceId: 'ses-1', driveId: 'd1', ownerId: 'u1', ...said });
+    expect(mockFindEnvById).toHaveBeenCalledWith('env-1');
+  });
+
   it('given no conversationId, resolves null WITHOUT touching the session runtime', async () => {
     const deps = buildRealSandboxRunDeps({ actor: credentialActor('u1', null) });
 
@@ -1256,7 +1270,7 @@ describe('resolveBillingSession — a named environment bills the ENVIRONMENT\'s
 
   it("resolves the payer from the ENVIRONMENT's drive, not the driveless conversation, through the SAME session acquire will use", async () => {
     const deps = buildRealSandboxRunDeps({ actor: U1 });
-    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ workspaceId: 'ws-env-1', driveId: 'drive-1', ownerId: 'u1' });
+    expect(await deps.resolveBillingSession?.(ctx)).toEqual({ workspaceId: 'ws-env-1', driveId: 'drive-1', ownerId: 'u1', ownComputer: true });
     expect(mockEnsureEnvironmentSession).toHaveBeenCalledWith({ actor: U1, envId: ENV_ID, driveId: null });
     // The conversation's own session is never resolved on this path — billing
     // and the run cannot see different sessions.

@@ -20,7 +20,7 @@
 
 import { db } from '@pagespace/db/db';
 import { creditLedger, creditHolds, type SpendKind } from '@pagespace/db/schema/credits';
-import { wallets } from '@pagespace/db/schema/wallets';
+import { isPersonalRootWallet, wallets } from '@pagespace/db/schema/wallets';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { and, eq, isNull, sql } from '@pagespace/db/operators';
 import { isBillingEnabled } from '../deployment-mode';
@@ -663,6 +663,19 @@ export async function markUsageUnattributed(aiUsageLogId: string, now: Date = ne
 /** The wallet a hold reserves on, or null when the hold no longer exists (settled, released, expired). */
 export async function holdWalletId(holdId: string): Promise<string | null> {
   return (await holdSettleFacts(holdId))?.walletId ?? null;
+}
+
+/**
+ * The personal root wallet a live hold taken for `userId` reserves on: their own, or for an agent whose owner
+ * pays, the owner's. Null when the hold is gone, was taken for someone else, or is on any other kind of wallet.
+ */
+export async function personalHoldWalletId(holdId: string, userId: string): Promise<string | null> {
+  const [hold] = await db
+    .select({ walletId: creditHolds.walletId })
+    .from(creditHolds)
+    .innerJoin(wallets, eq(wallets.id, creditHolds.walletId))
+    .where(and(eq(creditHolds.id, holdId), eq(creditHolds.userId, userId), isPersonalRootWallet()));
+  return hold?.walletId ?? null;
 }
 
 /** What a live hold says about its call (its wallet and fallback origin), or null when it is gone. */
