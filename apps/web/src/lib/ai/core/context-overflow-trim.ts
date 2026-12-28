@@ -15,6 +15,7 @@
  */
 import type { ModelMessage } from 'ai';
 import { CONTEXT_TARGET_RATIO, planOldestFirstTrim, type TrimUnit } from '@pagespace/lib/ai/context-window';
+import { newestSkillLoads, requestedSkillName } from '@pagespace/lib/ai/skill-loads';
 import { estimateTokens } from '@pagespace/lib/monitoring/ai-context-calculator';
 import { stubToolPayloads } from './cap-step-tool-payloads';
 import { WRITE_TOOLS } from './tool-filtering';
@@ -109,24 +110,15 @@ function madeWrite(unit: ModelMessage[]): boolean {
   );
 }
 
-const SKILL_TOOL_NAME = 'load_skill';
-
-/** The skill a step loads: a direct load_skill call, or one dispatched through execute_tool. */
-function skillLoaded(unit: ModelMessage[]): string[] {
-  const names: string[] = [];
-  for (const message of unit) {
-    if (message.role !== 'assistant' || typeof message.content === 'string') continue;
-    for (const part of message.content) {
-      if (part.type !== 'tool-call') continue;
-      const input = part.input as { name?: unknown; tool_name?: unknown; parameters?: { name?: unknown } } | null;
-      const name =
-        part.toolName === SKILL_TOOL_NAME ? input?.name
-        : input?.tool_name === SKILL_TOOL_NAME ? input?.parameters?.name
-        : undefined;
-      if (typeof name === 'string') names.push(name);
-    }
-  }
-  return names;
+/** The skills a step loads, each called directly or dispatched through execute_tool. */
+function skillsLoaded(unit: ModelMessage[]): string[] {
+  return unit.flatMap((message) =>
+    message.role !== 'assistant' || typeof message.content === 'string'
+      ? []
+      : message.content.flatMap((part) =>
+          part.type === 'tool-call' ? (requestedSkillName(part.toolName, part.input) ?? []) : [],
+        ),
+  );
 }
 
 /**
@@ -148,9 +140,9 @@ export function trimModelMessagesToBudget(messages: ModelMessage[], budgetTokens
   });
   // The newest load of each skill is the agent's active instructions: never cut. Superseded
   // loads decay like any read, with the stub's advice to call the tool again.
-  const newestSkillLoad = new Map<string, number>();
-  units.forEach((unit, i) => skillLoaded(unit).forEach((name) => newestSkillLoad.set(name, i)));
-  const activeSkillUnits = new Set(newestSkillLoad.values());
+  const activeSkillUnits = new Set(
+    newestSkillLoads(units.flatMap((unit, i) => skillsLoaded(unit).map((name) => [name, i] as const))),
+  );
   const trimUnits: TrimUnit[] = units.map((unit, i) => {
     const tokens = estimateModelMessagesTokens(unit);
     // A system message stays where it is; an active skill load stays whole.

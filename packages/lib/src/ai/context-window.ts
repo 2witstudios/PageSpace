@@ -2,6 +2,7 @@ import {
   estimateMessageTokens,
   getContextWindowSize,
 } from '../monitoring/ai-context-calculator';
+import { SKILL_TOOL_NAME, loadedSkillName, newestSkillLoads, requestedSkillName } from './skill-loads';
 import { capToolOutput } from './tool-output-cap';
 import { APPROVED_IMAGE_NOT_KEPT_NOTE, describeApprovedRead, isShowableApprovedImage } from '../env-bridge/approved-read';
 
@@ -13,6 +14,7 @@ export interface CompactionMessagePart {
   toolCallId?: string;
   toolName?: string;
   args?: unknown;
+  input?: unknown; // SDK UIMessage dialect: the call's arguments
   result?: unknown;
   output?: unknown; // SDK UIMessage dialect (type: 'tool-{name}')
 }
@@ -234,27 +236,6 @@ function estimateTailTokens(tail: CompactionMessage[]): number {
 
 const TOOL_RESULT_MAX_CHARS = 8000;
 
-/**
- * Truncate oversized tool-result parts within each message (pure: returns
- * copies of the messages it changes).
- *
- * Runs on every replayed history, after hard truncation, so EVERY tool result
- * from an earlier turn reaches the model at no more than `maxChars` (8000) —
- * not only when the window is short. That is deliberate (Chat turn contract,
- * Design C): an earlier result is context the model has moved past; a fresh
- * read gets the full text, and the current turn's own results are bounded
- * separately (capStepToolPayloads, 24k). It also covers the case hard
- * truncation cannot: the minTailMessages floor preventing any cut (e.g. 6
- * messages with 40k-token tool results each). Any JSON output is capped —
- * string or object — by `capToolOutput`; media bytes are left to
- * budgetToolResultMedia.
- *
- * One exception: an image the owner of a connected computer just approved. The
- * turn resumes with that answer as the LAST message, and half an image is no
- * image, so it stays whole there (the approval wire bounds it at 200k base64
- * characters). Any other approved read is described, not carried, and described
- * before the cap, so a cut never makes a whole file look partly read.
- */
 function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   if (part.type === 'tool-result') return true;
   // SDK UIMessage dialect: type is 'tool-{name}' with an output field
@@ -270,23 +251,106 @@ function isToolOutputPartForCap(part: CompactionMessagePart): boolean {
   return false;
 }
 
+/** The skill whose instructions a tool-output part holds; `call` is a canonical result's own call. */
+function resultSkillName(part: CompactionMessagePart, call: CompactionMessagePart | undefined): string | undefined {
+  if (part.type !== 'tool-result') return loadedSkillName(part.type.replace(/^tool-/, ''), part.input, part.output);
+  const toolName = part.toolName ?? call?.toolName;
+  return loadedSkillName(toolName, call?.toolName === toolName ? call?.args : undefined, part.result);
+}
+
+/**
+ * Every skill load in these messages: its position (`messageIndex:partIndex`) and skill
+ * name, in order. A canonical `tool-result` carries no input, so its call is found by
+ * `toolCallId`: the latest one before it, since some providers reuse ids.
+ */
+function skillLoadsByPosition(messages: CompactionMessage[]): Map<string, string> {
+  const loads = new Map<string, string>();
+  const calls = new Map<string | undefined, CompactionMessagePart>();
+  messages.forEach((msg, messageIndex) => {
+    msg.parts?.forEach((part, partIndex) => {
+      if (part.type === 'tool-call') calls.set(part.toolCallId, part);
+      if (!isToolOutputPartForCap(part)) return;
+      const name = resultSkillName(part, calls.get(part.toolCallId));
+      if (name) loads.set(`${messageIndex}:${partIndex}`, name);
+    });
+  });
+  return loads;
+}
+
+/** Positions of the newest load of each skill, oldest first. */
+const newestSkillLoadPositions = (loads: ReadonlyMap<string, string>): string[] =>
+  newestSkillLoads([...loads].map(([position, name]) => [name, position] as const));
+
+/** A skill load cut to `maxChars`, ending with how to get it back: the cut takes the load's own reload line. */
+function capSkillLoad(instructions: string, name: string, maxChars: number): string {
+  if (JSON.stringify(instructions).length <= maxChars) return instructions;
+  const note =
+    `\n[Only the start of this skill is shown here. Unless its full instructions appear elsewhere in the ` +
+    `conversation, call ${SKILL_TOOL_NAME}("${name}") again before continuing work in that area.]`;
+  return `${capToolOutput(instructions, maxChars - JSON.stringify(note).length)}${note}`;
+}
+
+/**
+ * Truncate oversized tool-result parts within each message (pure: returns
+ * copies of the messages it changes).
+ *
+ * Runs on every replayed history, after hard truncation, so a tool result
+ * from an earlier turn reaches the model at no more than `maxChars` (8000) —
+ * not only when the window is short. That is deliberate (Chat turn contract,
+ * Design C): an earlier result is context the model has moved past; a fresh
+ * read gets the full text, and the current turn's own results are bounded
+ * separately (capStepToolPayloads, 24k). It also covers the case hard
+ * truncation cannot: the minTailMessages floor preventing any cut (e.g. 6
+ * messages with 40k-token tool results each). Any JSON output is capped —
+ * string or object — by `capToolOutput`; media bytes are left to
+ * budgetToolResultMedia.
+ *
+ * Two exceptions stay whole:
+ *
+ * - The newest load of each skill (#3073). Those are the agent's active
+ *   instructions, not context it has moved past. Only a genuine load_skill
+ *   result counts (loadedSkillName). An older load of the same skill is capped
+ *   like any result, but what is left ends with how to reload it.
+ *   buildModelContext withdraws this exception when the skills themselves
+ *   would overflow the window.
+ * - An image the owner of a connected computer just approved. The turn resumes
+ *   with that answer as the LAST message, and half an image is no image, so it
+ *   stays whole there (the approval wire bounds it at 200k base64 characters).
+ *   Any other approved read is described, not carried, and described before the
+ *   cap, so a cut never makes a whole file look partly read.
+ */
 export function capToolResultSize(
   messages: CompactionMessage[],
   maxChars = TOOL_RESULT_MAX_CHARS,
+): CompactionMessage[] {
+  const loads = skillLoadsByPosition(messages);
+  return capToolResultsExcept(messages, maxChars, loads, new Set(newestSkillLoadPositions(loads)));
+}
+
+/** capToolResultSize, given the skill loads and which of them to leave whole. */
+function capToolResultsExcept(
+  messages: CompactionMessage[],
+  maxChars: number,
+  skillLoads: ReadonlyMap<string, string>,
+  whole: ReadonlySet<string>,
 ): CompactionMessage[] {
   return messages.map((msg, index) => {
     if (!msg.parts) return msg;
     const isLast = index === messages.length - 1;
     let didCap = false;
-    const parts = msg.parts.map((part) => {
-      if (!isToolOutputPartForCap(part)) return part;
+    const parts = msg.parts.map((part, partIndex) => {
+      const position = `${index}:${partIndex}`;
+      if (!isToolOutputPartForCap(part) || whole.has(position)) return part;
       // Canonical format: `result` field; SDK UIMessage format: `output` field
       const stored = 'result' in part ? part.result : part.output;
       if (isLast && isShowableApprovedImage(stored)) return part;
-      const value = describeApprovedRead(stored, APPROVED_IMAGE_NOT_KEPT_NOTE, maxChars);
+      const skill = skillLoads.get(position);
       // Strings AND objects: an object output (read_page, sandbox runs) used
       // to pass through whole. Media bytes are left to budgetToolResultMedia.
-      const capped = capToolOutput(value, maxChars);
+      const capped =
+        skill !== undefined && typeof stored === 'string'
+          ? capSkillLoad(stored, skill, maxChars)
+          : capToolOutput(describeApprovedRead(stored, APPROVED_IMAGE_NOT_KEPT_NOTE, maxChars), maxChars);
       if (capped === stored) return part;
       didCap = true;
       return 'result' in part ? { ...part, result: capped } : { ...part, output: capped };
@@ -294,7 +358,6 @@ export function capToolResultSize(
     return didCap ? { ...msg, parts } : msg;
   });
 }
-
 
 // --- step-level trimming (CHAT-7) ---
 
@@ -387,8 +450,6 @@ export function planOldestFirstTrim(units: TrimUnit[], excessTokens: number): Tr
 
 const TRIM_STUB_MIN_CHARS = 200;
 
-const SKILL_TOOL_NAME = 'load_skill';
-
 const trimStub = (what: 'input' | 'output', toolName: string) =>
   toolName === SKILL_TOOL_NAME
     ? `[Skill instructions removed to fit the model's context window. Call ${SKILL_TOOL_NAME} again ` +
@@ -396,23 +457,11 @@ const trimStub = (what: 'input' | 'output', toolName: string) =>
     : `[${toolName} ${what} removed to fit the model's context window. This call already ran: ` +
       `do not repeat a change it made; read the current state again if you need it.]`;
 
-/** The skill a load_skill part loads (SDK `tool-load_skill` input, or a canonical call's args). */
-function skillLoaded(part: CompactionMessagePart): string | undefined {
-  const sdkInput = (part as CompactionMessagePart & { input?: unknown }).input;
-  // A load dispatched through execute_tool carries { tool_name, parameters }.
-  const dispatched = (input: unknown) =>
-    input !== null && typeof input === 'object' && (input as { tool_name?: unknown }).tool_name === SKILL_TOOL_NAME
-      ? (input as { parameters?: unknown }).parameters
-      : undefined;
-  const source =
-    part.type === `tool-${SKILL_TOOL_NAME}` ? sdkInput
-    : part.type === 'tool-execute_tool' ? dispatched(sdkInput)
-    : part.type === 'tool-call' && part.toolName === SKILL_TOOL_NAME ? part.args
-    : part.type === 'tool-call' && part.toolName === 'execute_tool' ? dispatched(part.args)
-    : undefined;
-  const name = source !== null && typeof source === 'object' ? (source as { name?: unknown }).name : undefined;
-  return typeof name === 'string' ? name : undefined;
-}
+/** The skill a call part loads: an SDK `tool-{name}` part's input, or a canonical call's args. */
+const skillLoaded = (part: CompactionMessagePart): string | undefined =>
+  part.type === 'tool-call'
+    ? requestedSkillName(part.toolName, part.args)
+    : requestedSkillName(part.type.replace(/^tool-/, ''), part.input);
 
 const payloadChars = (value: unknown): number =>
   value === undefined ? 0 : typeof value === 'string' ? value.length : (JSON.stringify(value) ?? '').length;
@@ -432,9 +481,8 @@ function stubToolPart(part: CompactionMessagePart): CompactionMessagePart {
     next.result = trimStub('output', toolName);
     changed = true;
   }
-  const sdk = part as CompactionMessagePart & { input?: unknown };
-  if (payloadChars(sdk.input) > TRIM_STUB_MIN_CHARS) {
-    (next as CompactionMessagePart & { input?: unknown }).input = { elided: trimStub('input', toolName) };
+  if (payloadChars(part.input) > TRIM_STUB_MIN_CHARS) {
+    next.input = { elided: trimStub('input', toolName) };
     changed = true;
   }
   if (payloadChars(part.output) > TRIM_STUB_MIN_CHARS) {
@@ -515,14 +563,14 @@ export function trimTailSteps(
   const units: TrimUnit[] = [];
   // The newest load of each skill is the agent's active instructions: the cut leaves those
   // units whole (as elision does), and superseded loads decay with a pointer to load_skill.
-  const newestSkillLoad = new Map<string, number>();
+  const skillLoads: Array<[string, number]> = [];
   tail.forEach((message, m) => {
     const parts = message.parts ?? [];
     ranges[m].forEach((range, r) => {
       const slice = parts.slice(range[0], range[1]);
       for (const part of slice) {
         const skill = skillLoaded(part);
-        if (skill) newestSkillLoad.set(skill, units.length);
+        if (skill) skillLoads.push([skill, units.length]);
       }
       units.push({
         role: message.role,
@@ -532,7 +580,7 @@ export function trimTailSteps(
       });
     });
   });
-  for (const u of newestSkillLoad.values()) {
+  for (const u of newestSkillLoads(skillLoads)) {
     units[u] = { ...units[u], stubbedTokens: units[u].tokens, droppable: false };
   }
 
@@ -756,7 +804,21 @@ export function buildModelContext(params: BuildModelContextParams): BuildModelCo
   // Hard truncation can only drop whole messages; when minTailMessages prevents
   // any cut (e.g. 6 messages each containing 40k-token read_page results) this
   // trims within the remaining messages so the model never sees a 400-error context.
-  tailMessages = capToolResultSize(tailMessages);
+  //
+  // The newest load of each skill is exempt, and the trims above leave it whole too. So if
+  // the skills themselves are what overflows the window, nothing has cut them yet: give the
+  // exemption up, oldest load first, only as far as needed.
+  const uncapped = tailMessages;
+  const skillLoads = skillLoadsByPosition(uncapped);
+  const whole = newestSkillLoadPositions(skillLoads);
+  const cap = () => capToolResultsExcept(uncapped, TOOL_RESULT_MAX_CHARS, skillLoads, new Set(whole));
+  const overWindow = () =>
+    (systemPromptTokens + toolTokens + summaryTokens + estimateTailTokens(tailMessages)) / contextWindow >= config.hardRatio;
+  tailMessages = cap();
+  while (whole.length > 0 && overWindow()) {
+    whole.shift();
+    tailMessages = cap();
+  }
 
   const finalTailTokens = estimateTailTokens(tailMessages);
   const finalTotal = systemPromptTokens + toolTokens + summaryTokens + finalTailTokens;
