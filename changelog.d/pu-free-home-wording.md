@@ -1,2 +1,2 @@
-- **Run code on the Free plan.** Free accounts can now run code and open a terminal in their Home environment, one persistent machine that keeps its files between sessions. The Global Assistant and Imago use it by default, and time on it draws from your credits.
-  - Fresh sandboxes, more environments, the browser, publishing apps, connecting your own computer and workflows that run code still need a Pro plan.
+- **Run code on the Free plan.** Free accounts can run code and open a terminal in their Home environment, one persistent machine that keeps its files between sessions. Imago uses it by default, and it draws from your credits.
+  - Other sandboxes and environments, the browser, publishing apps, connecting your own computer and workflows that run code need a Pro plan.

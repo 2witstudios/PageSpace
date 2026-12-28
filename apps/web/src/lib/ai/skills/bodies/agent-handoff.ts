@@ -36,7 +36,7 @@ spawn_session({ name: "pricing-research", prompt: "<self-contained brief>" })
 - **Placement:**
   - Leave out \`workspace\` and the worker joins this workspace and shares its sandbox.
   - \`workspace: "new"\` starts a new workspace in the saved or configured environment. Add \`workspaceName\` to label it.
-  - Add \`sandbox: "new"\` with \`workspace: "new"\` for a **fresh, isolated machine**. Do this for parallel workers that clone or build the same repo.
+  - Add \`sandbox: "new"\` with \`workspace: "new"\` for a **fresh, isolated machine**. Do this for parallel workers that clone or build the same repo. The Free plan has no fresh sandboxes: leave \`sandbox\` out there.
   - Or pass a \`workspaceId\` from \`list_sessions\`.
 - **Choosing an agent:** leave out \`agent\` to run the worker as yourself. Pass \`agent: "<agentId>"\` to run it under another agent, with that agent's prompt, tools and model.
 - **Waiting:** the default is fire-and-forget. The reply lands in the worker's own transcript, not here. Pass \`wait: true\` to block for the first reply when you need the answer before continuing. Otherwise keep working and come back with \`read_session\`.

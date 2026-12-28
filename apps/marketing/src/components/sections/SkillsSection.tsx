@@ -1,13 +1,13 @@
 import { Ico } from "./landing/icons";
 
-/** "Teach it new skills" — skills on every plan; code runs in Home on Free and anywhere on Pro. */
+/** "Teach it new skills" — skills on every plan; code runs in Home on Free and in every drive you own on Pro. */
 export function SkillsSection() {
   return (
     <section className="band" style={{ borderTop: "1px solid var(--border)" }}>
       <div className="wrap">
         <div className="center">
           <h2 className="sec">Teach it how you work</h2>
-          <p className="sub">Write the steps once, save them as a skill, and anyone on the drive can run it. Skills can run code too: in your Home environment on Free, anywhere on Pro.</p>
+          <p className="sub">Write the steps once, save them as a skill, and anyone on the drive can run it. Skills can run code too: in your Home environment on Free, in every drive you own on Pro.</p>
         </div>
         <div className="byo-grid">
           <div className="byo-copy">
@@ -22,7 +22,7 @@ export function SkillsSection() {
               </li>
               <li>
                 <Ico name="terminal" size="i18" />
-                <span><b>Pro: skills that run code anywhere.</b> <span className="d">Give a skill the sandbox and it executes code, runs programs, and pulls tools from GitHub.</span></span>
+                <span><b>Pro: skills that run code in every drive you own.</b> <span className="d">Give a skill the sandbox and it executes code, runs programs, and pulls tools from GitHub.</span></span>
               </li>
             </ul>
             <a className="pro-cta" href="/pricing">See what Pro adds<Ico name="arrowRight" /></a>

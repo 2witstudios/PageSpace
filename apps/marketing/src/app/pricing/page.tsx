@@ -47,8 +47,10 @@ interface Plan {
     buyMore: boolean;
     realtime: boolean;
     hierarchicalAgents: boolean;
-    /** The label for the plan's cloud compute (a Sprite VM an agent session runs code and a terminal in). */
+    /** Where the plan runs code and a terminal (a Sprite VM an agent session works in). */
     sandbox: string;
+    /** The same fact as a line on the plan's card. */
+    sandboxLabel: string;
     prioritySupport: boolean;
   };
 }
@@ -67,7 +69,7 @@ const PLAN_COPY: Record<
     prioritySupport: false,
   },
   pro: {
-    description: "More AI power, more storage, and a real cloud machine your agents can code in",
+    description: "More AI power, more storage, and cloud sandboxes your agents can code in, beyond your Home environment",
     cta: "Upgrade to Pro",
     ctaVariant: "default",
     highlight: true,
@@ -110,7 +112,10 @@ const plans: Plan[] = PLAN_ORDER.map((tier) => {
       // describe is what a tier buys, not what the process rendering it happens
       // to be configured as. Every tier runs code in its Home environment
       // (`services/drive-envs/home-env.ts`), so Free's row is that one machine.
-      sandbox: isSandboxTierEligible(tier) ? "Cloud sandboxes — run code, use a terminal" : "One Home environment — run code, use a terminal",
+      sandbox: isSandboxTierEligible(tier) ? "Any cloud sandbox or environment" : "Your Home environment",
+      sandboxLabel: isSandboxTierEligible(tier)
+        ? "Run code and use a terminal in any cloud sandbox or environment"
+        : "Run code and use a terminal in your Home environment",
       prioritySupport: copy.prioritySupport,
     },
   };
@@ -201,7 +206,7 @@ export default function PricingPage() {
 
                   <ul className="space-y-2.5 text-sm">
                     {[
-                      { key: "sandbox", label: plan.features.sandbox, value: true },
+                      { key: "sandbox", label: plan.features.sandboxLabel, value: true },
                       { key: "buyMore", label: "Buy more credits anytime", value: plan.features.buyMore },
                       { key: "realtime", label: "Real-time collaboration", value: plan.features.realtime },
                       { key: "hierarchicalAgents", label: "Hierarchical AI agents", value: plan.features.hierarchicalAgents },
@@ -282,7 +287,7 @@ export default function PricingPage() {
                   { key: "storage", label: "Storage" },
                   { key: "monthlyCredits", label: "Credits" },
                   { key: "models", label: "Model access" },
-                  { key: "sandbox", label: "Cloud sandbox — run code, use a terminal" },
+                  { key: "sandbox", label: "Run code and use a terminal" },
                   { key: "buyMore", label: "Buy more credits anytime" },
                   { key: "realtime", label: "Real-time Collaboration" },
                   { key: "hierarchicalAgents", label: "Hierarchical AI Agents" },
