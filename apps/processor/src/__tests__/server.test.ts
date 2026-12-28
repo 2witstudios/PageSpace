@@ -185,6 +185,7 @@ vi.mock('../workers/queue-manager', () => ({
 vi.mock('../api/optimize', () => ({ imageRouter: 'mock-image-router' }));
 vi.mock('../api/serve', () => ({ cacheRouter: 'mock-cache-router' }));
 vi.mock('../api/ingest', () => ({ ingestRouter: 'mock-ingest-router' }));
+vi.mock('../api/convert', () => ({ convertRouter: 'mock-convert-router' }));
 vi.mock('../api/verify', () => ({ verifyRouter: 'mock-verify-router' }));
 vi.mock('../api/store-original', () => ({ storeOriginalRouter: 'mock-store-original-router' }));
 vi.mock('../api/avatar', () => ({ default: 'mock-avatar-router' }));
@@ -683,6 +684,16 @@ describe('Express middleware registration', () => {
     const mount = capturedUse.find((args) => args[0] === '/api/verify');
     expect(mount).toBeDefined();
     expect(mount).toContain('mock-verify-router');
+  });
+
+  it('should mount the convert router at /api/convert behind service auth and files:read', async () => {
+    const { authenticateService, requireScope } = await import('../middleware/auth');
+    const mount = capturedUse.find((args) => args[0] === '/api/convert');
+    expect(mount).toContain('mock-convert-router');
+    expect(mount).toContain(authenticateService);
+    const { calls, results } = vi.mocked(requireScope).mock;
+    const filesRead = results.filter((_, i) => calls[i][0] === 'files:read').map(({ value }) => value);
+    expect(mount!.some((arg) => filesRead.includes(arg))).toBe(true);
   });
 
   it('should mount the store-original router at /api/originals behind service auth, files:write and a page binding', async () => {

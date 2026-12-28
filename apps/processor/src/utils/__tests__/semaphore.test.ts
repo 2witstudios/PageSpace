@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createSemaphore, positiveIntOr } from '../semaphore';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 2));
@@ -37,6 +37,39 @@ describe('createSemaphore', () => {
     const semaphore = createSemaphore(1);
     await expect(semaphore.run(async () => { throw new Error('boom'); })).rejects.toThrow('boom');
     expect(await semaphore.run(async () => 'next')).toBe('next');
+  });
+
+  it('lets someone waiting leave the line, and gives their turn to the next', async () => {
+    const semaphore = createSemaphore(1);
+    const leaving = new AbortController();
+    const work = vi.fn(async () => 'never');
+    let finish = () => {};
+    const first = semaphore.run(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const left = semaphore.run(work, leaving.signal);
+    const next = semaphore.run(async () => 'next');
+
+    leaving.abort(new Error('gone'));
+    await expect(left).rejects.toThrow('gone');
+    finish();
+    await first;
+
+    expect(await next).toBe('next');
+    expect(work).not.toHaveBeenCalled();
+    expect(await semaphore.run(async () => 'free again')).toBe('free again');
+  });
+
+  it('starts nothing for someone who already left', async () => {
+    const work = vi.fn(async () => 'never');
+    await expect(createSemaphore(1).run(work, AbortSignal.abort(new Error('gone')))).rejects.toThrow('gone');
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('no longer listens once the work has started', async () => {
+    const leaving = new AbortController();
+    const running = createSemaphore(1).run(async () => { await tick(); return 'done'; }, leaving.signal);
+    await Promise.resolve();
+    leaving.abort();
+    expect(await running).toBe('done');
   });
 });
 

@@ -6,6 +6,7 @@ import { IMAGE_TIME_LIMIT_MS, renderImageInChild } from '../image-renderer';
 import { OCR_TIME_LIMIT_MS, readImageTextInChild } from '../ocr-reader';
 import { PDF_TIME_LIMIT_MS } from '../pdf-reader';
 import { WORD_TIME_LIMIT_MS, readWordDocument, readWordInChild } from '../word-reader';
+import { CONVERSION_TIME_LIMIT_MS, CONVERSION_WAIT_MS } from '../word-renderer';
 import { buildDocx } from './build-docx';
 
 const BROKEN = { childPath: path.join(__dirname, 'fixtures/broken-file-child.mjs'), timeLimitMs: 1500 };
@@ -70,7 +71,7 @@ describe.each([
 
     clearInterval(ticking);
     expect(error).toBeInstanceOf(FileTimeLimitError);
-    expect(String(error)).toContain(`This ${file} took longer than a minute to ${verb}, so processing was stopped.`);
+    expect(String(error)).toContain(`This ${file} took longer than 2 seconds to ${verb}, so processing was stopped.`);
     expect(ticks).toBeGreaterThan(5);
   }, 30_000);
 
@@ -96,6 +97,27 @@ describe('a file that ran out of time', () => {
   }, 30_000);
 });
 
+describe('a file nobody waits for any more', () => {
+  it('leaves no process behind', async () => {
+    const { runFileChild } = await import('../file-child');
+    const leaving = new AbortController();
+    let pid = 0;
+    await expect(
+      runFileChild<{ text: string }>({
+        ...BROKEN, timeLimitMs: 20_000, file: 'Word document', verb: 'convert', args: [],
+        bytes: Buffer.from('gives its pid and never returns'), signal: leaving.signal,
+        onValue: ({ text }) => {
+          pid = Number(text.split(' ')[1]);
+          leaving.abort(new Error('gone'));
+        },
+      }),
+    ).rejects.toThrow('gone');
+
+    expect(pid).toBeGreaterThan(0);
+    await vi.waitFor(() => expect(isRunning(pid)).toBe(false), { timeout: 5000 });
+  }, 30_000);
+});
+
 describe('readWordDocument', () => {
   it('lets the next document through after one that never returns', async () => {
     const stuck = readWordDocument(Buffer.from('never returns'), BROKEN);
@@ -109,9 +131,10 @@ describe('readWordDocument', () => {
 describe('the time limits', () => {
   const PG_BOSS_DEFAULT_EXPIRY_MS = 15 * 60 * 1000;
 
-  it('let a document wait for another and be read itself before pg-boss gives up on its job', () => {
+  it('let a document wait for another, and for any conversions, before pg-boss gives up on its job', () => {
     const longest = Math.max(PDF_TIME_LIMIT_MS, WORD_TIME_LIMIT_MS);
-    expect(2 * longest).toBeLessThan(PG_BOSS_DEFAULT_EXPIRY_MS);
+    const conversions = CONVERSION_WAIT_MS + CONVERSION_TIME_LIMIT_MS;
+    expect(2 * longest + conversions).toBeLessThan(PG_BOSS_DEFAULT_EXPIRY_MS);
   });
 
   it('let an image, which waits for nothing, end before pg-boss gives up on its job', () => {

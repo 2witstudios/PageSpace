@@ -1,0 +1,1 @@
+- **Converting a large Word file no longer slows PageSpace down for everyone.** "Convert to Document" now does its work outside the web server and has 30 seconds. If that is not enough, or the server is busy with other files, it says so instead of waiting without end, and the Word file itself is kept.
