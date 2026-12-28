@@ -87,26 +87,18 @@ const makeMutate = (initial: TaskListData[]) => {
   };
 };
 
-// Two distinct spies on purpose: the machinery's view-wide `revalidateAll` and
-// the writer's `onRevisionConflict` are different paths, and sharing one mock
-// made both the 409 assertion and the deferred-echo assertion read the same
-// counter — neither proved which one actually fired.
-const setup = (
-  initial: TaskListData[],
-  revalidateAll = vi.fn(),
-  onRevisionConflict = vi.fn(),
-) => {
-  const { mutate, calls, results, committedAt, cache, revalidationRequests } = makeMutate(initial);
+const setup = (initial: TaskListData[], revalidateAll = vi.fn()) => {
+  const { mutate, calls, results, committedAt, cache } = makeMutate(initial);
   let revalidatedAt: number | null = null;
   const trackedRevalidateAll = () => { revalidatedAt = nextTick(); revalidateAll(); };
   const view = renderHook(() => {
     const machinery = useTaskWriteMachinery('user-me', trackedRevalidateAll);
-    const writer = useTaskWriter({ mutatePages: mutate as never, onRevisionConflict, machinery });
+    const writer = useTaskWriter({ mutatePages: mutate as never, machinery });
     return { machinery, writer };
   });
   return {
-    view, mutate, calls, results, revalidateAll, onRevisionConflict,
-    committedAt, cache, revalidationRequests, revalidatedAt: () => revalidatedAt,
+    view, mutate, calls, results, revalidateAll,
+    committedAt, cache, revalidatedAt: () => revalidatedAt,
   };
 };
 
@@ -201,7 +193,7 @@ describe('writeTaskField', () => {
     // is made — the local revert and its conditions are proved against the real
     // hook in task-write-machinery.swr.test.tsx, which is where they belong.
     patchMock.mockRejectedValue(Object.assign(new Error('x'), { status: 500, body: {} }));
-    const { view, revalidationRequests } = setup(pages([task({ id: 't1', status: 'pending' })]));
+    const { view, revalidateAll } = setup(pages([task({ id: 't1', status: 'pending' })]));
     await act(async () => {
       await view.result.current.writer.writeTaskField({
         loc: { listPageId: 'list', taskId: 't1' },
@@ -213,7 +205,7 @@ describe('writeTaskField', () => {
     assert({
       given: 'an optimistic completion whose write then failed',
       should: 'ask the server for the truth rather than leave the guess standing',
-      actual: revalidationRequests(),
+      actual: revalidateAll.mock.calls.length,
       expected: 1,
     });
   });
@@ -241,11 +233,10 @@ describe('writeTaskField', () => {
     });
   });
 
-  it('refetches on a revision conflict instead of trusting the rollback', async () => {
+  it('refetches once on a revision conflict, whatever the rollback did', async () => {
     patchMock.mockRejectedValue(Object.assign(new Error('x'), { status: 409, body: {} }));
     const revalidateAll = vi.fn();
-    const onRevisionConflict = vi.fn();
-    const { view } = setup(pages([task({ id: 't1' })]), revalidateAll, onRevisionConflict);
+    const { view } = setup(pages([task({ id: 't1' })]), revalidateAll);
     await act(async () => {
       await view.result.current.writer.writeTaskField({
         loc: { listPageId: 'list', taskId: 't1' },
@@ -256,9 +247,9 @@ describe('writeTaskField', () => {
     });
     assert({
       given: 'a 409 revision conflict',
-      should: 'take the conflict path only — not the view-wide deferred revalidation',
-      actual: [onRevisionConflict.mock.calls.length, revalidateAll.mock.calls.length],
-      expected: [1, 0],
+      should: 'ask the server once',
+      actual: revalidateAll.mock.calls.length,
+      expected: 1,
     });
   });
 });
@@ -404,16 +395,16 @@ describe('echo suppression', () => {
     // A throws on purpose: this runs from a `finally`, so an unguarded
     // refresher would skip every cache after it AND turn writeTaskField's
     // result into a rejection.
+    const nodeA = makeMutate(pages([task({ id: 't1' })]));
+    const nodeB = makeMutate(pages([task({ id: 't2' })]));
     const refreshA = vi.fn(() => { throw new Error('node A is gone'); });
-    const refreshB = vi.fn();
-    const { mutate: mutateA } = makeMutate(pages([task({ id: 't1' })]));
-    const { mutate: mutateB } = makeMutate(pages([task({ id: 't2' })]));
+    const mutateA = (...args: unknown[]) => (args.length === 0 ? refreshA() : nodeA.mutate(...args as []));
     const view = renderHook(() => {
       const machinery = useTaskWriteMachinery('user-me', revalidateAll);
       return {
         machinery,
-        a: useTaskWriter({ mutatePages: mutateA as never, machinery, refreshOwnCache: refreshA }),
-        b: useTaskWriter({ mutatePages: mutateB as never, machinery, refreshOwnCache: refreshB }),
+        a: useTaskWriter({ mutatePages: mutateA as never, machinery, nodeCacheKey: 'nodeA' }),
+        b: useTaskWriter({ mutatePages: nodeB.mutate as never, machinery, nodeCacheKey: 'nodeB' }),
       };
     });
 
@@ -442,7 +433,7 @@ describe('echo suppression', () => {
     assert({
       given: 'a foreign echo deferred across two nodes, the first refresher throwing',
       should: 'still refresh the view and every other cache',
-      actual: [revalidateAll.mock.calls.length, refreshA.mock.calls.length, refreshB.mock.calls.length],
+      actual: [revalidateAll.mock.calls.length, refreshA.mock.calls.length, nodeB.revalidationRequests()],
       expected: [1, 1, 1],
     });
   });
@@ -454,12 +445,11 @@ describe('echo suppression', () => {
     let resolve: (v: TaskItem) => void = () => {};
     patchMock.mockReturnValue(new Promise<TaskItem>((r) => { resolve = r; }));
     const revalidateAll = vi.fn();
-    const refreshOwnCache = vi.fn();
-    const { mutate } = makeMutate(pages([task({ id: 't1' })]));
+    const { mutate, revalidationRequests } = makeMutate(pages([task({ id: 't1' })]));
     const view = renderHook(() => {
       const machinery = useTaskWriteMachinery('user-me', revalidateAll);
       const writer = useTaskWriter({
-        mutatePages: mutate as never, machinery, refreshOwnCache,
+        mutatePages: mutate as never, machinery, nodeCacheKey: 'sub',
       });
       return { machinery, writer };
     });
@@ -482,7 +472,7 @@ describe('echo suppression', () => {
     assert({
       given: 'a foreign echo deferred during a nested write',
       should: 'refresh both the view and the nested cache',
-      actual: [revalidateAll.mock.calls.length, refreshOwnCache.mock.calls.length],
+      actual: [revalidateAll.mock.calls.length, revalidationRequests()],
       expected: [1, 1],
     });
   });
@@ -490,13 +480,12 @@ describe('echo suppression', () => {
   it('leaves the own cache alone when the deferred echo was ours', async () => {
     patchMock.mockResolvedValue(task({ id: 't1', updatedAt: 'mine' }));
     const revalidateAll = vi.fn();
-    const refreshOwnCache = vi.fn();
-    const { mutate } = makeMutate(pages([task({ id: 't1' })]));
+    const { mutate, revalidationRequests } = makeMutate(pages([task({ id: 't1' })]));
     const view = renderHook(() => {
       const machinery = useTaskWriteMachinery('user-me', revalidateAll);
       return {
         machinery,
-        writer: useTaskWriter({ mutatePages: mutate as never, machinery, refreshOwnCache }),
+        writer: useTaskWriter({ mutatePages: mutate as never, machinery, nodeCacheKey: 'sub' }),
       };
     });
     await act(async () => {
@@ -509,7 +498,7 @@ describe('echo suppression', () => {
     assert({
       given: 'a write with no deferred echo at all',
       should: 'refresh nothing',
-      actual: [revalidateAll.mock.calls.length, refreshOwnCache.mock.calls.length],
+      actual: [revalidateAll.mock.calls.length, revalidationRequests()],
       expected: [0, 0],
     });
   });

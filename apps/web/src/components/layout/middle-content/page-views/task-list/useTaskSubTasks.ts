@@ -166,12 +166,13 @@ export interface UseTaskSubTasksResult {
    * The bound swr/infinite mutate, for local writes — normally with
    * `revalidate: false`.
    *
-   * One exception, and it is deliberate: a write that FAILS calls it bare, to
-   * refetch. There is no local answer there — SWR's rollback belongs to the
-   * optimistic path this code does not use, and an inverse patch is only honest
-   * when nothing else has touched the row (see task-write-machinery). A refetch
-   * of the pages already loaded is the fallback, and it carries the same "cost
-   * is nil, this node is already populated" reasoning as `retry` below.
+   * One exception, and it is deliberate: a write that FAILS has the write
+   * machinery call it bare, to refetch, once no editor or write is open. There
+   * is no local answer there — SWR's rollback belongs to the optimistic path
+   * this code does not use, and an inverse patch is only honest when nothing else
+   * has touched the row (see task-write-machinery). A refetch of the pages
+   * already loaded is the fallback, and it carries the same "cost is nil, this
+   * node is already populated" reasoning as `retry` below.
    *
    * This is a deliberate, narrow widening of a hook whose entire configuration
    * says "nothing here refetches". It exists because a nested row's checkbox has

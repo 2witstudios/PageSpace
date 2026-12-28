@@ -1,7 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   taskWriteErrorMessage,
-  isRevisionConflict,
 } from '../task-write-errors';
 
 const assert = ({ given, should, actual, expected }: {
@@ -79,17 +78,6 @@ describe('taskWriteErrorMessage', () => {
       should: 'use the caller fallback',
       actual: taskWriteErrorMessage(new Error('network'), 'Failed to update status'),
       expected: 'Failed to update status',
-    });
-  });
-});
-
-describe('isRevisionConflict', () => {
-  it('matches 409 and 428 only', () => {
-    assert({
-      given: 'statuses 409, 428, 422 and 400',
-      should: 'flag only the two revision codes',
-      actual: [409, 428, 422, 400].map((s) => isRevisionConflict(apiError(s))),
-      expected: [true, true, false, false],
     });
   });
 });

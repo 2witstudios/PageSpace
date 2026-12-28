@@ -6,7 +6,8 @@ import { useEditingStore } from '@/stores/useEditingStore';
  * ends (as usePageTree does). SWR drops a refresh made while `isPaused` instead of keeping it.
  *
  * `isPaused` must read the live editing state, not a value from the last render: the held
- * refresh runs from the store's own notification, before React renders again.
+ * refresh runs from the store's own notification, before React renders again. If it also waits
+ * for something the store does not announce, ask for the refresh again when that ends.
  */
 export function useDeferredRefresh(refresh: () => void, isPaused: () => boolean): () => void {
   const pendingRef = useRef(false);

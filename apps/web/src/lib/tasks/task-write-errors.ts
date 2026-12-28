@@ -30,14 +30,6 @@ const bodyError = (body: unknown): string | null => {
   return typeof message === 'string' && message.length > 0 ? message : null;
 };
 
-/**
- * A revision conflict on a title write means our view of the page is behind;
- * a rollback would restore data that is already wrong, so callers revalidate
- * instead.
- */
-export const isRevisionConflict = (error: unknown): boolean =>
-  hasStatus(error) && (error.status === 409 || error.status === 428);
-
 export const taskWriteErrorMessage = (error: unknown, fallback: string): string => {
   if (!hasStatus(error)) return fallback;
   if (error.status === 422 || error.status === 400 || error.status === 403) {

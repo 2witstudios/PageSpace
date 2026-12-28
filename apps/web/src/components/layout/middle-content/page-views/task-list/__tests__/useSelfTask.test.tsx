@@ -23,6 +23,7 @@ vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => toastErrorMock(.
 
 const { useSelfTask } = await import('../useSelfTask');
 const { useTaskWriteMachinery } = await import('@/lib/tasks/task-write-machinery');
+const { useEditingStore } = await import('@/stores/useEditingStore');
 
 const CONFIGS = [
   { id: 'c1', taskListId: 'l', name: 'To Do', slug: 'pending', color: 'x', group: 'todo' as const, position: 0 },
@@ -56,6 +57,7 @@ beforeEach(() => {
   fetchWithAuth.mockReset();
   patchMock.mockReset();
   toastErrorMock.mockReset();
+  useEditingStore.getState().clearAllSessions();
 });
 
 describe('useSelfTask', () => {
@@ -118,6 +120,26 @@ describe('useSelfTask', () => {
         completedAt: view.result.current.self.task?.completedAt,
       },
       expected: { whileInFlight: true, after: false, status: 'pending', completedAt: null },
+    });
+  });
+
+  it('holds the re-read after a failed write until editing ends, then runs it once', async () => {
+    fetchWithAuth.mockResolvedValue(response());
+    patchMock.mockRejectedValue(Object.assign(new Error('nope'), { status: 500, body: {} }));
+    const view = setup();
+    await waitFor(() => expect(view.result.current.self.isAvailable).toBe(true));
+    fetchWithAuth.mockClear();
+
+    act(() => useEditingStore.getState().startEditing('elsewhere', 'document'));
+    await act(async () => { await view.result.current.self.toggleComplete(); });
+    const whileEditing = fetchWithAuth.mock.calls.length;
+    await act(async () => { useEditingStore.getState().endEditing('elsewhere'); });
+
+    assert({
+      given: 'a header completion refused while something is being edited',
+      should: 'read the task again only once editing has ended',
+      actual: [whileEditing, fetchWithAuth.mock.calls.length],
+      expected: [0, 1],
     });
   });
 
