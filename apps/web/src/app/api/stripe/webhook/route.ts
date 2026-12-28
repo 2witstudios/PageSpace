@@ -4,7 +4,7 @@ import { eq, and, isNull, lte } from '@pagespace/db/operators'
 import { users } from '@pagespace/db/schema/auth'
 import { subscriptions, stripeEvents } from '@pagespace/db/schema/subscriptions';
 import { stripe, Stripe, getPersonalTierFromPrice } from '@/lib/stripe';
-import { isStorageAddonConfigured, isStorageAddonPrice, personalSubscriptionItems, planPaidCentsFromInvoiceLines, tierFromInvoiceLines, toPersonalSubscriptionItems } from '@/lib/stripe/price-config';
+import { personalSubscriptionItems, planPaidCentsFromInvoiceLines, tierFromInvoiceLines, toPersonalSubscriptionItems } from '@/lib/stripe/price-config';
 import { completeInvoiceLines } from '@/lib/stripe/invoice-lines';
 import type { SubscriptionTier } from '@pagespace/lib/billing/subscription-tiers';
 import { deriveTierFromSubscriptions } from '@pagespace/lib/billing/subscription-tier-sync';
@@ -359,7 +359,7 @@ export async function POST(request: NextRequest) {
       await db.update(stripeEvents)
         .set({
           error: processError instanceof Error ? processError.message : 'Unknown error',
-          processedAt: new Date()
+          ...(!(processError instanceof ClaimNotReleasedError) && { processedAt: new Date() }),
         })
         .where(eq(stripeEvents.id, event.id));
 
@@ -406,8 +406,25 @@ async function withFundingRetry<T>(eventId: string, run: () => Promise<T>): Prom
   try {
     return await run();
   } catch (err) {
-    await db.delete(stripeEvents).where(eq(stripeEvents.id, eventId));
+    try {
+      await db.delete(stripeEvents).where(eq(stripeEvents.id, eventId));
+    } catch (releaseError) {
+      loggers.api.error('Could not release the Stripe event claim; its lease will expire instead', releaseError instanceof Error ? releaseError : undefined, { eventId });
+      throw new ClaimNotReleasedError(err);
+    }
     throw err;
+  }
+}
+
+/**
+ * A retryable path failed AND its claim could not be deleted. The claim must stay
+ * unprocessed, so that a redelivery reclaims it once its lease expires; stamping it
+ * processed would acknowledge the redelivery without running it.
+ */
+class ClaimNotReleasedError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : 'Unknown error', { cause });
+    this.name = 'ClaimNotReleasedError';
   }
 }
 
@@ -420,37 +437,40 @@ function tierFromInvoice(invoice: Stripe.Invoice): SubscriptionTier {
 }
 
 /**
- * The storage add-on item as Stripe holds it NOW. Subscription events can arrive
- * out of order (a multi-step quantity change emits one per step, and a snapshot from
- * before the item was created can land after it), so the item is re-read from the
- * live subscription rather than taken from the event snapshot.
+ * How long the re-read below may take. It runs while the person's user row is locked, so
+ * it stays under the app pool's 5 s lock_timeout: a webhook waiting behind one slow Stripe
+ * read gets its turn instead of failing.
  */
-async function currentStorageItem(subscriptionId: string): Promise<{ id: string; quantity: number } | null> {
-  const items = await stripe.subscriptionItems.list({ subscription: subscriptionId, limit: 100 });
-  const storage = items.data.filter((item) => isStorageAddonPrice(item.price.id));
-  if (storage.length !== 1) return null;
-  const quantity = storage[0].quantity ?? 0;
-  return { id: storage[0].id, quantity: Number.isSafeInteger(quantity) && quantity > 0 ? quantity : 0 };
+const STRIPE_READ_DEADLINE_MS = 4_000;
+
+/**
+ * The subscription as Stripe holds it NOW, or null when Stripe says it does not exist.
+ * Any other failure throws, so the event is redelivered; the event payload is never a
+ * substitute. The deadline is our own timer because the client's `timeout` only counts
+ * once the socket has connected.
+ */
+async function readSubscriptionNow(subscriptionId: string): Promise<Stripe.Subscription | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      stripe.subscriptions.retrieve(subscriptionId, {}, { timeout: STRIPE_READ_DEADLINE_MS, maxNetworkRetries: 0 }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new Error(`Stripe did not return subscription ${subscriptionId} within ${STRIPE_READ_DEADLINE_MS} ms`)),
+          STRIPE_READ_DEADLINE_MS,
+        );
+      }),
+    ]);
+  } catch (error) {
+    if (error instanceof Stripe.errors.StripeError && error.code === 'resource_missing') return null;
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-async function handleSubscriptionChange(subscription: Stripe.Subscription) {
-  const customerId = subscription.customer as string;
-
-  // Find user by stripe customer ID
-  const user = await db.select()
-    .from(users)
-    .where(eq(users.stripeCustomerId, customerId))
-    .limit(1);
-
-  if (!user.length) {
-    // Don't throw - this could be a race condition where customer was just created
-    // Stripe will send another webhook when the subscription is updated
-    loggers.api.warn('User not found for customer ID, skipping subscription update', { customerId });
-    return;
-  }
-
-  const userId = user[0].id;
-
+/** The mirror columns Stripe owns, read off a live subscription. Throws when it has no plan item or period. */
+function mirrorFieldsFrom(subscription: Stripe.Subscription) {
   // Validate subscription has items before accessing
   const firstItem = subscription.items?.data?.[0];
   if (!firstItem) {
@@ -467,117 +487,60 @@ async function handleSubscriptionChange(subscription: Stripe.Subscription) {
   const planItem = shape
     ? subscription.items.data.find((item) => item.id === shape.planItem.id) ?? firstItem
     : firstItem;
-  const stripePriceId = shape ? shape.planItem.priceId : '';
-  // Re-read even when the snapshot has no storage item: an event from before the item
-  // existed can arrive after the purchase, and must not erase the paid blocks.
-  const storage = shape && isStorageAddonConfigured() ? await currentStorageItem(subscription.id) : null;
-
-  // Derive the tier through the single canonical resolver (subscription-tier-sync.ts):
-  // an entitled (active/trialing) row maps through the price→tier map; anything
-  // else derives to 'free'. The periodic reconciler (reconcile-subscription-tiers
-  // cron) uses this same function across the whole subscriptions table, so there
-  // is exactly one rule for what a subscription state implies about the tier.
-  const subscriptionTier = deriveTierFromSubscriptions(
-    [{ status: subscription.status, stripePriceId }],
-    getPersonalTierFromPrice,
-  ).tier;
 
   // Get period from the plan item (API version 2025-08-27 change)
-  // Use intersection type to safely extend SubscriptionItem with the new fields
-  const itemWithPeriod = planItem as Stripe.SubscriptionItem & {
-    current_period_start: number;
-    current_period_end: number;
-  };
-  const currentPeriodStartTs = itemWithPeriod.current_period_start;
-  const currentPeriodEndTs = itemWithPeriod.current_period_end;
-
-  // Validate dates
-  if (!currentPeriodStartTs || !currentPeriodEndTs) {
-    loggers.api.error('Missing period dates for subscription (checked item-level)', undefined, {
+  const { current_period_start: start, current_period_end: end } = planItem;
+  const currentPeriodStart = new Date(start * 1000);
+  const currentPeriodEnd = new Date(end * 1000);
+  if (!start || !end || isNaN(currentPeriodStart.getTime()) || isNaN(currentPeriodEnd.getTime())) {
+    loggers.api.error('Missing or invalid period dates for subscription (checked item-level)', undefined, {
       subscriptionId: subscription.id,
       itemId: planItem.id,
-      start: currentPeriodStartTs,
-      end: currentPeriodEndTs
+      start,
+      end,
     });
-    throw new Error(`Missing period dates for subscription ${subscription.id}`);
+    throw new Error(`Missing or invalid period dates for subscription ${subscription.id}`);
   }
 
-  const currentPeriodStart = new Date(currentPeriodStartTs * 1000);
-  const currentPeriodEnd = new Date(currentPeriodEndTs * 1000);
+  return {
+    stripePriceId: shape ? shape.planItem.priceId : '',
+    currentPeriodStart,
+    currentPeriodEnd,
+    cancelAtPeriodEnd: subscription.cancel_at_period_end,
+    gifted: subscription.metadata?.type === GIFT_SUBSCRIPTION_METADATA_TYPE,
+    // Grace (blocks paid through period end) and the revision are app-owned: every
+    // app-side change bumps the revision, so a Stripe-side change here can never make
+    // the next app key collide.
+    stripeStorageItemId: shape?.storageItem?.id ?? null,
+    storageBlocks: shape?.storageItem?.quantity ?? 0,
+  };
+}
 
-  if (isNaN(currentPeriodStart.getTime()) || isNaN(currentPeriodEnd.getTime())) {
-    loggers.api.error('Invalid period dates for subscription', undefined, {
-      subscriptionId: subscription.id,
-      startRaw: currentPeriodStartTs,
-      endRaw: currentPeriodEndTs,
-      startParsed: currentPeriodStart.toISOString(),
-      endParsed: currentPeriodEnd.toISOString()
-    });
-    throw new Error(`Invalid period dates for subscription ${subscription.id}`);
-  }
-
-  // Use transaction to ensure subscription and user updates are atomic
-  await db.transaction(async (tx) => {
-    // Shared order with reconciliation, deletion and cutover: user, then mirror.
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
-    // Upsert subscription record
-    const isGifted = subscription.metadata?.type === GIFT_SUBSCRIPTION_METADATA_TYPE;
-    await tx.insert(subscriptions).values({
-      userId,
-      stripeSubscriptionId: subscription.id,
-      stripePriceId,
-      status: subscription.status,
-      currentPeriodStart,
-      currentPeriodEnd,
-      cancelAtPeriodEnd: subscription.cancel_at_period_end,
-      gifted: isGifted,
-      // Clear schedule fields on insert (schedule details set by update-subscription route)
-      stripeScheduleId: subscription.schedule ? String(subscription.schedule) : null,
-      scheduledPriceId: null,
-      scheduledChangeDate: null,
-      stripeStorageItemId: storage?.id ?? null,
-      storageBlocks: storage?.quantity ?? 0,
-    }).onConflictDoUpdate({
-      target: subscriptions.stripeSubscriptionId,
-      set: {
-        stripePriceId,
-        status: subscription.status,
-        currentPeriodStart,
-        currentPeriodEnd,
-        cancelAtPeriodEnd: subscription.cancel_at_period_end,
-        gifted: isGifted,
-        // The storage item as Stripe holds it now. Grace (blocks paid through period
-        // end) and the revision are app-owned: every app-side change bumps the revision,
-        // so a Stripe-side change here can never make the next app key collide.
-        stripeStorageItemId: storage?.id ?? null,
-        storageBlocks: storage?.quantity ?? 0,
-        // Clear schedule fields if schedule was released/completed
-        ...(subscription.schedule === null && {
-          stripeScheduleId: null,
-          scheduledPriceId: null,
-          scheduledChangeDate: null,
-        }),
-        updatedAt: new Date(),
-      }
-    });
-
-    // Update user subscription tier — merged with any App Store plan, so a Stripe event
-    // never demotes a plan the user bought on iOS (one plan, whichever store sold it).
-    await tx.update(users)
-      .set({
-        subscriptionTier: combineTiers(subscriptionTier, await appleEntitledTier(tx, userId, new Date())),
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, userId));
-  });
-
-  // Storage limits are now computed dynamically from subscription tier - no sync needed
-
-  loggers.api.info('Updated subscription for user', { userId, subscriptionTier });
+async function handleSubscriptionChange(subscription: Stripe.Subscription) {
+  await mirrorPersonalSubscription(subscription, { ended: false });
 }
 
 async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
-  const customerId = subscription.customer as string;
+  await mirrorPersonalSubscription(subscription, { ended: true });
+}
+
+/**
+ * Write one personal subscription's mirror row and the person's tier, whatever order
+ * Stripe's events arrive in.
+ *
+ * The event only says WHICH subscription changed (and, for a deletion, that it is over).
+ * Everything written comes from Stripe as it stands now, read AFTER taking the person's
+ * row lock, so of two concurrent webhooks the later writer is also the later reader. A
+ * canceled subscription never comes back in Stripe, so a canceled row stays canceled.
+ *
+ * Lock order, shared with reconciliation: user, then mirror. The mirror row is locked
+ * before the read too, because the storage add-on route changes Stripe under that lock.
+ * NO KEY UPDATE excludes every other tier writer without blocking inserts that merely
+ * reference the user while Stripe answers.
+ */
+async function mirrorPersonalSubscription(event: Stripe.Subscription, { ended }: { ended: boolean }) {
+  const subscriptionId = event.id;
+  const customerId = event.customer as string;
 
   // Find user by stripe customer ID
   const user = await db.select()
@@ -586,37 +549,76 @@ async function handleSubscriptionDeleted(subscription: Stripe.Subscription) {
     .limit(1);
 
   if (!user.length) {
-    // Don't throw - user might have been deleted or this is a test customer
-    loggers.api.warn('User not found for customer ID, skipping subscription deletion', { customerId });
+    // Don't throw - the customer may just have been created (Stripe sends another event
+    // when the subscription is updated), or the user is gone, or it is a test customer
+    loggers.api.warn('User not found for customer ID, skipping subscription event', { customerId });
     return;
   }
 
   const userId = user[0].id;
 
-  // Use transaction to ensure user and subscription updates are atomic
-  await db.transaction(async (tx) => {
-    // Downgrade off the Stripe plan — to free, or to the tier an App Store subscription
-    // still entitles (a Stripe cancellation never takes away a plan bought on iOS).
-    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('update');
-    await tx.update(users)
-      .set({
-        subscriptionTier: await appleEntitledTier(tx, userId, new Date()),
-        updatedAt: new Date(),
-      })
-      .where(eq(users.id, userId));
+  const subscriptionTier = await db.transaction(async (tx) => {
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('no key update');
+    const [stored] = await tx.select({ status: subscriptions.status }).from(subscriptions)
+      .where(eq(subscriptions.stripeSubscriptionId, subscriptionId)).for('update');
 
-    // Mark subscription as canceled
-    await tx.update(subscriptions)
-      .set({
-        status: 'canceled',
-        updatedAt: new Date(),
-      })
-      .where(eq(subscriptions.stripeSubscriptionId, subscription.id));
+    const live = await readSubscriptionNow(subscriptionId);
+    if (!live) {
+      // Stripe keeps canceled subscriptions readable, so this is not an ordinary
+      // cancellation. Retrying cannot make it exist, and nothing backs a paid plan.
+      loggers.api.error('Stripe has no such subscription; any mirrored row is marked canceled', undefined, { subscriptionId, userId });
+    }
+
+    const isOver = !live || ended || stored?.status === 'canceled' || live.status === 'canceled';
+    // A finished subscription Stripe no longer describes in full still ends here: throwing
+    // would redeliver it forever while the row keeps granting the plan.
+    if (live && !(isOver && !live.items?.data?.length)) {
+      const fields = { ...mirrorFieldsFrom(live), status: isOver ? 'canceled' : live.status };
+      await tx.insert(subscriptions).values({
+        userId,
+        stripeSubscriptionId: subscriptionId,
+        ...fields,
+        // Clear schedule fields on insert (schedule details set by update-subscription route)
+        stripeScheduleId: live.schedule ? String(live.schedule) : null,
+        scheduledPriceId: null,
+        scheduledChangeDate: null,
+      }).onConflictDoUpdate({
+        target: subscriptions.stripeSubscriptionId,
+        set: {
+          ...fields,
+          // Clear schedule fields if schedule was released/completed
+          ...(live.schedule === null && {
+            stripeScheduleId: null,
+            scheduledPriceId: null,
+            scheduledChangeDate: null,
+          }),
+          updatedAt: new Date(),
+        },
+      });
+    } else {
+      await tx.update(subscriptions)
+        .set({ status: 'canceled', updatedAt: new Date() })
+        .where(eq(subscriptions.stripeSubscriptionId, subscriptionId));
+    }
+
+    // The tier follows ALL of the person's rows, through the resolver the periodic
+    // reconciler uses, so ending one subscription keeps a plan another still grants. It is
+    // merged with any App Store plan: one plan, whichever store sold it.
+    const rows = await tx.select({ status: subscriptions.status, stripePriceId: subscriptions.stripePriceId })
+      .from(subscriptions).where(eq(subscriptions.userId, userId));
+    const tier = combineTiers(
+      deriveTierFromSubscriptions(rows, getPersonalTierFromPrice).tier,
+      await appleEntitledTier(tx, userId, new Date()),
+    );
+    await tx.update(users)
+      .set({ subscriptionTier: tier, updatedAt: new Date() })
+      .where(eq(users.id, userId));
+    return tier;
   });
 
   // Storage limits are now computed dynamically from subscription tier - no sync needed
 
-  loggers.api.info('Downgraded user to free tier', { userId });
+  loggers.api.info('Mirrored subscription for user', { userId, subscriptionTier });
 }
 
 async function fundCreditCheckout(event: Stripe.CheckoutSessionCompletedEvent | Stripe.CheckoutSessionAsyncPaymentSucceededEvent) {

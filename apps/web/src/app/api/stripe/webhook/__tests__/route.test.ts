@@ -3,7 +3,7 @@ import type Stripe from 'stripe';
 import { stripeConfig } from '@/lib/stripe-config';
 
 // Mock Stripe - use vi.hoisted to ensure mocks are available before vi.mock
-const { mockStripeWebhooksConstructEvent, mockListLineItems, StripeError, mockGetPersonalTierFromPrice, mockSubscriptionItemsList, storageAddon } = vi.hoisted(() => {
+const { mockStripeWebhooksConstructEvent, mockListLineItems, StripeError, mockGetPersonalTierFromPrice, mockSubscriptionsRetrieve } = vi.hoisted(() => {
   const StripeError = class extends Error {
     constructor(message: string) {
       super(message);
@@ -15,28 +15,17 @@ const { mockStripeWebhooksConstructEvent, mockListLineItems, StripeError, mockGe
     mockListLineItems: vi.fn(),
     StripeError,
     mockGetPersonalTierFromPrice: vi.fn((priceId: string) => priceId === 'price_pro' ? 'pro' : 'free'),
-    mockSubscriptionItemsList: vi.fn(),
-    /** The storage add-on price as the webhook sees it; '' = not sold (the default). */
-    storageAddon: { priceId: '' },
+    mockSubscriptionsRetrieve: vi.fn(),
   };
 });
 
 const mockAlertOperators = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/observability/operator-alert', () => ({ alertOperators: mockAlertOperators }));
 
-vi.mock('@/lib/stripe/price-config', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/stripe/price-config')>();
-  return {
-    ...actual,
-    isStorageAddonConfigured: () => storageAddon.priceId !== '',
-    isStorageAddonPrice: (priceId: string | null | undefined) => !!priceId && priceId === storageAddon.priceId,
-  };
-});
-
 vi.mock('@/lib/stripe', () => ({
   stripe: {
     invoices: { listLineItems: mockListLineItems },
-    subscriptionItems: { list: mockSubscriptionItemsList },
+    subscriptions: { retrieve: mockSubscriptionsRetrieve },
     webhooks: {
       constructEvent: mockStripeWebhooksConstructEvent,
     },
@@ -63,7 +52,12 @@ const mockDeleteWhere = vi.fn();
 vi.mock('@pagespace/db/db', () => {
   // Create a mock transaction function
   const mockTx = {
-    select: vi.fn(() => ({ from: () => ({ where: () => ({ for: async () => [{ id: 'user_123' }] }) }) })),
+    // Locked reads (user, stored mirror row) find nothing stored; the plain read of the
+    // person's rows sees what this transaction inserted.
+    select: vi.fn(() => ({ from: () => ({ where: () => Object.assign(
+      Promise.resolve(mockTxInsertValues.mock.calls.map(([row]) => row)),
+      { for: async () => [] },
+    ) }) })),
     insert: vi.fn(() => ({
       values: mockTxInsertValues.mockReturnValue({
         onConflictDoUpdate: mockTxInsertOnConflictDoUpdate,
@@ -99,9 +93,7 @@ vi.mock('@pagespace/db/db', () => {
       delete: vi.fn(() => ({
         where: mockDeleteWhere,
       })),
-      transaction: vi.fn(async (callback: (tx: typeof mockTx) => Promise<void>) => {
-        await callback(mockTx);
-      }),
+      transaction: vi.fn(async (callback: (tx: typeof mockTx) => Promise<unknown>) => callback(mockTx)),
     },
   };
 });
@@ -354,6 +346,8 @@ describe('POST /api/stripe/webhook', () => {
     mockUpdateReturning.mockResolvedValue([{ id: 'evt_test' }]);
     mockDeleteWhere.mockResolvedValue(undefined);
     mockApplyStripeFunding.mockResolvedValue(undefined);
+    // Unless a test says otherwise, Stripe holds exactly what the event carries.
+    mockSubscriptionsRetrieve.mockImplementation(async () => mockStripeWebhooksConstructEvent.mock.results.at(-1)?.value.data.object);
   });
 
   describe('Signature Verification', () => {
@@ -578,6 +572,20 @@ describe('POST /api/stripe/webhook', () => {
       expect(mockDeleteWhere).toHaveBeenCalledWith(expect.objectContaining({ value: event.id }));
     });
 
+    it('given the claim cannot be released after a failure, should leave it unprocessed so its lease lets a redelivery in', async () => {
+      const event = mockStripeEvent('customer.subscription.updated', mockSubscription());
+      mockStripeWebhooksConstructEvent.mockReturnValue(event);
+      mockSubscriptionsRetrieve.mockRejectedValueOnce(new Error('Stripe unavailable'));
+      mockDeleteWhere.mockRejectedValueOnce(new Error('connection dropped'));
+      const request = new Request('https://example.com/api/stripe/webhook', {
+        method: 'POST', body: JSON.stringify(event), headers: { 'stripe-signature': 'valid_signature' },
+      }) as unknown as import('next/server').NextRequest;
+      expect((await POST(request)).status).toBe(500);
+      expect(mockUpdateSet).toHaveBeenCalledWith({ error: 'Stripe unavailable' });
+      expect(mockUpdateSet).not.toHaveBeenCalledWith(expect.objectContaining({ processedAt: expect.anything() }));
+      expect(mockTxInsertValues).not.toHaveBeenCalled();
+    });
+
     it('SEAT-2 (partial) a retired personal Business subscription cannot retain paid entitlement', async () => {
       const subscription = mockSubscription({ priceAmount: 10000, priceId: 'price_retired_business' });
       const event = mockStripeEvent('customer.subscription.updated', subscription);
@@ -746,36 +754,39 @@ describe('POST /api/stripe/webhook', () => {
     });
 
     describe('storage add-on mirror', () => {
-      afterEach(() => { storageAddon.priceId = ''; });
+      beforeEach(() => { stripeConfig.storageAddonPriceId = 'price_storage'; });
+      afterEach(() => { stripeConfig.storageAddonPriceId = ''; });
 
-      it('given a stale snapshot without the storage item, should mirror the item Stripe holds now instead of erasing it', async () => {
-        storageAddon.priceId = 'price_storage';
-        mockSubscriptionItemsList.mockResolvedValue({ data: [
-          { id: 'si_123', price: { id: 'price_pro' }, quantity: 1 },
-          { id: 'si_storage', price: { id: 'price_storage' }, quantity: 2 },
-        ] });
+      const withStorage = (quantity: number) => {
         const subscription = mockSubscription({ priceId: 'price_pro' });
+        const [plan] = subscription.items.data;
+        subscription.items.data.push({ ...plan, id: 'si_storage', price: { ...plan.price, id: 'price_storage' }, quantity });
+        return subscription;
+      };
+      const deliver = async (subscription: Stripe.Subscription) => {
         const event = mockStripeEvent('customer.subscription.updated', subscription);
         mockStripeWebhooksConstructEvent.mockReturnValue(event);
-        const response = await POST(new Request('https://example.com/api/stripe/webhook', {
+        return POST(new Request('https://example.com/api/stripe/webhook', {
           method: 'POST', body: JSON.stringify(event), headers: { 'stripe-signature': 'valid_signature' },
         }) as import('next/server').NextRequest);
-        expect(response.status).toBe(200);
-        expect(mockSubscriptionItemsList).toHaveBeenCalledWith({ subscription: 'sub_123', limit: 100 });
+      };
+
+      it('given a stale snapshot without the storage item, should mirror the item Stripe holds now instead of erasing it', async () => {
+        mockSubscriptionsRetrieve.mockResolvedValueOnce(withStorage(2));
+        expect((await deliver(mockSubscription({ priceId: 'price_pro' }))).status).toBe(200);
+        expect(mockSubscriptionsRetrieve).toHaveBeenCalledWith('sub_123', {}, { timeout: 4_000, maxNetworkRetries: 0 });
         expect(mockTxInsertOnConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({
           set: expect.objectContaining({ stripePriceId: 'price_pro', stripeStorageItemId: 'si_storage', storageBlocks: 2 }),
         }));
         expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ subscriptionTier: 'pro' }));
       });
 
-      it('given the add-on is not sold, should not call Stripe for storage', async () => {
-        const subscription = mockSubscription({ priceId: 'price_pro' });
-        const event = mockStripeEvent('customer.subscription.updated', subscription);
-        mockStripeWebhooksConstructEvent.mockReturnValue(event);
-        await POST(new Request('https://example.com/api/stripe/webhook', {
-          method: 'POST', body: JSON.stringify(event), headers: { 'stripe-signature': 'valid_signature' },
-        }) as import('next/server').NextRequest);
-        expect(mockSubscriptionItemsList).not.toHaveBeenCalled();
+      it('given a stale snapshot with a storage item Stripe no longer holds, should mirror none', async () => {
+        mockSubscriptionsRetrieve.mockResolvedValueOnce(mockSubscription({ priceId: 'price_pro' }));
+        expect((await deliver(withStorage(2))).status).toBe(200);
+        expect(mockTxInsertOnConflictDoUpdate).toHaveBeenCalledWith(expect.objectContaining({
+          set: expect.objectContaining({ stripePriceId: 'price_pro', stripeStorageItemId: null, storageBlocks: 0 }),
+        }));
       });
     });
 

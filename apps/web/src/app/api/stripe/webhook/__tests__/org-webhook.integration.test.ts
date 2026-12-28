@@ -39,6 +39,7 @@ import { reconcileSubscriptionTiers } from '@pagespace/lib/billing/subscription-
 import { getPersonalTierFromPrice } from '@/lib/stripe/price-config';
 import { TIER_PLAN_LIMITS } from '@pagespace/lib/billing/subscription-tiers';
 import { stripeConfig } from '@/lib/stripe-config';
+import { stripe as appStripe } from '@/lib/stripe';
 import { provisionOrgSubscription, type OrgBillingDeps, type OrgBillingStripe } from '@/lib/org-billing/org-subscription';
 import { FakeOrgStripe } from '@/lib/org-billing/__tests__/fake-org-stripe';
 import { WALLET_LEG_INVARIANT_GUC, expectWalletLegInvariant, installWalletLegInvariantTrigger } from '@pagespace/lib/test/wallet-leg-invariant';
@@ -212,6 +213,11 @@ async function seedDriveWallet(orgId: string, poolId: string, topupCents: number
   });
 }
 
+/** The personal path re-reads the subscription; `subscription` is what Stripe holds, as the test mutates it. */
+function stripeHoldsPersonal(subscription: { id: string }): void {
+  vi.spyOn(appStripe.subscriptions, 'retrieve').mockImplementation((async () => structuredClone(subscription)) as never);
+}
+
 function setStripeStatus(org: Org, status: string): void {
   const sub = org.stripe.subscriptions.get(org.subscriptionId);
   if (!sub) throw new Error('no fake subscription');
@@ -279,6 +285,7 @@ describe('Stripe webhook — org routing, idempotency, lapse (real Postgres, in-
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     fakeHolder.current = null;
   });
 
@@ -931,6 +938,7 @@ describe('Stripe webhook — org routing, idempotency, lapse (real Postgres, in-
       metadata: {}, schedule: null, cancel_at_period_end: false,
       items: { data: [{ id: 'si_lock', price: { id: stripeConfig.priceIds.pro }, current_period_start: 1_800_000_000, current_period_end: 1_802_592_000 }] },
     };
+    stripeHoldsPersonal(subscription);
     expect(await deliver(eventPayload('customer.subscription.created', subscription))).toBe(200);
     let delivery: Promise<number> | undefined;
     try {
@@ -966,6 +974,7 @@ describe('Stripe webhook — org routing, idempotency, lapse (real Postgres, in-
         current_period_start: 1_800_000_000, current_period_end: 1_802_592_000,
       }] },
     };
+    stripeHoldsPersonal(subscription);
     expect(await deliver(eventPayload('customer.subscription.created', subscription))).toBe(200);
     if (extraItem) subscription.items.data.push({ ...subscription.items.data[0], id: 'si_extra', price: { id: 'price_unknown_replacement' } });
     else subscription.items.data[0].price.id = 'price_unknown_replacement';
