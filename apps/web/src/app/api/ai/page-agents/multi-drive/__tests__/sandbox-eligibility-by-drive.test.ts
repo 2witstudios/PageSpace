@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { computeSandboxEligibilityByDrive, membershipRowsOf, resolveEditableDriveIds } from '../sandbox-eligibility-by-drive';
+import { computeSandboxEligibilityByDrive, findDrivesWithoutEnvironmentPlan, membershipRowsOf, resolveEditableDriveIds } from '../sandbox-eligibility-by-drive';
 import type { DriveRelationship } from '@pagespace/lib/permissions/drive-relationship';
 
 /** An actor who can edit everywhere it matters — the default for payer-tier-focused cases. */
@@ -283,5 +283,35 @@ describe("a free owner's HOME drive", () => {
     vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', value);
     expect(eligibility('free')).toBe(false);
     expect(eligibility('pro')).toBe(true);
+  });
+});
+
+describe('findDrivesWithoutEnvironmentPlan', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const freeOwned = { id: 'drive-free', ownerId: 'owner-free', orgId: null };
+  const proOwned = { id: 'drive-pro', ownerId: 'owner-pro', orgId: null };
+  const owners = [{ id: 'owner-free', subscriptionTier: 'free' }, { id: 'owner-pro', subscriptionTier: 'pro' }];
+
+  it("follows each drive's owner, so a Free member of a Pro drive is not held back by their own plan", async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'cloud');
+    expect(await findDrivesWithoutEnvironmentPlan([freeOwned, proOwned], owners, new Set())).toEqual(new Set(['drive-free']));
+  });
+
+  it("does not change for Home: Free includes the Home environment, not making another beside it", async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'cloud');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    expect(await findDrivesWithoutEnvironmentPlan([freeOwned], owners, new Set())).toEqual(new Set(['drive-free']));
+  });
+
+  it("follows the org's plan in an org drive, and leaves a lapsed org to the create's own refusal", async () => {
+    vi.stubEnv('DEPLOYMENT_MODE', 'cloud');
+    const orgDrives = [{ ...freeOwned, id: 'paid', orgId: 'org-paid' }, { ...freeOwned, id: 'lapsed', orgId: 'org-lapsed' }];
+    expect(await findDrivesWithoutEnvironmentPlan(orgDrives, owners, new Set(['org-lapsed']))).toEqual(new Set());
+  });
+
+  it.each(['tenant', 'onprem'])('names no drive on a %s installation, which has no plans', async (mode) => {
+    vi.stubEnv('DEPLOYMENT_MODE', mode);
+    expect(await findDrivesWithoutEnvironmentPlan([freeOwned, proOwned], owners, new Set())).toEqual(new Set());
   });
 });

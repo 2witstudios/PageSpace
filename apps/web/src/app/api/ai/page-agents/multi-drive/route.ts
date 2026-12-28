@@ -11,7 +11,7 @@ import { isCodeExecutionEnabled } from '@pagespace/lib/services/sandbox/can-run-
 import { isLocalEnvsEnabled } from '@pagespace/lib/services/drive-envs/local-envs-enabled';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { computeSandboxEligibilityByDrive, membershipRowsOf, resolveEditableDriveIds } from './sandbox-eligibility-by-drive';
+import { computeSandboxEligibilityByDrive, findDrivesWithoutEnvironmentPlan, membershipRowsOf, resolveEditableDriveIds } from './sandbox-eligibility-by-drive';
 import { canAdministerDrive } from '@pagespace/lib/permissions/drive-relationship';
 import { loadDriveRelationships } from '@pagespace/lib/permissions/drive-relationship-loader';
 import { isOrgActive } from '@pagespace/lib/organizations/status';
@@ -118,6 +118,7 @@ export async function GET(request: Request) {
       { userId, editableDriveIds, codeExecutionEnabled: isCodeExecutionEnabled() },
       lapsedOrgIds,
     );
+    const drivesWithoutEnvironmentPlan = await findDrivesWithoutEnvironmentPlan(accessibleDrives, ownerRows, lapsedOrgIds);
 
     let totalAgentCount = 0;
     const agentsByDrive: {
@@ -131,6 +132,8 @@ export async function GET(request: Request) {
       /** The payer's plan covers only the Home env here: no ephemeral sandbox and no other environment. */
       sandboxHomeOnly?: boolean;
       canCreateEnvironment?: boolean;
+      /** The payer's plan allows no environment to be created here, cloud or a connected computer. */
+      environmentsNeedPro?: boolean;
       /** Kept for clients that read this flag from the agent directory. */
       localEnvsEnabled: boolean;
     }[] = [];
@@ -229,6 +232,7 @@ export async function GET(request: Request) {
           agents: accessibleAgentsInDrive,
           sandboxEligible: Boolean(sandboxEligibleByDrive.get(drive.id)),
           ...(sandboxEligibleByDrive.get(drive.id) === 'home' && { sandboxHomeOnly: true }),
+          ...(drivesWithoutEnvironmentPlan.has(drive.id) && { environmentsNeedPro: true }),
           ...(auth.tokenType === 'session' && {
             canCreateEnvironment: relationship ? canAdministerDrive(relationship) : false,
           }),
