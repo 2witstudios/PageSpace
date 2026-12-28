@@ -15,9 +15,10 @@
  *
  * THE COST OF THAT SHAPE IS REAL AND DELIBERATE: with no replay cache on the
  * metered tier, EVERY request to a published app — every asset, not just the
- * document — pays one hop to the web app plus, for a servable metered app, three
- * single-row indexed reads: the `published_apps` lookup, the payer's tier, and
- * the payer's funded balance. No aggregates: `hasSpendableBalance` deliberately
+ * document — pays one hop to the web app plus, for a servable metered app, a few
+ * single-row indexed reads: the `published_apps` lookup, the drive's payer and their
+ * tier, whether that payer is an agent whose owner pays (and the owner's tier), and
+ * the funded balance. No aggregates: `hasSpendableBalance` deliberately
  * does NOT go through `getCreditBalance`, which would add a `SUM` over active
  * `credit_holds` whose result the gate discards. A refusal costs fewer — an app
  * refused on status alone never reaches the ledger at all.

@@ -27,7 +27,8 @@ import {
   type SandboxActorContext,
   type SandboxRunDeps,
 } from '../tool-runners';
-import type { ComputeCharge } from '../../../billing/compute-charge';
+import { TOO_MANY_RUNS_MESSAGE, type ComputeCharge } from '../../../billing/compute-charge';
+import { SandboxCommandTimeoutError, SandboxOutputLimitError } from '../sandbox-client/operation-errors';
 import type { ExecutableSandbox, SandboxRunResult } from '../sandbox-client/types';
 import type { CodeExecutionAuditInput } from '../audit';
 import { SANDBOX_ROOT } from '../sandbox-paths';
@@ -1770,12 +1771,13 @@ function makeBilling(over: Partial<SandboxRunDeps['billing']> = {}): {
  * the session/surface DIVERGE override this explicitly instead of ctx.
  */
 function makeBillingSession(
-  over: Partial<{ workspaceId: string; driveId: string | null; ownerId: string }> = {},
+  over: Partial<{ workspaceId: string; driveId: string | null; ownerId: string; ownComputer: boolean }> = {},
 ): NonNullable<SandboxRunDeps['resolveBillingSession']> {
   return async (ctx) => ({
     workspaceId: over.workspaceId ?? 'ws-1',
     driveId: over.driveId !== undefined ? over.driveId : (ctx.driveId ?? null),
     ownerId: over.ownerId ?? ctx.tenantId,
+    ...(over.ownComputer && { ownComputer: true }),
   });
 }
 
@@ -1859,6 +1861,18 @@ describe('runBashInSandbox — machine billing (Terminal Epic 3)', () => {
 
     expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
     expect(errors[0][1]).toMatchObject({ cause: 'unclassified' });
+  });
+
+  it("on a person's own computer, holds and charges nothing for a command or a file, and still takes and returns the run's slot", async () => {
+    const billed = makeBilling({ gate: async () => ({ allowed: false, reason: 'out_of_credits' }) });
+    const { deps } = makeDeps({ billing: billed.billing, resolveBillingSession: makeBillingSession({ ownComputer: true }) });
+    const acquireSlot = vi.spyOn(deps.quota, 'acquireSlot');
+    const releaseSlot = vi.spyOn(deps.quota, 'releaseSlot');
+    expect(await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps })).toMatchObject({ success: true });
+    expect(await writeSandboxFile({ path: 'a.txt', content: 'x', ctx: makeCtx(), deps })).toMatchObject({ success: true });
+    expect({ charges: billed.resolveChargeCalls, usage: billed.trackUsageCalls, released: billed.releaseHoldCalls }).toEqual({ charges: [], usage: [], released: [] });
+    expect(acquireSlot).toHaveBeenCalledTimes(2);
+    expect(releaseSlot).toHaveBeenCalledTimes(2);
   });
 
   it('places a hold BEFORE the machine is acquired, keyed to the payer resolved from the SESSION', async () => {
@@ -3197,3 +3211,50 @@ describe('a LOCAL environment\'s two refusals stay distinguishable all the way t
   );
 });
 
+describe('runBashInSandbox — a run that is cut off', () => {
+  /** A run that takes `seconds` and then fails with `error`. */
+  function failingAfter(seconds: number, error: Error, over: Parameters<typeof makeBilling>[0] = {}) {
+    let now = NOW.getTime();
+    const billed = makeBilling(over);
+    const sandbox = makeSandbox({
+      runCommand: async () => {
+        now += seconds * 1000;
+        throw error;
+      },
+    });
+    const { deps } = makeDeps({
+      billing: billed.billing,
+      resolveBillingSession: makeBillingSession({ ownerId: 'owner-42', driveId: 'd1', workspaceId: 'ws-1' }),
+      reconnect: async () => sandbox,
+      now: () => new Date(now),
+    });
+    return { ...billed, run: () => runBashInSandbox({ command: 'sleep 999', ctx: makeCtx(), deps }) };
+  }
+
+  it.each([
+    ['its time limit', new SandboxCommandTimeoutError(120_000, true), 'execution_timeout'],
+    ['its output limit', new SandboxOutputLimitError(1024), 'output_limit'],
+  ])('at %s, is charged once from its start until the cut, on the hold it already has', async (_limit, error, reason) => {
+    const { run, trackUsageCalls, releaseHoldCalls } = failingAfter(120, error);
+    expect(await run()).toMatchObject({ success: false, reason });
+    expect(trackUsageCalls).toEqual([
+      { charge: { kind: 'user', userId: 'owner-42' }, holdId: 'hold-1', activeSeconds: 120, pageId: undefined, driveId: 'd1', workspaceId: 'ws-1' },
+    ]);
+    expect(releaseHoldCalls).toEqual([]);
+  });
+
+  it.each([
+    ['whose time ran out before it started', new SandboxCommandTimeoutError(120_000, false), 'execution_timeout'],
+    ['whose connection was lost', new Error('socket closed'), 'execution_uncertain'],
+  ])('%s, is not charged and its hold is released', async (_what, error, reason) => {
+    const { run, trackUsageCalls, releaseHoldCalls } = failingAfter(120, error);
+    expect(await run()).toMatchObject({ success: false, reason });
+    expect(trackUsageCalls).toEqual([]);
+    expect(releaseHoldCalls).toEqual(['hold-1']);
+  });
+
+  it('refused because too many runs are open, says that and not that credits are missing', async () => {
+    const { run } = failingAfter(0, new Error('never runs'), { gate: async () => ({ allowed: false, reason: 'too_many_in_flight' }) });
+    expect(await run()).toMatchObject({ success: false, reason: 'concurrency_limit', error: TOO_MANY_RUNS_MESSAGE });
+  });
+});

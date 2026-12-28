@@ -665,8 +665,8 @@ const shellIoDeps = {
   // WAL-2: typing on someone's behalf runs compute as them — their cap, their window.
   claimBillingWindow: async (session: TerminalSession, userId: string) => {
     const billing = shellSessionDeps.billing;
-    if (!billing) return true;
-    return (await claimBillingWindow(billing, agentTerminalSessionMap, session, userId, pgWindowClaimLock)).ok;
+    if (!billing) return { ok: true };
+    return claimBillingWindow(billing, agentTerminalSessionMap, session, userId, pgWindowClaimLock);
   },
   // Review #2761: a window this send restarted is re-gated at once, never left unheld.
   regateResumedWindow: (session: TerminalSession) => {

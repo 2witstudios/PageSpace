@@ -24,6 +24,7 @@ import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { agentIdentities } from '@pagespace/db/schema/agent-identities';
+import { machineActivity } from '@pagespace/db/schema/machine-activity';
 import { factories } from '@pagespace/db/test/factories';
 import { requireDb } from '@pagespace/db/test/require-db';
 import { canConsumeAI, resolveEntitlementTier } from '../credit-gate';
@@ -32,6 +33,12 @@ import { PERSONAL_SPEND, driveSpend } from '../spend-target';
 import { listSpendChoices } from '../spend-resolution';
 import { getOwnCreditsBalance } from '../own-credits-balance';
 import { getCreditBalance } from '../credit-balance';
+import { computeSettleWalletId, holdMatchesCharge } from '../compute-gate';
+import { defaultSandboxBillingDeps } from '../../services/sandbox/sandbox-billing';
+import { defaultAppBillingDeps } from '../../services/app-hosting/app-billing';
+import { chargeActivity, gateActivity } from '../../services/sandbox/activity/activity-charge';
+import { defaultReconcileSandboxStorageDeps } from '../../services/sandbox/sandbox-storage-billing';
+import { withMachineBilling, type SandboxActorContext, type SandboxRunDeps } from '../../services/sandbox/tool-runners';
 
 let dbAvailable = false;
 const originalMode = process.env.DEPLOYMENT_MODE;
@@ -265,5 +272,137 @@ describe("owner pays — what a claimed agent is SHOWN is its owner's own credit
     expect(unclaimedBalance.billedTo).toBeNull();
     const [own] = await listSpendChoices(unclaimed, null);
     expect(own).toMatchObject({ source: 'own_credits', remainingCents: 0, label: 'Your credits' });
+  });
+
+  it("tells an agent whose owner pays that too many runs are open, and that credits are gone only when the owner's are", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId } = await seedOwner('pro');
+    const agentId = await seedAgent(ownerId);
+    await seedAgentBareWallet(agentId);
+    const charge = { kind: 'user' as const, userId: agentId };
+    let refused = await defaultSandboxBillingDeps.gate({ charge });
+    for (let open = 0; refused.allowed && open < 100; open += 1) refused = await defaultSandboxBillingDeps.gate({ charge });
+    expect(refused).toMatchObject({ allowed: false, reason: 'too_many_in_flight' });
+
+    await db.update(wallets).set({ topupRemainingCents: 0 }).where(eq(wallets.id, ownerWalletId));
+    expect(await defaultSandboxBillingDeps.gate({ charge })).toMatchObject({ allowed: false, reason: 'out_of_credits' });
+  });
+});
+
+describe('machine time of an agent whose owner pays (real gate and settle)', () => {
+  const HOUR = 3_600;
+
+  async function seed() {
+    const { ownerId, ownerWalletId } = await seedOwner('pro');
+    const agentId = await seedAgent(ownerId);
+    await seedAgentBareWallet(agentId);
+    return { ownerId, ownerWalletId, agentId, charge: { kind: 'user' as const, userId: agentId } };
+  }
+
+  const usageOf = (agentId: string) =>
+    db.select({ id: aiUsageLogs.id, walletId: aiUsageLogs.walletId }).from(aiUsageLogs).where(eq(aiUsageLogs.userId, agentId));
+  const holdsOf = (agentId: string) => db.select({ id: creditHolds.id }).from(creditHolds).where(eq(creditHolds.userId, agentId));
+
+  it.each([
+    ['a command or terminal', defaultSandboxBillingDeps.gate, (charge: { kind: 'user'; userId: string }, holdId?: string) =>
+      defaultSandboxBillingDeps.trackUsage({ charge, holdId, activeSeconds: HOUR })],
+    ['a published app', defaultAppBillingDeps.gate, (charge: { kind: 'user'; userId: string }, holdId?: string) =>
+      defaultAppBillingDeps.trackUsage({ charge, holdId, activeSeconds: HOUR, driveId: 'drive-none', publishedAppId: 'app-none' })],
+  ])("%s settles once, on the owner's wallet its hold is on, and never touches the agent's", async (_what, gate, settle) => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId, agentId, charge } = await seed();
+    const agentBefore = await walletOf(agentId);
+    const held = await gate({ charge });
+    if (!held.allowed) throw new Error('the gate refused');
+    expect(await holdMatchesCharge({ holdId: held.holdId ?? '', charge })).toBe(true);
+
+    expect(await settle(charge, held.holdId)).toEqual({ persisted: true, creditsSettled: true });
+
+    expect((await usageOf(agentId)).map((row) => row.walletId)).toEqual([ownerWalletId]);
+    expect((await walletOf(ownerId))?.topup).toBeLessThan(OWNER_TOPUP_CENTS);
+    expect(await walletOf(agentId)).toEqual(agentBefore);
+    expect(await holdsOf(agentId)).toEqual([]);
+  });
+
+  it('a window without a hold settles on the owner too', async () => {
+    if (!dbAvailable) return;
+    const { ownerWalletId, agentId, charge } = await seed();
+    expect(await defaultSandboxBillingDeps.trackUsage({ charge, activeSeconds: HOUR })).toEqual({ persisted: true, creditsSettled: true });
+    expect((await usageOf(agentId)).map((row) => row.walletId)).toEqual([ownerWalletId]);
+  });
+
+  it("preview time, settled later without its hold, and storage are the owner's too", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, ownerWalletId, agentId, charge } = await seed();
+    const agentBefore = await walletOf(agentId);
+    const held = await gateActivity(charge, 5);
+    if (!held.allowed) throw new Error('the gate refused');
+    expect(held.walletId).toBe(ownerWalletId);
+    await releaseHold(held.holdId ?? '');
+
+    const to = new Date();
+    const from = new Date(to.getTime() - HOUR * 1000);
+    const [row] = await db.insert(machineActivity)
+      .values({ kind: 'preview', machine: `m-${agentId}`, holderKind: 'session', holderId: 'ws-none', userId: agentId, startedAt: from, lastSeenAt: to })
+      .returning();
+    expect(await chargeActivity(row, { from, to }, HOUR * 1000)).toBe('charged');
+    expect(await defaultReconcileSandboxStorageDeps.chargeStorage({ charge, subjectKind: 'session', subjectId: 'ws-none', costDollars: 1, gbMonths: 1 }))
+      .toEqual({ persisted: true, creditsSettled: true });
+
+    expect((await usageOf(agentId)).map((usage) => usage.walletId)).toEqual([ownerWalletId, ownerWalletId]);
+    expect((await walletOf(ownerId))?.topup).toBeLessThan(OWNER_TOPUP_CENTS);
+    expect(await walletOf(agentId)).toEqual(agentBefore);
+  });
+
+  it('a window whose agent left its owner midway settles on the wallet it was held on, and the next one does not', async () => {
+    if (!dbAvailable) return;
+    const { ownerWalletId, agentId, charge } = await seed();
+    const held = await defaultSandboxBillingDeps.gate({ charge });
+    if (!held.allowed) throw new Error('the gate refused');
+    await db.update(agentIdentities).set({ revokedAt: new Date() }).where(eq(agentIdentities.userId, agentId));
+
+    expect(await computeSettleWalletId(charge, held.holdId)).toBe(ownerWalletId);
+    expect(await computeSettleWalletId(charge)).toBe((await walletOf(agentId))?.id);
+    expect(await defaultSandboxBillingDeps.trackUsage({ charge, holdId: held.holdId, activeSeconds: HOUR })).toEqual({ persisted: true, creditsSettled: true });
+    expect((await usageOf(agentId)).map((row) => row.walletId)).toEqual([ownerWalletId]);
+  });
+
+  it("someone else's hold is still refused: nothing is written and neither wallet is charged", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, agentId, charge } = await seed();
+    const other = await seedOwner('pro');
+    const held = await defaultSandboxBillingDeps.gate({ charge });
+    if (!held.allowed) throw new Error('the gate refused');
+    const settle = await defaultSandboxBillingDeps.trackUsage({ charge: { kind: 'user', userId: other.ownerId }, holdId: held.holdId, activeSeconds: HOUR });
+    expect(settle).toEqual({ persisted: false, creditsSettled: false });
+    expect([...(await usageOf(agentId)), ...(await usageOf(other.ownerId))]).toEqual([]);
+    expect([(await walletOf(ownerId))?.topup, (await walletOf(other.ownerId))?.topup]).toEqual([OWNER_TOPUP_CENTS, OWNER_TOPUP_CENTS]);
+  });
+
+  it("a tool run is charged on a machine of ours and not on a person's own computer", async () => {
+    if (!dbAvailable) return;
+    const { ownerId, agentId } = await seed();
+    let now = Date.now();
+    const deps = (ownComputer: boolean) => ({
+      billing: defaultSandboxBillingDeps,
+      resolveBillingSession: async () => ({ workspaceId: 'ws-none', driveId: null, ownerId: agentId, ownComputer }),
+      now: () => new Date((now += HOUR * 1000)),
+    }) as Pick<SandboxRunDeps, 'billing' | 'resolveBillingSession' | 'now'> as SandboxRunDeps;
+    const ctx: SandboxActorContext = { userId: agentId, tenantId: agentId, conversationId: 'conv-none', actorEmail: 'agent@example.test', tier: 'pro' };
+    let heldDuring = -1;
+    const run = async () => {
+      heldDuring = (await holdsOf(agentId)).length;
+      return { success: true as const };
+    };
+
+    expect(await withMachineBilling(ctx, deps(true), run)).toEqual({ success: true });
+    expect(heldDuring).toBe(0);
+    expect(await usageOf(agentId)).toEqual([]);
+    expect((await walletOf(ownerId))?.topup).toBe(OWNER_TOPUP_CENTS);
+
+    expect(await withMachineBilling(ctx, deps(false), run)).toEqual({ success: true });
+    expect(heldDuring).toBe(1);
+    expect(await usageOf(agentId)).toHaveLength(1);
+    expect(await holdsOf(agentId)).toEqual([]);
   });
 });

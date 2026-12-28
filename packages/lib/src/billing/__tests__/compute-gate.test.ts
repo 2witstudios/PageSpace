@@ -16,7 +16,9 @@ const gate = vi.hoisted(() => ({
   hasSpendableOrgPool: vi.fn(),
 }));
 vi.mock('../credit-gate', () => gate);
-const consume = vi.hoisted(() => ({ holdWalletId: vi.fn() }));
+const resolveOwnCreditsPayer = vi.hoisted(() => vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })));
+vi.mock('../agent-billing-owner', () => ({ resolveOwnCreditsPayer }));
+const consume = vi.hoisted(() => ({ holdWalletId: vi.fn(), personalHoldWalletId: vi.fn() }));
 vi.mock('../credit-consume', () => consume);
 vi.mock('../personal-wallet', () => ({ ensurePersonalRootWalletId: vi.fn(async (_db: unknown, userId: string) => `root-of-${userId}`) }));
 
@@ -31,9 +33,11 @@ function tierRow(tier: string | null) {
 }
 
 beforeEach(() => {
+  resolveOwnCreditsPayer.mockReset().mockImplementation(async (input) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false }));
   mockDb.select.mockReset();
   for (const fn of Object.values(gate)) fn.mockReset();
   consume.holdWalletId.mockReset();
+  consume.personalHoldWalletId.mockReset().mockResolvedValue(null);
 });
 
 describe('gateComputeCharge', () => {
@@ -79,6 +83,19 @@ describe('computeSettleWalletId', () => {
     gate.findOrgPoolWalletId.mockResolvedValue(null);
     expect(await computeSettleWalletId(ORG)).toBeNull();
     expect(await computeSettleWalletId(PERSON)).toBe('root-of-owner-1');
+  });
+
+  it("settles on the wallet this person's hold is on, whoever pays by now", async () => {
+    consume.personalHoldWalletId.mockResolvedValue('root-of-agent-owner');
+    expect(await computeSettleWalletId(PERSON, 'h1')).toBe('root-of-agent-owner');
+    expect(consume.personalHoldWalletId).toHaveBeenCalledWith('h1', 'owner-1');
+    expect(resolveOwnCreditsPayer).not.toHaveBeenCalled();
+  });
+
+  it("without a live hold, names the owner's root for an agent whose owner pays", async () => {
+    resolveOwnCreditsPayer.mockResolvedValue({ payerId: 'agent-owner', tier: 'pro', viaAgentOwner: true });
+    expect(await computeSettleWalletId({ kind: 'user', userId: 'agent-1' }, 'gone')).toBe('root-of-agent-owner');
+    expect(await computeSettleWalletId({ kind: 'user', userId: 'agent-1' })).toBe('root-of-agent-owner');
   });
 
   it('names no wallet where billing is off — nothing moves money there', async () => {
@@ -127,6 +144,15 @@ describe('hasSpendableComputeBalance', () => {
     gate.hasSpendableBalance.mockResolvedValue(true);
     expect(await hasSpendableComputeBalance(PERSON)).toBe(true);
     expect(gate.hasSpendableBalance).toHaveBeenCalledWith('owner-1', expected);
+  });
+
+  it("asks the owner's balance, on the owner's tier, for an agent whose owner pays", async () => {
+    tierRow('free');
+    gate.hasSpendableBalance.mockResolvedValue(true);
+    resolveOwnCreditsPayer.mockResolvedValueOnce({ payerId: 'agent-owner', tier: 'pro', viaAgentOwner: true });
+    expect(await hasSpendableComputeBalance({ kind: 'user', userId: 'agent-1' })).toBe(true);
+    expect(resolveOwnCreditsPayer).toHaveBeenLastCalledWith({ userId: 'agent-1', tier: 'free' });
+    expect(gate.hasSpendableBalance).toHaveBeenCalledWith('agent-owner', 'pro');
   });
 });
 

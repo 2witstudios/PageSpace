@@ -1,0 +1,2 @@
+- **Machine time of an agent you own uses your credits.** Commands, terminals, browsers, previews, published apps and sandbox storage of an agent whose owner pays are now charged to the owner's credits, as its AI use already is.
+- **Commands on your own computer use no credits.** Commands, git tools and file tools that an agent runs on a computer you connected are free, like the terminals you open there.

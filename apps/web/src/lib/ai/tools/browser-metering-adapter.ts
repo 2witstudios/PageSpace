@@ -21,7 +21,7 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { calculateMachineCostDollars } from '@pagespace/lib/monitoring/machine-pricing';
 import { MACHINE_MARKUP_BPS } from '@pagespace/lib/billing/credit-pricing';
 import { defaultSandboxBillingDeps } from '@pagespace/lib/services/sandbox/sandbox-billing';
-import { ORG_COMPUTE_REFUSAL_MESSAGES, computeSpendKind, isOrgComputeRefusal } from '@pagespace/lib/billing/compute-charge';
+import { computeRefusalMessage, computeSpendKind } from '@pagespace/lib/billing/compute-charge';
 import { computeSettleWalletId } from '@pagespace/lib/billing/compute-gate';
 import type { BrowserMeter } from '@pagespace/browser-worker/browser-session-client';
 
@@ -42,7 +42,7 @@ export type BrowserBilling = {
 
 type BillingPrimitives = Pick<typeof defaultSandboxBillingDeps, 'resolveCharge' | 'gate' | 'releaseHold'> & {
   readonly trackUsage: typeof AIMonitoring.trackUsage;
-  /** The wallet the charge settles on: the org pool (null when gone), undefined for a person. */
+  /** The wallet the charge settles on: the org pool (null when gone), or the personal wallet the hold is on. */
   readonly settleWalletId: typeof computeSettleWalletId;
 };
 
@@ -66,9 +66,7 @@ export function createBrowserMeter(primitives: BillingPrimitives = realPrimitive
       const gated = await primitives.gate({ charge });
       if (!gated.allowed) {
         // WAL-9: a missing, paused or empty org pool is named — never a fallback to a person.
-        const orgRefusal = gated.orgRefusal;
-        if (orgRefusal !== undefined && isOrgComputeRefusal(orgRefusal)) return { ok: false, reason: ORG_COMPUTE_REFUSAL_MESSAGES[orgRefusal] };
-        return { ok: false, reason: gated.reason ?? 'The browser could not be started: insufficient credits.' };
+        return { ok: false, reason: computeRefusalMessage(gated) ?? gated.reason ?? 'The browser could not be started: insufficient credits.' };
       }
       return { ok: true, hold: { holdId: gated.holdId ?? null, charge } };
     },
@@ -84,7 +82,7 @@ export function createBrowserMeter(primitives: BillingPrimitives = realPrimitive
       }
       // Settle on the wallet the hold named. An org pool gone since the hold settles nothing
       // (the hold is released) — never onto the recorded person's wallet.
-      const walletId = await primitives.settleWalletId(charge);
+      const walletId = await primitives.settleWalletId(charge, hold.holdId ?? undefined);
       if (walletId === null) {
         if (hold.holdId !== null) await primitives.releaseHold(hold.holdId);
         return;

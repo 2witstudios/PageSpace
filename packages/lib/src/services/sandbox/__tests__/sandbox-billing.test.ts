@@ -15,17 +15,22 @@ vi.mock('@pagespace/db/schema/core', () => ({
 const mockCanConsumeAI = vi.hoisted(() => vi.fn());
 const mockCanConsumeOrgPool = vi.hoisted(() => vi.fn());
 const mockFindOrgPoolWalletId = vi.hoisted(() => vi.fn());
+const mockHasSpendableBalance = vi.hoisted(() => vi.fn());
+const mockHasSpendableOrgPool = vi.hoisted(() => vi.fn());
 vi.mock('../../../billing/credit-gate', () => ({
   canConsumeAI: mockCanConsumeAI,
   canConsumeOrgPool: mockCanConsumeOrgPool,
   findOrgPoolWalletId: mockFindOrgPoolWalletId,
-  hasSpendableBalance: vi.fn(),
-  hasSpendableOrgPool: vi.fn(),
+  hasSpendableBalance: mockHasSpendableBalance,
+  hasSpendableOrgPool: mockHasSpendableOrgPool,
 }));
 
 const mockReleaseHold = vi.hoisted(() => vi.fn());
 const mockHoldWalletId = vi.hoisted(() => vi.fn());
-vi.mock('../../../billing/credit-consume', () => ({ releaseHold: mockReleaseHold, holdWalletId: mockHoldWalletId }));
+vi.mock('../../../billing/credit-consume', () => ({ releaseHold: mockReleaseHold, holdWalletId: mockHoldWalletId, personalHoldWalletId: vi.fn(async () => null) }));
+vi.mock('../../../billing/agent-billing-owner', () => ({
+  resolveOwnCreditsPayer: vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })),
+}));
 // A personal charge settles on the person's personal root, named explicitly (P1-1).
 vi.mock('../../../billing/personal-wallet', () => ({ ensurePersonalRootWalletId: vi.fn(async (_db: unknown, userId: string) => `root-of-${userId}`) }));
 
@@ -51,6 +56,8 @@ beforeEach(() => {
   mockCanConsumeAI.mockReset();
   mockCanConsumeOrgPool.mockReset();
   mockFindOrgPoolWalletId.mockReset();
+  mockHasSpendableBalance.mockReset();
+  mockHasSpendableOrgPool.mockReset();
   mockReleaseHold.mockReset();
   mockTrackUsage.mockReset();
 });
@@ -289,5 +296,40 @@ describe('defaultSandboxBillingDeps.releaseHold', () => {
     mockReleaseHold.mockResolvedValue(undefined);
     await defaultSandboxBillingDeps.releaseHold('hold-1');
     expect(mockReleaseHold).toHaveBeenCalledWith('hold-1');
+  });
+});
+
+describe('defaultSandboxBillingDeps.gate — too many runs at once', () => {
+  const user = { kind: 'user' as const, userId: 'owner-1' };
+  const org = { kind: 'org' as const, orgId: 'org-northwind', userId: 'member-ana' };
+  beforeEach(() => {
+    mockUserRow('free');
+    mockCanConsumeAI.mockResolvedValue({ allowed: false, reason: 'too_many_in_flight' });
+    mockCanConsumeOrgPool.mockResolvedValue({ allowed: false, reason: 'too_many_in_flight' });
+  });
+
+  it('given credits remain, says too many runs', async () => {
+    mockHasSpendableBalance.mockResolvedValue(true);
+    mockHasSpendableOrgPool.mockResolvedValue(true);
+    expect(await defaultSandboxBillingDeps.gate({ charge: user })).toMatchObject({ allowed: false, reason: 'too_many_in_flight' });
+    expect(await defaultSandboxBillingDeps.gate({ charge: org })).toMatchObject({ allowed: false, orgRefusal: 'concurrency_limit' });
+  });
+
+  it('given nothing is left to spend either, says that instead', async () => {
+    mockHasSpendableBalance.mockResolvedValue(false);
+    mockHasSpendableOrgPool.mockResolvedValue(false);
+    expect(await defaultSandboxBillingDeps.gate({ charge: user })).toEqual({ allowed: false, reason: 'out_of_credits' });
+    expect(await defaultSandboxBillingDeps.gate({ charge: org })).toEqual({ allowed: false, reason: 'org_wallet_empty', orgRefusal: 'org_wallet_empty' });
+  });
+
+  it('given the balance cannot be read, keeps the answer it had', async () => {
+    mockHasSpendableBalance.mockRejectedValue(new Error('db'));
+    expect(await defaultSandboxBillingDeps.gate({ charge: user })).toMatchObject({ allowed: false, reason: 'too_many_in_flight' });
+  });
+
+  it('does not read the balance for any other answer', async () => {
+    mockCanConsumeAI.mockResolvedValue({ allowed: false, reason: 'out_of_credits' });
+    await defaultSandboxBillingDeps.gate({ charge: user });
+    expect(mockHasSpendableBalance).not.toHaveBeenCalled();
   });
 });

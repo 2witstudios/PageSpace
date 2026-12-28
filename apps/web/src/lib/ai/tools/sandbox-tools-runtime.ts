@@ -520,18 +520,21 @@ export function buildRealSandboxRunDeps({
         if (ctx.conversationKind === 'global' && !(await resolveAssistantWorkspaceAccess(actor, ensured.session, ctx)).ok) {
           return { deny: 'no_drive_access' };
         }
-        return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId };
+        return { workspaceId: ensured.session.id, driveId: target.driveId, ownerId: ensured.session.ownerId, ...(target.substrate === 'local' && { ownComputer: true }) };
       }
       if (!ctx.conversationId || ctx.userId !== actor.userId) return null;
       const resolved = await ownSession(ctx.conversationId, ctx);
       if (resolved.ok) {
         const row = resolved.session;
+        // Asked of the session's own environment row, never of the descriptive context.
+        const env = row.envId ? await (await getDriveEnvStore()).findById(row.envId) : null;
+        const onOwnComputer = env?.substrate === 'local' && { ownComputer: true };
         if (ctx.conversationKind === 'global') {
           const access = await resolveAssistantWorkspaceAccess(actor, row, ctx);
           if (!access.ok) return { deny: 'no_drive_access' };
-          return { workspaceId: row.id, driveId: access.driveId, ownerId: row.ownerId };
+          return { workspaceId: row.id, driveId: access.driveId, ownerId: row.ownerId, ...onOwnComputer };
         }
-        return { workspaceId: row.id, driveId: row.driveId, ownerId: row.ownerId };
+        return { workspaceId: row.id, driveId: row.driveId, ownerId: row.ownerId, ...onOwnComputer };
       }
       if (!resolved.attempted) return null;
       return {
