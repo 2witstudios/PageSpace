@@ -1,0 +1,2 @@
+- **"Convert to Document" tells you when a Word file has to be saved as .docx first.** Older .doc files cannot be converted, so opening one now says so instead of offering the button. A .docx file still converts, whatever its name ends in.
+- **You can cancel a conversion.** Cancel, or closing the dialog, now stops the work, and no document is created. If you cancel in the moment the document is being saved, it is kept in the sidebar but not opened.

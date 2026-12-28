@@ -1,6 +1,8 @@
 import { canPrincipalViewPage, canPrincipalEditPage } from '@/lib/auth/principal-permissions';
 import { contentRemovedResponse, refuseRemovedContent } from '@/lib/content-safety/removed-response';
-import { toContentHash } from '@/lib/presigned-url';
+import { getS3Bucket, getS3Client, toContentHash } from '@/lib/presigned-url';
+import { readS3ObjectBounded, SNIFF_BYTES } from '@/lib/storage/s3-objects';
+import { needsSavingAsDocx, SAVE_AS_DOCX_FIRST } from '@/lib/word-file';
 import { NextRequest, NextResponse } from 'next/server';
 import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { db } from '@pagespace/db/db'
@@ -23,6 +25,9 @@ import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
  * unless it is down.
  */
 const PROCESSOR_TIMEOUT_MS = 50_000;
+
+/** For each of the two requests that read a file's first bytes, so that those 60 seconds still hold. */
+const FIRST_BYTES_TIMEOUT_MS = 2_000;
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
 
@@ -98,8 +103,17 @@ export async function POST(
     }
 
     // Taken down: answer "removed" instead of asking the processor for bytes that are gone or blocked.
-    const removed = await refuseRemovedContent(toContentHash(filePage.filePath));
+    const contentHash = toContentHash(filePage.filePath);
+    const removed = await refuseRemovedContent(contentHash);
     if (removed) return removed;
+
+    // A file that cannot be read here is left to the processor, which has its own answers for that.
+    const firstBytes = await readS3ObjectBounded(
+      getS3Client(), getS3Bucket(), `files/${contentHash}/original`, SNIFF_BYTES, FIRST_BYTES_TIMEOUT_MS
+    ).catch(() => null);
+    if (firstBytes && needsSavingAsDocx(firstBytes.bytes)) {
+      return NextResponse.json({ error: SAVE_AS_DOCX_FIRST }, { status: 400 });
+    }
 
     // Create opaque service token for processor authentication (validates page permissions)
     const { token: serviceToken } = await createPageServiceToken(
@@ -135,6 +149,9 @@ export async function POST(
     
     // Get position for new page (place it right after the original file)
     const newPosition = filePage.position + 0.5;
+
+    // The last moment to leave without a page. Once it is being saved it stays, and is announced like any other.
+    request.signal.throwIfAborted();
 
     // Create the new document page
     const [newPage] = await db.insert(pages).values({
@@ -192,6 +209,10 @@ export async function POST(
     });
 
   } catch (error) {
+    // The person cancelled or left: nobody reads this answer, and nothing went wrong.
+    if (request.signal.aborted && error === request.signal.reason) {
+      return new NextResponse(null, { status: 499 });
+    }
     if (error instanceof DOMException && error.name === 'TimeoutError') {
       return NextResponse.json(
         { error: 'Converting this document took too long, so it was stopped. Please try again later.' },
