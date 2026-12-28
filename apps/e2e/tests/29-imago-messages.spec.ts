@@ -1,4 +1,10 @@
 import { test, expect, type BrowserContext, type Locator, type Page } from '@playwright/test';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { channelMessages } from '@pagespace/db/schema/chat';
+import { activityLogs } from '@pagespace/db/schema/monitoring';
+import { eq } from '@pagespace/db/operators';
+import { directMessages, dmConversations } from '@pagespace/db/schema/social';
 import { factories } from '@pagespace/db/test/factories';
 import {
   addressIs,
@@ -242,4 +248,94 @@ test('a DM round-trips a message both ways', async ({ browser, baseURL }) => {
 
   expect(await probeOf(theirs.page), 'the reader’s page reloaded').toBe('same document');
   expect(await probeOf(mine.page), 'the poster’s page reloaded').toBe('same document');
+});
+
+/** `count` rows, one a second, the last a minute ago. `Line 1.` is the oldest. */
+const lines = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: createId(),
+    content: `Line ${index + 1}.`,
+    createdAt: new Date(Date.now() - 60_000 - (count - 1 - index) * 1000),
+  }));
+
+/** Presses `button` with `watched` on screen, and proves the reader still sees it at the same height. */
+const loadsAbove = async (scope: Locator, button: string, watched: string, arrives: string) => {
+  const load = scope.getByRole('button', { name: button });
+  // A list that just opened may still be settling at its end, and pull back once: `trial` waits until it is still.
+  await load.scrollIntoViewIfNeeded();
+  await load.click({ trial: true });
+  const line = scope.getByText(watched, { exact: true });
+  await expect(line).toBeInViewport();
+  const before = (await line.boundingBox())!.y;
+  await load.click();
+  await expect(scope.getByText(arrives, { exact: true })).toHaveCount(1);
+  await expect(line).toBeInViewport();
+  // The row can gain or lose its author line when the row above it arrives: less than a line and a half.
+  expect(Math.abs((await line.boundingBox())!.y - before)).toBeLessThan(40);
+};
+
+test('a DM and its thread are read back to their first message, in place', async ({ browser, baseURL }) => {
+  const id = createId();
+  const [participant1Id, participant2Id] = [poster.id, reader.id].sort();
+  await db.insert(dmConversations).values({ id, participant1Id, participant2Id, lastMessageAt: new Date() });
+  const messages = lines(120);
+  await db.insert(directMessages).values(messages.map((line) => ({ ...line, conversationId: id, senderId: poster.id })));
+  const parent = messages[119];
+  await db.insert(directMessages).values(
+    lines(70).map((line) => ({ ...line, content: `Reply ${line.content}`, conversationId: id, senderId: poster.id, parentId: parent.id })),
+  );
+  await db.update(directMessages).set({ replyCount: 70, lastReplyAt: new Date() }).where(eq(directMessages.id, parent.id));
+
+  const { page } = await open(browser, baseURL);
+  await signIn(page, reader, imagoDmPath(id));
+  await hydrated(page);
+  const dm = thread(page, poster.name);
+  await expect(dm.getByText('Line 120.', { exact: true })).toBeInViewport();
+  await expect(dm.getByText('Line 70.', { exact: true })).toHaveCount(0);
+  await loadsAbove(dm, 'Load older messages', 'Line 71.', 'Line 21.');
+  await loadsAbove(dm, 'Load older messages', 'Line 21.', 'Line 1.');
+  await expect(dm.getByRole('button', { name: 'Load older messages' })).toHaveCount(0);
+
+  await dm.getByRole('button', { name: /70 replies/ }).click();
+  const replies = page.getByRole('complementary', { name: 'Thread' });
+  await expect(replies.getByText('Reply Line 70.', { exact: true })).toBeInViewport();
+  await loadsAbove(replies, 'Load older replies', 'Reply Line 21.', 'Reply Line 1.');
+  await expect(replies.getByRole('button', { name: 'Load older replies' })).toHaveCount(0);
+});
+
+test('an undone deletion puts the message back in an open channel, in its place', async ({ browser, baseURL }) => {
+  const messages = lines(3);
+  await db.insert(channelMessages).values(
+    messages.map((line, index) => ({ ...line, pageId: channelId, userId: poster.id, isActive: index !== 1 })),
+  );
+  const activityId = createId();
+  await db.insert(activityLogs).values({
+    id: activityId, userId: poster.id, actorEmail: 'ada@example.com', operation: 'message_delete', resourceType: 'message',
+    resourceId: messages[1].id, driveId, pageId: channelId, metadata: { conversationType: 'channel' }, timestamp: new Date(),
+  });
+  const channel = imagoPath(driveId, `messages/${channelId}`);
+
+  const theirs = await open(browser, baseURL);
+  await signIn(theirs.page, reader, channel);
+  await hydrated(theirs.page);
+  const shown = thread(theirs.page, '# general').getByText(/^Line \d\.$/);
+  await expect(shown).toHaveText(['Line 1.', 'Line 3.']);
+  await theirs.socket.asked('join_channel', channelId);
+  await tagDocument(theirs.page);
+
+  const mine = await open(browser, baseURL);
+  await signIn(mine.page, poster, channel);
+  const status = await mine.page.evaluate(async (id) => {
+    const { csrfToken } = (await (await fetch('/api/auth/csrf')).json()) as { csrfToken: string };
+    const response = await fetch(`/api/activities/${id}/rollback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrfToken },
+      body: JSON.stringify({ context: 'drive' }),
+    });
+    return response.status;
+  }, activityId);
+  expect(status).toBe(200);
+
+  await expect(shown).toHaveText(['Line 1.', 'Line 2.', 'Line 3.']);
+  expect(await probeOf(theirs.page), 'the reader’s page reloaded').toBe('same document');
 });
