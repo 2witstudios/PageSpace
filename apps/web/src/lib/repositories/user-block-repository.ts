@@ -13,8 +13,9 @@
  * change the row is refused, never reported as done.
  */
 import { db } from '@pagespace/db/db';
-import { and, eq, ne, or } from '@pagespace/db/operators';
+import { and, eq, ne } from '@pagespace/db/operators';
 import { connections } from '@pagespace/db/schema/social';
+import { connectionPair } from './connection-request-repository';
 
 type Connection = typeof connections.$inferSelect;
 
@@ -23,17 +24,11 @@ export const CONNECTION_CHANGE_REFUSED = 'That change could not be made. Nothing
 
 const MAX_BLOCK_ATTEMPTS = 5;
 
-const pair = (a: string, b: string) =>
-  or(
-    and(eq(connections.user1Id, a), eq(connections.user2Id, b)),
-    and(eq(connections.user1Id, b), eq(connections.user2Id, a)),
-  );
-
 export async function isBlockedBetween(userA: string, userB: string): Promise<boolean> {
   const [row] = await db
     .select({ id: connections.id })
     .from(connections)
-    .where(and(pair(userA, userB), eq(connections.status, 'BLOCKED')))
+    .where(and(connectionPair(userA, userB), eq(connections.status, 'BLOCKED')))
     .limit(1);
   return row !== undefined;
 }
@@ -50,7 +45,7 @@ export async function blockUser(blockerId: string, targetId: string): Promise<Bl
   const [user1Id, user2Id] = [blockerId, targetId].sort();
 
   for (let attempt = 0; attempt < MAX_BLOCK_ATTEMPTS; attempt++) {
-    const rows = await db.select().from(connections).where(pair(blockerId, targetId));
+    const rows = await db.select().from(connections).where(connectionPair(blockerId, targetId));
     const blocks = rows.filter((row) => row.status === 'BLOCKED');
     const own = blocks.find((row) => row.blockedBy === blockerId);
     if (own) return { blocked: true, connection: own };
@@ -61,7 +56,7 @@ export async function blockUser(blockerId: string, targetId: string): Promise<Bl
       ? await db
           .update(connections)
           .set(block)
-          .where(and(pair(blockerId, targetId), ne(connections.status, 'BLOCKED')))
+          .where(and(connectionPair(blockerId, targetId), ne(connections.status, 'BLOCKED')))
           .returning()
       : await db
           .insert(connections)
@@ -73,14 +68,11 @@ export async function blockUser(blockerId: string, targetId: string): Promise<Bl
   throw new Error('Could not record the block: the connection kept changing');
 }
 
-export type UnblockResult = 'lifted' | 'not_blocked' | 'refused';
-
-/** Lifts a block this user placed: the row is removed. `refused` when the block is the other person's. */
-export async function unblockUser(blockerId: string, targetId: string): Promise<UnblockResult> {
+/** Lifts a block this user placed: the row is removed. False when they have no block here, whoever else has. */
+export async function unblockUser(blockerId: string, targetId: string): Promise<boolean> {
   const removed = await db
     .delete(connections)
-    .where(and(pair(blockerId, targetId), eq(connections.status, 'BLOCKED'), eq(connections.blockedBy, blockerId)))
+    .where(and(connectionPair(blockerId, targetId), eq(connections.status, 'BLOCKED'), eq(connections.blockedBy, blockerId)))
     .returning({ id: connections.id });
-  if (removed.length > 0) return 'lifted';
-  return (await isBlockedBetween(blockerId, targetId)) ? 'refused' : 'not_blocked';
+  return removed.length > 0;
 }

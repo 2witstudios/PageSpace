@@ -1,2 +1,3 @@
 - **A block now stays until the person who placed it lifts it.** Only that person can remove it, whichever screen or request the change comes from, and accepting, declining or removing a connection at the same moment can no longer undo it.
   - **A block that can't be recorded says so.** You see that nothing was changed, instead of a message that the block worked.
+  - **Invites respect blocks too.** An email invite can no longer open a connection between two people when one has blocked the other. Signing in or signing up with that invite still works.

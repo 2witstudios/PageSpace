@@ -3,7 +3,7 @@
  * tokens and row locks. The first block stands: only the person who placed it can lift it, and no
  * concurrent accept, reject, delete or insert can remove or overwrite it.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db } from '@pagespace/db/db';
 import { and, eq, inArray, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -15,6 +15,8 @@ import { sessionService } from '@pagespace/lib/auth/session-service';
 import { COOKIE_CONFIG } from '@/lib/auth/cookie-config';
 import { blockUser, CONNECTION_CHANGE_REFUSED, unblockUser } from '@/lib/repositories/user-block-repository';
 import { connectionInviteRepository } from '@/lib/repositories/connection-invite-repository';
+import { consumeAllInvitesForEmail, consumeAnyInviteIfPresent } from '@/lib/auth/native-invite-acceptance';
+import { createInviteToken } from '@pagespace/lib/auth/invite-token';
 import { ensureTestDb } from '@/test/ensure-test-db';
 import { GET, POST as requestConnection } from '../route';
 import { DELETE as removeConnection, PATCH } from '../[connectionId]/route';
@@ -89,10 +91,10 @@ const seed = async (row: Partial<typeof connections.$inferInsert> = {}, directio
 };
 const blockedByAlice = () => ({ status: 'BLOCKED' as const, blockedBy: alice.id, blockedAt: new Date('2026-01-01T00:00:00Z') });
 
-/** Queries of ours that are waiting on another transaction's lock. */
-const lockWaiters = async (): Promise<number> => {
+/** Backends waiting on a lock the given backend holds. */
+const waitersOn = async (holderPid: number): Promise<number> => {
   const result = await db.execute(
-    sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+    sql`select count(*)::int as n from pg_stat_activity where ${holderPid}::int = any(pg_blocking_pids(pid))`,
   );
   return Number((result.rows[0] as { n: number }).n);
 };
@@ -103,9 +105,11 @@ const racing = async <T>(first: (tx: Tx) => Promise<unknown>, contender: () => P
   let pending: Promise<T> | undefined;
   await db.transaction(async (tx) => {
     await first(tx);
+    const holder = await tx.execute(sql`select pg_backend_pid() as pid`);
+    const holderPid = Number((holder.rows[0] as { pid: number }).pid);
     pending = contender();
     pending.catch(() => undefined);
-    await vi.waitFor(async () => expect(await lockWaiters()).toBeGreaterThan(0), { timeout: 5000, interval: 10 });
+    await vi.waitFor(async () => expect(await waitersOn(holderPid)).toBeGreaterThan(0), { timeout: 5000, interval: 10 });
   });
   if (!pending) throw new Error('contender never started');
   return pending;
@@ -137,7 +141,6 @@ describe('the person who was blocked', () => {
     ['PATCH unblock', (row) => act(bob, row.id, 'unblock')],
     ['DELETE the connection', (row) => remove(bob, row.id)],
     ['POST a block', () => block(bob, alice)],
-    ['DELETE the block', () => unblock(bob, alice)],
   ];
 
   describe.each(['sorted', 'reversed'] as const)('with the pair stored %s', (direction) => {
@@ -160,21 +163,20 @@ describe('the person who was blocked', () => {
     });
   });
 
-  it('cannot replace the block through either email-invite insert', async () => {
+  it('gets the same 404 from DELETE the block as when there is no block at all', async () => {
+    const without = await unblock(bob, alice);
     const before = await seed(blockedByAlice());
-    await expect(
-      connectionInviteRepository.createDirectConnection({ inviterUserId: bob.id, targetUserId: alice.id }),
-    ).rejects.toThrow();
-    const [invite] = await db
-      .insert(pendingConnectionInvites)
-      .values({ tokenHash: `hash-${alice.id}`, email: `${alice.id}@example.com`, invitedBy: bob.id, expiresAt: new Date(Date.now() + 3_600_000) })
-      .returning();
-    const consumed = await connectionInviteRepository
-      .consumeInviteAndCreateConnection({ inviteId: invite.id, invitedBy: bob.id, userId: alice.id, requestMessage: null, now: new Date() })
-      .catch(() => ({ ok: false }));
-    expect(consumed.ok).toBe(false);
-    expect(await connectionInviteRepository.findExistingConnection(bob.id, alice.id)).toEqual({ id: before.id, status: 'BLOCKED' });
+    const withBlock = await unblock(bob, alice);
+    expect([without.status, withBlock.status]).toEqual([404, 404]);
+    expect(await withBlock.json()).toEqual(await without.json());
     expect(await rows()).toEqual([before]);
+  });
+
+  it('cannot accept an older request stored beside the block', async () => {
+    const pending = await seed({ requestedBy: alice.id });
+    const blocked = await seed(blockedByAlice(), 'reversed');
+    await expectRefusal(await act(bob, pending.id, 'accept'));
+    expect(await rows()).toEqual(expect.arrayContaining([pending, blocked]));
   });
 
   it('does not see the row in their list; the blocker does', async () => {
@@ -302,7 +304,124 @@ describe('races against a block', () => {
       expect(stored).toHaveLength(1);
       expect([a.blocked, b.blocked].filter(Boolean)).toHaveLength(1);
       expect(stored[0].blockedBy).toBe(a.blocked ? alice.id : bob.id);
-      expect(await unblockUser(a.blocked ? bob.id : alice.id, a.blocked ? alice.id : bob.id)).toBe('refused');
+      expect(await unblockUser(a.blocked ? bob.id : alice.id, a.blocked ? alice.id : bob.id)).toBe(false);
     }
+  });
+});
+
+describe('inserting a connection beside an existing row', () => {
+  const pendingInvite = async (from: Person, to: Person) => {
+    const { token, tokenHash } = createInviteToken({ now: new Date(), expiryMinutes: 60 });
+    const email = `${to.id}@example.com`;
+    const [invite] = await db
+      .insert(pendingConnectionInvites)
+      .values({ tokenHash, email, invitedBy: from.id, expiresAt: new Date(Date.now() + 3_600_000) })
+      .returning();
+    return { token, email, invite };
+  };
+  const consumedAt = async (id: string) => {
+    const [row] = await db.select().from(pendingConnectionInvites).where(eq(pendingConnectionInvites.id, id));
+    return row.consumedAt;
+  };
+  const consume = (inviteId: string, from: Person, to: Person) =>
+    connectionInviteRepository.consumeInviteAndCreateConnection({
+      inviteId, invitedBy: from.id, userId: to.id, requestMessage: null, now: new Date(),
+    });
+  const anyRequest = () => new Request(APP_ORIGIN);
+  const user = (who: Person) => ({ id: who.id, suspendedAt: null });
+
+  describe.each(['sorted', 'reversed'] as const)('stored %s', (direction) => {
+    // The blocked person invites the blocker, and the blocker's own earlier invite reaches the blocked person.
+    describe.each(['blocked person', 'blocker'] as const)('requested by the %s', (requester) => {
+      const people = () => (requester === 'blocker' ? { from: alice, to: bob } : { from: bob, to: alice });
+
+      it('POST /api/connections is refused past a block', async () => {
+        const { from, to } = people();
+        const before = await seed(blockedByAlice(), direction);
+        const res = await requestConnection(request(from, 'POST', { targetUserId: to.id }));
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Cannot send connection request' });
+        expect(await rows()).toEqual([before]);
+      });
+
+      it('an invite to a member is refused past a block', async () => {
+        const { from, to } = people();
+        const before = await seed(blockedByAlice(), direction);
+        expect(await connectionInviteRepository.findExistingConnection(from.id, to.id)).toMatchObject({ id: before.id, status: 'BLOCKED' });
+        expect(await connectionInviteRepository.createDirectConnection({ inviterUserId: from.id, targetUserId: to.id }))
+          .toEqual({ ok: false, status: 'BLOCKED' });
+        expect(await rows()).toEqual([before]);
+      });
+
+      it('consuming an invite is refused past a block and leaves it unconsumed', async () => {
+        const { from, to } = people();
+        const before = await seed(blockedByAlice(), direction);
+        const { invite } = await pendingInvite(from, to);
+        expect(await consume(invite.id, from, to)).toEqual({ ok: false, reason: 'TOKEN_NOT_FOUND' });
+        expect(await rows()).toEqual([before]);
+        expect(await consumedAt(invite.id)).toBeNull();
+      });
+
+      it.each([true, false])('sign-in with the invite completes without it (new user: %s)', async (isNewUser) => {
+        const { from, to } = people();
+        const before = await seed(blockedByAlice(), direction);
+        const { token, email } = await pendingInvite(from, to);
+        const result = await consumeAnyInviteIfPresent({
+          request: anyRequest(), inviteToken: token, user: user(to), isNewUser, email,
+        });
+        expect(result).toMatchObject({ connectionId: null, inviteError: 'TOKEN_NOT_FOUND' });
+        expect(await rows()).toEqual([before]);
+        expect(createNotification).not.toHaveBeenCalled();
+      });
+
+      it('the after-signup sweep of invites skips it', async () => {
+        const { from, to } = people();
+        const before = await seed(blockedByAlice(), direction);
+        const { email } = await pendingInvite(from, to);
+        expect(await consumeAllInvitesForEmail({ request: anyRequest(), email, user: user(to), now: new Date() }))
+          .toEqual({ drivesAccepted: 0, pagesAccepted: 0, connectionsCreated: 0 });
+        expect(await rows()).toEqual([before]);
+      });
+    });
+
+    it.each(['PENDING', 'ACCEPTED'] as const)('an invite between people already %s still answers ALREADY_CONNECTED', async (status) => {
+      const before = await seed({ status }, direction);
+      const { invite } = await pendingInvite(bob, alice);
+      expect(await consume(invite.id, bob, alice)).toEqual({ ok: false, reason: 'ALREADY_CONNECTED' });
+      expect(await rows()).toEqual([before]);
+      expect(await consumedAt(invite.id)).toBeNull();
+    });
+  });
+
+  it('an invite with no connection yet creates one, once', async () => {
+    const { invite } = await pendingInvite(bob, alice);
+    expect(await consume(invite.id, bob, alice)).toMatchObject({ ok: true, status: 'PENDING' });
+    expect(await consume(invite.id, bob, alice)).toEqual({ ok: false, reason: 'TOKEN_CONSUMED' });
+    expect(await rows()).toMatchObject([{ status: 'PENDING', requestedBy: bob.id }]);
+  });
+
+  describe('when the block commits first in a race', () => {
+    const insertBlock = (tx: Tx) => tx.insert(connections).values(values({ ...blockedByAlice(), requestedBy: alice.id }));
+    afterEach(async () => {
+      expect(await rows()).toMatchObject([{ status: 'BLOCKED', blockedBy: alice.id }]);
+    });
+
+    it('POST /api/connections is refused', async () => {
+      const res = await racing(insertBlock, () => requestConnection(request(bob, 'POST', { targetUserId: alice.id })));
+      expect(res.status).toBe(400);
+      expect(createNotification).not.toHaveBeenCalled();
+    });
+
+    it('an invite to a member is refused', async () => {
+      expect(await racing(insertBlock, () =>
+        connectionInviteRepository.createDirectConnection({ inviterUserId: bob.id, targetUserId: alice.id }),
+      )).toEqual({ ok: false, status: 'BLOCKED' });
+    });
+
+    it('consuming an invite is refused and leaves it unconsumed', async () => {
+      const { invite } = await pendingInvite(bob, alice);
+      expect(await racing(insertBlock, () => consume(invite.id, bob, alice))).toEqual({ ok: false, reason: 'TOKEN_NOT_FOUND' });
+      expect(await consumedAt(invite.id)).toBeNull();
+    });
   });
 });

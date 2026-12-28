@@ -5,6 +5,7 @@ import { isEmailVerified } from '@pagespace/lib/auth/verification-utils';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { connectionInviteRepository } from '@/lib/repositories/connection-invite-repository';
+import { CONNECTION_EXISTS_ERROR } from '@/lib/repositories/connection-request-repository';
 import { createInviteToken } from '@pagespace/lib/auth/invite-token';
 import { sendPendingConnectionInvitationEmail } from '@pagespace/lib/services/notification-email-service';
 import { notAgentReservedEmail } from '@pagespace/lib/auth/agent/reserved-email';
@@ -111,49 +112,19 @@ export async function POST(request: Request) {
         targetUser.id
       );
       if (existingConn) {
-        if (existingConn.status === 'ACCEPTED') {
-          return NextResponse.json(
-            { error: 'Already connected with this user' },
-            { status: 400 }
-          );
-        }
-        if (existingConn.status === 'PENDING') {
-          return NextResponse.json(
-            { error: 'Connection request already pending' },
-            { status: 400 }
-          );
-        }
-        if (existingConn.status === 'BLOCKED') {
-          return NextResponse.json(
-            { error: 'Cannot send connection request' },
-            { status: 400 }
-          );
-        }
+        return NextResponse.json({ error: CONNECTION_EXISTS_ERROR[existingConn.status] }, { status: 400 });
       }
 
-      let newConn: { id: string };
-      try {
-        newConn = await connectionInviteRepository.createDirectConnection({
-          inviterUserId,
-          targetUserId: targetUser.id,
-          requestMessage: message,
-        });
-      } catch (insertError) {
-        // Two concurrent requests can both pass the existence check and race
-        // on the connections_user_pair_key unique constraint. Map this to a
-        // deterministic conflict response rather than a 500.
-        const msg = insertError instanceof Error ? insertError.message : String(insertError);
-        const isUniqueViolation =
-          msg.includes('connections_user_pair_key') ||
-          (msg.includes('duplicate key') && msg.includes('connections'));
-        if (isUniqueViolation) {
-          return NextResponse.json(
-            { error: 'Connection request already pending' },
-            { status: 400 }
-          );
-        }
-        throw insertError;
+      // Checks the pair again: a request or a block may land in between.
+      const created = await connectionInviteRepository.createDirectConnection({
+        inviterUserId,
+        targetUserId: targetUser.id,
+        requestMessage: message,
+      });
+      if (!created.ok) {
+        return NextResponse.json({ error: CONNECTION_EXISTS_ERROR[created.status] }, { status: 400 });
       }
+      const newConn = created.connection;
 
       const senderName = inviterDisplay?.name ?? 'Someone';
       await createNotification({

@@ -165,7 +165,11 @@ describe('POST /api/connections/invite', () => {
       });
       vi.mocked(connectionInviteRepository.findExistingConnection).mockResolvedValue(null);
       vi.mocked(connectionInviteRepository.createDirectConnection).mockResolvedValue({
-        id: 'conn_abc',
+        ok: true,
+        connection: {
+          id: 'conn_abc', user1Id: TARGET_USER_ID, user2Id: 'user_inviter', status: 'PENDING', requestedBy: 'user_inviter',
+          requestMessage: null, requestedAt: new Date(), acceptedAt: null, blockedBy: null, blockedAt: null,
+        },
       });
     });
 
@@ -272,6 +276,24 @@ describe('POST /api/connections/invite', () => {
       expect(res.status).toBe(400);
       expect(body.error).toMatch(/already connected/i);
     });
+  });
+
+  it.each([
+    ['BLOCKED', 'Cannot send connection request'],
+    ['PENDING', 'Connection request already pending'],
+    ['ACCEPTED', 'Already connected with this user'],
+  ] as const)('given a %s connection that lands after the lookup, should refuse and notify no one', async (status, error) => {
+    vi.mocked(connectionInviteRepository.findUserIdByEmail).mockResolvedValue({
+      id: TARGET_USER_ID, emailVerified: new Date('2024-01-01'), suspendedAt: null,
+    });
+    vi.mocked(connectionInviteRepository.findExistingConnection).mockResolvedValue(null);
+    vi.mocked(connectionInviteRepository.createDirectConnection).mockResolvedValue({ ok: false, status });
+
+    const res = await POST(makeRequest({ email: TARGET_EMAIL }));
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error });
+    expect(createNotification).not.toHaveBeenCalled();
   });
 
   describe('rate limit exceeded', () => {

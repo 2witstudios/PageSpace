@@ -67,6 +67,12 @@ vi.mock('@pagespace/lib/notifications/notifications', () => ({
   markConnectionRequestActioned: vi.fn(),
 }));
 
+vi.mock('@/lib/repositories/user-block-repository', () => ({
+  blockUser: vi.fn(),
+  isBlockedBetween: vi.fn().mockResolvedValue(false),
+  CONNECTION_CHANGE_REFUSED: 'refused',
+}));
+
 import { PATCH, DELETE } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';

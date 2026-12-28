@@ -99,6 +99,15 @@ describe('acceptConnectionInviteForExistingUser', () => {
     expect(ports.consumeInviteAndCreateConnection).not.toHaveBeenCalled();
   });
 
+  it('given a block between inviter and invitee, should read as an invite that is gone, without consuming', async () => {
+    const ports = buildStubPorts({
+      findExistingConnection: vi.fn().mockResolvedValue({ id: 'conn_existing', status: 'BLOCKED' }),
+    });
+    const result = await acceptConnectionInviteForExistingUser(ports)(baseInput());
+    expect(result).toEqual({ ok: false, error: 'TOKEN_NOT_FOUND' });
+    expect(ports.consumeInviteAndCreateConnection).not.toHaveBeenCalled();
+  });
+
   it('given a valid invite, should fire 3 connection side-effect ports and return AcceptedConnectionData with PENDING status', async () => {
     const ports = buildStubPorts();
     const result = await acceptConnectionInviteForExistingUser(ports)(baseInput());

@@ -27,7 +27,7 @@ describe('/api/users/[userId]/block', () => {
     vi.clearAllMocks();
     vi.mocked(authenticateRequestWithOptions).mockResolvedValue(auth());
     blockUser.mockResolvedValue({ blocked: true });
-    unblockUser.mockResolvedValue('lifted');
+    unblockUser.mockResolvedValue(true);
   });
 
   it('given a signed-in user blocking someone else, should record the block', async () => {
@@ -56,7 +56,7 @@ describe('/api/users/[userId]/block', () => {
   });
 
   it('given no block by this user exists, should say so', async () => {
-    unblockUser.mockResolvedValue('not_blocked');
+    unblockUser.mockResolvedValue(false);
     const res = await call(DELETE, 'user_other');
     expect(res.status).toBe(404);
   });
@@ -67,12 +67,5 @@ describe('/api/users/[userId]/block', () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'refused' });
     expect(auditRequest).not.toHaveBeenCalled();
-  });
-
-  it('given a block this user may not lift, should answer 409', async () => {
-    unblockUser.mockResolvedValue('refused');
-    const res = await call(DELETE, 'user_other');
-    expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'refused' });
   });
 });

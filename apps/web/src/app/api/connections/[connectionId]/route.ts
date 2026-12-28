@@ -9,7 +9,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { decryptField } from '@pagespace/lib/encryption/field-crypto';
 import { createNotification, markConnectionRequestActioned } from '@pagespace/lib/notifications/notifications';
-import { blockUser, CONNECTION_CHANGE_REFUSED } from '@/lib/repositories/user-block-repository';
+import { blockUser, CONNECTION_CHANGE_REFUSED, isBlockedBetween } from '@/lib/repositories/user-block-repository';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -102,6 +102,8 @@ export async function PATCH(
             { status: 400 }
           );
         }
+        // Older data can hold a second row for the pair, stored the other way round, with a block on it.
+        if (await isBlockedBetween(connection.user1Id, connection.user2Id)) return refused();
         updateData = {
           status: 'ACCEPTED',
           acceptedAt: new Date(),
@@ -167,7 +169,7 @@ export async function PATCH(
         const result = await blockUser(userId, otherUserId);
         if (!result.blocked) return refused();
 
-        auditRequest(request, { eventType: 'data.write', userId, resourceType: 'connection', resourceId: connectionId, details: { action: 'block' } });
+        auditRequest(request, { eventType: 'data.write', userId, resourceType: 'connection', resourceId: result.connection.id, details: { action: 'block' } });
 
         return NextResponse.json({ connection: result.connection });
       }

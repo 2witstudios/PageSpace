@@ -384,7 +384,8 @@ export const acceptConnectionInviteForExistingUser =
       inviterId: invite.invitedBy,
     });
     if (existing) {
-      return { ok: false, error: 'ALREADY_CONNECTED' };
+      // A block reads as an invite that is gone, so the refusal does not reveal it.
+      return { ok: false, error: existing.status === 'BLOCKED' ? 'TOKEN_NOT_FOUND' : 'ALREADY_CONNECTED' };
     }
 
     const consumed = await ports.consumeInviteAndCreateConnection({

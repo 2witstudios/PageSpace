@@ -36,11 +36,9 @@ export async function DELETE(request: Request, context: { params: Promise<{ user
     if (isAuthError(auth)) return auth.error;
     const { userId: targetId } = await context.params;
 
-    const result = await unblockUser(auth.userId, targetId);
-    if (result === 'refused') {
-      return NextResponse.json({ error: CONNECTION_CHANGE_REFUSED }, { status: 409 });
-    }
-    if (result === 'not_blocked') {
+    // The same answer whether there is no block or only the other person's: the caller is not told which.
+    const lifted = await unblockUser(auth.userId, targetId);
+    if (!lifted) {
       return NextResponse.json({ error: 'No block found' }, { status: 404 });
     }
     auditRequest(request, { eventType: 'data.write', userId: auth.userId, resourceType: 'user_block', resourceId: targetId, details: { action: 'unblock' } });

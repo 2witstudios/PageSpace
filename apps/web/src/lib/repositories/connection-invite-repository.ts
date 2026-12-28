@@ -10,19 +10,20 @@
  */
 
 import { db } from '@pagespace/db/db'
-import { eq, and, gt, lte, isNull, or } from '@pagespace/db/operators'
+import { eq, and, gt, lte, isNull } from '@pagespace/db/operators'
 import { userEmailMatch, decryptUserRow } from '@pagespace/lib/auth/user-repository'
 import { decryptField } from '@pagespace/lib/encryption/field-crypto'
 import { users } from '@pagespace/db/schema/auth'
-import { connections } from '@pagespace/db/schema/social';
 import { pendingConnectionInvites } from '@pagespace/db/schema/pending-connection-invites';
 import { withAgentMarker } from '@pagespace/lib/auth/agent/display-name';
+import { findPairConnection, requestConnection, type RequestConnectionResult } from './connection-request-repository';
 
-// Returns [user1Id, user2Id] in sorted order so the
-// `connections_user_pair_key` unique constraint behaves consistently
-// regardless of which side initiates.
-const sortedPair = (a: string, b: string): [string, string] =>
-  a < b ? [a, b] : [b, a];
+/** Thrown inside the consume transaction so the invite is left unconsumed. */
+class ConnectionExists extends Error {
+  constructor(readonly status: 'PENDING' | 'ACCEPTED' | 'BLOCKED') {
+    super('A connection already exists for this pair');
+  }
+}
 
 export const connectionInviteRepository = {
   async findPendingInviteByTokenHash(tokenHash: string): Promise<{
@@ -117,18 +118,7 @@ export const connectionInviteRepository = {
     userId: string,
     inviterId: string,
   ): Promise<{ id: string; status: 'PENDING' | 'ACCEPTED' | 'BLOCKED' } | null> {
-    const [u1, u2] = sortedPair(userId, inviterId);
-    const results = await db
-      .select({ id: connections.id, status: connections.status })
-      .from(connections)
-      .where(
-        or(
-          and(eq(connections.user1Id, u1), eq(connections.user2Id, u2)),
-          and(eq(connections.user1Id, u2), eq(connections.user2Id, u1)),
-        ),
-      )
-      .limit(1);
-    return results.at(0) ?? null;
+    return findPairConnection(userId, inviterId);
   },
 
   async findUnconsumedActiveInvitesByEmail(
@@ -159,11 +149,10 @@ export const connectionInviteRepository = {
     now: Date;
   }): Promise<
     | { ok: true; connectionId: string; status: 'PENDING' | 'ACCEPTED' }
-    | { ok: false; reason: 'TOKEN_CONSUMED' | 'ALREADY_CONNECTED' }
+    | { ok: false; reason: 'TOKEN_CONSUMED' | 'ALREADY_CONNECTED' | 'TOKEN_NOT_FOUND' }
   > {
-    const ALREADY_CONNECTED = Symbol('ALREADY_CONNECTED');
     try {
-      const result = await db.transaction(async (tx) => {
+      return await db.transaction(async (tx) => {
         const consumed = await tx
           .update(pendingConnectionInvites)
           .set({ consumedAt: input.now })
@@ -174,50 +163,19 @@ export const connectionInviteRepository = {
             ),
           )
           .returning({ id: pendingConnectionInvites.id });
-        if (consumed.length === 0) {
-          throw 'TOKEN_CONSUMED';
-        }
+        if (consumed.length === 0) return { ok: false as const, reason: 'TOKEN_CONSUMED' as const };
 
-        const [user1Id, user2Id] = sortedPair(input.userId, input.invitedBy);
-        try {
-          const [row] = await tx
-            .insert(connections)
-            .values({
-              user1Id,
-              user2Id,
-              status: 'PENDING',
-              requestedBy: input.invitedBy,
-              requestMessage: input.requestMessage,
-            })
-            .returning({ id: connections.id, status: connections.status });
-          return { connectionId: row.id, status: row.status };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          const isUniqueViolation =
-            message.includes('connections_user_pair_key') ||
-            (message.includes('duplicate key') && message.includes('connections'));
-          if (isUniqueViolation) {
-            throw ALREADY_CONNECTED;
-          }
-          throw error;
-        }
+        const result = await requestConnection(
+          { requesterId: input.invitedBy, targetId: input.userId, requestMessage: input.requestMessage },
+          tx,
+        );
+        if (!result.ok) throw new ConnectionExists(result.status);
+        return { ok: true as const, connectionId: result.connection.id, status: 'PENDING' as const };
       });
-      return {
-        ok: true,
-        connectionId: result.connectionId,
-        // The insert always sets status: 'PENDING'; the column type is wider
-        // ('PENDING' | 'ACCEPTED' | 'BLOCKED') because existing rows can hold
-        // any value, but a fresh insert cannot produce BLOCKED here.
-        status: result.status as 'PENDING' | 'ACCEPTED',
-      };
     } catch (error) {
-      if (error === 'TOKEN_CONSUMED') {
-        return { ok: false, reason: 'TOKEN_CONSUMED' };
-      }
-      if (error === ALREADY_CONNECTED) {
-        return { ok: false, reason: 'ALREADY_CONNECTED' };
-      }
-      throw error;
+      if (!(error instanceof ConnectionExists)) throw error;
+      // A block reads as an invite that is gone: "already connected" would be untrue, and a hint.
+      return { ok: false, reason: error.status === 'BLOCKED' ? 'TOKEN_NOT_FOUND' : 'ALREADY_CONNECTED' };
     }
   },
 
@@ -237,19 +195,12 @@ export const connectionInviteRepository = {
     inviterUserId: string;
     targetUserId: string;
     requestMessage?: string;
-  }): Promise<{ id: string }> {
-    const [user1Id, user2Id] = sortedPair(input.inviterUserId, input.targetUserId);
-    const [row] = await db
-      .insert(connections)
-      .values({
-        user1Id,
-        user2Id,
-        status: 'PENDING',
-        requestedBy: input.inviterUserId,
-        requestMessage: input.requestMessage ?? null,
-      })
-      .returning({ id: connections.id });
-    return { id: row.id };
+  }): Promise<RequestConnectionResult> {
+    return requestConnection({
+      requesterId: input.inviterUserId,
+      targetId: input.targetUserId,
+      requestMessage: input.requestMessage ?? null,
+    });
   },
 
   /**
