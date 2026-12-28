@@ -51,6 +51,7 @@ function setup({ driveId = 'drive-1' }: { driveId?: string | null } = {}) {
     quiet: (on: boolean) => { quiesced = on; },
     print: () => output?.('working\n'),
     exit: () => exit?.(0),
+    typed: () => shell.write.mock.calls.map(([data]) => data),
     charged: () => trackUsage.mock.calls.reduce((sum, [call]) => sum + call.activeSeconds, 0),
     clockRuns: () => sessionMap.getByKey(KEY)?.connectedAt !== undefined,
   };
@@ -120,6 +121,10 @@ describe('the charging clock and the stay-awake request', () => {
     await vi.advanceTimersByTimeAsync(MINUTE);
     t.quiet(false);
     t.handlers.onInput({ data: 'ls\n' });
+    // Who types is checked first: only now does the keystroke reach the terminal, with the charge still open.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(t.typed()).toEqual(['ls\n']);
+    expect(t.sessionMap.getByKey(KEY)?.settling).toBe(true);
     finish();
     await vi.advanceTimersByTimeAsync(0);
     expect(t.clockRuns()).toBe(true);
