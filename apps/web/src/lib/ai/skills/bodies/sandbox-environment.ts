@@ -37,7 +37,7 @@ One machine being down doesn't take your other tools with it. \`list_environment
 
 - **The sandbox belongs to the workspace (session), not to one turn.** Files stay between turns of this conversation, and workers in the same workspace share one sandbox. So a worker you spawn into this workspace sees your \`/workspace\`.
 - **A persistent environment keeps its files between sessions**, and every conversation running in it shares them. The person's own assistant starts new conversations in their default environment, which is Home until they choose another. So files you didn't make may belong to other work: don't delete or overwrite them, and use a folder of your own.
-- **A fresh sandbox is empty**: no clone, no node_modules, no \`.env\`. \`spawn_session\` with \`workspace: "new"\` and \`sandbox: "new"\` always gives the worker one. A page agent in a shared drive with no environment set gets one for each new workspace; one in the person's Home drive runs in Home.
+- **A fresh sandbox is empty**: no clone, no node_modules, no \`.env\`. \`spawn_session\` with \`workspace: "new"\` and \`sandbox: "new"\` always gives the worker one, except on the Free plan, which has no fresh sandboxes: that worker gets no machine. A page agent in a shared drive with no environment set gets one for each new workspace; one in the person's Home drive runs in Home.
 - **A new persistent environment:** when the person asks for one, propose it with \`create_environment\`, if you have the tool. They get a card, and it is created only if they press Allow. Without the tool, tell them to use "New environment" in the sidebar. Don't propose one just because a machine is unavailable.
 - **Check before you assume.** Start any multi-step job with \`ls -la /workspace\` (plus \`git -C /workspace/<repo> status\` if you expect a repo). If it's empty, the machine is new. That's not an error. Re-create what you need: clone, install, restore config.
 - **Durable state belongs somewhere durable.** Results go to pages, not just to \`/workspace\`. Before risky or long work, write a short resume plan (what you're doing, where the files are, the next step) to a page, so a later turn or a fresh sandbox can pick up from it.
@@ -83,7 +83,8 @@ Read the refusal's \`reason\` before you react. They mean very different things:
 | \`execution_timeout\` / exit 137 | the command ran too long | move it to a shell or a background job |
 | \`path_escape\` | the path left \`/workspace\` | use a path under \`/workspace\` |
 | \`github_over_bash\` | you used git or GitHub over \`bash\` | use the git_*/gh_* tools (load \`github-workflow\`) |
-| \`tier_ineligible\` / \`kill_switch_off\` / \`org_policy\` | code execution isn't available here | say so plainly and offer another route |
+| \`tier_ineligible\` | the plan does not cover this machine; Free covers only the owner's Home environment | say so plainly; use Home if \`list_environments\` shows it |
+| \`kill_switch_off\` / \`org_policy\` | code execution isn't available here | say so plainly and offer another route |
 | \`execution_uncertain\` | it may have run | check the state before repeating |
 
 **A limit is temporary.** One failed call is a fact about that call, not about you.

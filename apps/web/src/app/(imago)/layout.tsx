@@ -31,7 +31,7 @@ const mono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: { default: 'Imago', template: '%s · Imago' },
+  title: { default: 'PageSpace', template: '%s · PageSpace' },
   robots: { index: false, follow: false },
 };
 
