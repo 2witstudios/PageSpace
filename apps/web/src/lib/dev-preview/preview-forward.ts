@@ -65,6 +65,11 @@ function flatten(headers: Headers): HeaderMap {
   return out;
 }
 
+/** Why a stream ended in the ordinary course. The server that sends it reports any other kind of error as a fault of its own. */
+function ordinaryEnd(message: string): DOMException {
+  return new DOMException(message, 'AbortError');
+}
+
 /** A pass-through that fails the stream once more than `maxBytes` have flowed, and resets `onChunk` for the idle timer. */
 function boundedStream(maxBytes: number, onChunk: () => void, onLimit: () => void): TransformStream<Uint8Array, Uint8Array> {
   let seen = 0;
@@ -158,18 +163,18 @@ async function forward({
   const touch = () => {
     if (finished) return;
     if (idleTimer) clearTimeout(idleTimer);
-    idleTimer = setTimeout(() => controller.abort(new Error('preview proxy idle timeout')), limits.streamIdleTimeoutMs);
+    idleTimer = setTimeout(() => controller.abort(ordinaryEnd('preview proxy idle timeout')), limits.streamIdleTimeoutMs);
   };
   const uploadProgress = () => { armHeadersTimer(); touch(); };
   armHeadersTimer();
 
   const stopRecheck = mayContinue === undefined
     ? undefined
-    : startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs });
+    : startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(ordinaryEnd('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs });
   // A visitor who has gone ends it here and not at the response body: a server does not read, or cancel, a body it
   // has nobody to send to.
   const visitor = request.signal;
-  const visitorLeft = () => controller.abort(new Error('the visitor left'));
+  const visitorLeft = () => controller.abort(ordinaryEnd('the visitor left'));
   const finish = () => {
     if (finished) return;
     finished = true;
