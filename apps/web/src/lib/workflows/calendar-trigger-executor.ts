@@ -7,6 +7,7 @@ import { eventAttendees } from '@pagespace/db/schema/calendar'
 import { workflows } from '@pagespace/db/schema/workflows';
 import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { AGENT_LEFT_DRIVE_ERROR, AUTOMATION_OWNER_LEFT_ERROR, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import { decryptUserRows } from '@pagespace/lib/auth/user-repository';
 import type { CalendarEvent } from '@pagespace/db/schema/calendar'
 import { calendarTriggers, type CalendarTrigger } from '@pagespace/db/schema/calendar-triggers';
@@ -75,6 +76,14 @@ export async function executeCalendarTrigger(
       }).onConflictDoNothing();
       logger.info('Calendar trigger: skipped (owner left)', { triggerId: trigger.id, workflowId: workflow.id });
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error };
+    }
+
+    // Read as due just before its drive went to the trash. Settled like one that came due in there.
+    const trashedReason = await findDriveTrashedReason(workflow.driveId);
+    if (trashedReason) {
+      await recordUnstartedRun(trigger, 'cancelled', trashedReason);
+      logger.info('Calendar trigger: skipped (drive in the trash)', { triggerId: trigger.id, workflowId: workflow.id });
+      return { success: false, skipped: true, durationMs: Date.now() - startTime, error: trashedReason };
     }
 
     // A move switched it off when its agent left the drive. Each day that comes is settled once, like an owner-left one.

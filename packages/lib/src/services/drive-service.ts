@@ -22,6 +22,7 @@ import { checkActorDriveAuthentication, filterDrivesForActor } from '../permissi
 import { isDriveLead } from '../permissions/drive-relationship';
 import type { OpenRoleFloor } from '../organizations/policies-core';
 import { homeDriveActionError, isHomeDrive } from './drive-guards';
+import { passOverRunsMissedInTrash } from './trashed-drive-workflows';
 import { disableTriggersOfTrashedDrive } from './trashed-task-triggers';
 import { isAvatarPath, type MarkColor } from '../avatars/avatar-core';
 
@@ -678,20 +679,23 @@ export async function getHomeDrive(userId: string): Promise<typeof drives.$infer
 }
 
 /**
- * Restore a trashed drive
+ * Restore a trashed drive. Its schedules go on from now
  */
 export async function restoreDrive(driveId: string): Promise<typeof drives.$inferSelect | null> {
-  const [updated] = await db
-    .update(drives)
-    .set({
-      isTrashed: false,
-      trashedAt: null,
-      updatedAt: new Date(),
-    })
-    .where(eq(drives.id, driveId))
-    .returning();
+  return db.transaction(async (tx) => {
+    await passOverRunsMissedInTrash(tx, driveId);
+    const [updated] = await tx
+      .update(drives)
+      .set({
+        isTrashed: false,
+        trashedAt: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(drives.id, driveId))
+      .returning();
 
-  return updated || null;
+    return updated || null;
+  });
 }
 
 /**

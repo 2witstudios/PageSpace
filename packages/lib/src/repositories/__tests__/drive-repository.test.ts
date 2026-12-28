@@ -26,6 +26,7 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 // Its effect on the rows is proven against Postgres in apps/web's trashed-page-triggers.integration.test.ts
 vi.mock('../../services/trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
+vi.mock('../../services/trashed-drive-workflows', () => ({ passOverRunsMissedInTrash: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/db/schema/core', () => ({
   drives: { id: 'id', name: 'name', slug: 'slug', ownerId: 'ownerId', isTrashed: 'isTrashed', trashedAt: 'trashedAt', updatedAt: 'updatedAt' },
 }));
@@ -41,6 +42,7 @@ vi.mock('@pagespace/db/operators', () => ({
 import { driveRepository } from '../drive-repository';
 import { loadDriveLeadAuthority } from '../../permissions/drive-relationship-loader';
 import { db } from '@pagespace/db/db';
+import { passOverRunsMissedInTrash } from '../../services/trashed-drive-workflows';
 import { disableTriggersOfTrashedDrive } from '../../services/trashed-task-triggers';
 import { credentialActor } from '../../permissions/access-actor';
 
@@ -168,7 +170,10 @@ describe('driveRepository.trash', () => {
 // restore
 // ---------------------------------------------------------------------------
 describe('driveRepository.restore', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(db.transaction).mockImplementation(async (run) => run(db as unknown as Parameters<typeof run>[0]));
+  });
 
   it('returns restored drive info', async () => {
     const restored = { id: 'drive-1', name: 'My Drive', slug: 'my-drive' };
@@ -186,5 +191,6 @@ describe('driveRepository.restore', () => {
       isTrashed: false,
       trashedAt: null,
     }));
+    expect(passOverRunsMissedInTrash).toHaveBeenCalledWith(db, 'drive-1');
   });
 });

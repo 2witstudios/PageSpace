@@ -13,6 +13,7 @@ import {
 } from '@/lib/workflows/workflow-executor';
 import { isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { findDriveTrashedReason } from '@pagespace/lib/services/trashed-drive-workflows';
 import { canConsumeAI } from '@pagespace/lib/billing/credit-gate';
 import { runsOnOwnKey } from '@/lib/ai/core/model-key-source';
 import { automationSpend } from '@pagespace/lib/billing/spend-target';
@@ -76,6 +77,13 @@ export async function executePageWebhookTrigger(
       return { success: false, skipped: true, durationMs: Date.now() - startTime, error: owner.error };
     }
     const ownerId = owner.ownerId;
+
+    // Nothing runs in a drive that is in the trash: skipped before any check, gate or hold.
+    const trashedReason = await findDriveTrashedReason(workflow.driveId);
+    if (trashedReason) {
+      logger.info('Page webhook trigger: skipped (drive in the trash)', { triggerId: trigger.id, workflowId: workflow.id });
+      return { success: false, skipped: true, durationMs: Date.now() - startTime, error: trashedReason };
+    }
 
     // 2. Authoritative same-drive guard. The trigger must be page-anchored;
     //    resolve the webhook's page and compare its CURRENT drive to the

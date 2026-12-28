@@ -70,6 +70,8 @@ vi.mock('../../permissions/membership-queries', () => ({
 vi.mock('../trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
 
 import { db } from '@pagespace/db/db';
+vi.mock('../trashed-drive-workflows', () => ({ passOverRunsMissedInTrash: vi.fn(async () => undefined) }));
+import { passOverRunsMissedInTrash } from '../trashed-drive-workflows';
 import { disableTriggersOfTrashedDrive } from '../trashed-task-triggers';
 import { eq, and } from '@pagespace/db/operators';
 import { customRoleBelongsToDrive, fetchCustomRolePermissions, getMemberCustomRoleId, resolveDriveWideCanEdit } from '../../permissions/membership-queries';
@@ -897,12 +899,15 @@ describe('restoreDrive', () => {
     const setMock = vi.fn().mockReturnValue({ where: whereMock });
     vi.mocked(db.update).mockReturnValue({ set: setMock } as unknown as ReturnType<typeof db.update>);
 
+    vi.mocked(db.transaction).mockImplementation(async (run) => run(db as unknown as MockTx));
+
     const result = await restoreDrive('drive_123');
 
     expect(setMock).toHaveBeenCalledWith(expect.objectContaining({
       isTrashed: false,
       trashedAt: null,
     }));
+    expect(passOverRunsMissedInTrash).toHaveBeenCalledWith(db, 'drive_123');
     expect(result?.isTrashed).toBe(false);
   });
 });

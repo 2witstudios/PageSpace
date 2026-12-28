@@ -16,8 +16,11 @@ vi.mock('@pagespace/db/db', () => ({
       },
     },
     update: vi.fn(),
+    transaction: vi.fn(),
   },
 }));
+// Its effect on the rows is proven against Postgres in trashed-page-triggers.integration.test.ts
+vi.mock('@pagespace/lib/services/trashed-drive-workflows', () => ({ passOverRunsMissedInTrash: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((a, b) => ({ field: a, value: b })),
   and: vi.fn((...args: unknown[]) => args),
@@ -144,6 +147,7 @@ describe('POST /api/drives/[driveId]/restore', () => {
     vi.mocked(checkMCPDriveScope).mockReturnValue(null);
     vi.mocked(isMCPAuthResult).mockReturnValue(false);
     vi.mocked(db.update).mockReturnValue({ set: mockSetFn } as never);
+    vi.mocked(db.transaction).mockImplementation(async (run) => run(db as never));
   });
 
   describe('authentication', () => {

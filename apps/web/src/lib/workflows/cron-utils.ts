@@ -1,5 +1,6 @@
 import { CronExpressionParser } from 'cron-parser';
 
+export { getNextRunDate } from '@pagespace/lib/services/next-run-date';
 export { getHumanReadableCron } from './human-readable-cron';
 
 const MIN_INTERVAL_MINUTES = 5;
@@ -18,14 +19,6 @@ export function validateCronExpression(expression: string): { valid: boolean; er
   } catch (err) {
     return { valid: false, error: err instanceof Error ? err.message : 'Invalid cron expression' };
   }
-}
-
-export function getNextRunDate(expression: string, timezone: string, after?: Date): Date {
-  const interval = CronExpressionParser.parse(expression, {
-    tz: timezone,
-    currentDate: after ?? new Date(),
-  });
-  return interval.next().toDate();
 }
 
 export function validateTimezone(timezone: string): { valid: boolean; error?: string } {

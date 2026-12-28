@@ -415,6 +415,8 @@
     "./services/memory-monitor": "./dist/services/memory-monitor.js",
     "./services/drive-service": "./dist/services/drive-service.js",
     "./services/trashed-task-triggers": "./dist/services/trashed-task-triggers.js",
+    "./services/trashed-drive-workflows": "./dist/services/trashed-drive-workflows.js",
+    "./services/next-run-date": "./dist/services/next-run-date.js",
     "./services/personal-drive-transfer": "./dist/services/personal-drive-transfer.js",
     "./services/subdomain-allocation": "./dist/services/subdomain-allocation.js",
     "./services/org-drive-service": "./dist/services/org-drive-service.js",
@@ -1214,6 +1216,12 @@
       "services/trashed-task-triggers": [
         "./dist/services/trashed-task-triggers.d.ts"
       ],
+      "services/trashed-drive-workflows": [
+        "./dist/services/trashed-drive-workflows.d.ts"
+      ],
+      "services/next-run-date": [
+        "./dist/services/next-run-date.d.ts"
+      ],
       "services/personal-drive-transfer": [
         "./dist/services/personal-drive-transfer.d.ts"
       ],
@@ -1901,6 +1909,7 @@
     "@paralleldrive/cuid2": "^2.2.2",
     "@react-email/components": "^0.5.5",
     "@simplewebauthn/server": "^13.2.2",
+    "cron-parser": "^5.5.0",
     "diff-match-patch": "^1.0.5",
     "drizzle-orm": "^0.45.2",
     "free-email-domains": "1.12.18",

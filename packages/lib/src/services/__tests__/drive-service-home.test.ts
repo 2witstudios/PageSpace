@@ -23,6 +23,7 @@ vi.mock('@pagespace/db/db', () => ({
 }));
 
 // Its effect on the rows is proven against Postgres in apps/web's trashed-page-triggers.integration.test.ts
+vi.mock('../trashed-drive-workflows', () => ({ passOverRunsMissedInTrash: vi.fn(async () => undefined) }));
 vi.mock('../trashed-task-triggers', () => ({ disableTriggersOfTrashedDrive: vi.fn(async () => undefined) }));
 vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((col, val) => ({ op: 'eq', col, val })),

@@ -6,6 +6,7 @@ import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { workflowDriveIsLive } from '@pagespace/lib/services/trashed-drive-workflows';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
@@ -50,6 +51,8 @@ export async function POST(req: Request) {
         // [D-OW-36] An owner-left workflow is disabled when flagged; this keeps it out even if re-enabled by hand.
         isNull(workflows.ownerLeftAt),
         eq(workflows.triggerType, 'cron'),
+        // Left alone while its drive is in the trash; restoring the drive moves nextRunAt past what it missed.
+        workflowDriveIsLive(),
         lte(workflows.nextRunAt, now),
         sql`NOT EXISTS (
           SELECT 1 FROM ${workflowRuns}

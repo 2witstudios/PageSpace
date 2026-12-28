@@ -359,12 +359,13 @@ export async function deleteOwnerLeftAutomation(input: { orgId: string; actorId:
 
 /**
  * The person a workflow runs as right now, read fresh (for the executor, inside its run claim): the
- * creator and the owner-left flag. Null when the workflow no longer exists.
+ * creator and the owner-left flag, and whether its drive is in the trash. Null when the workflow no longer exists.
  */
-export async function readWorkflowOwnership(workflowId: string): Promise<{ createdBy: string | null; ownerLeftAt: Date | null } | null> {
+export async function readWorkflowOwnership(workflowId: string): Promise<{ createdBy: string | null; ownerLeftAt: Date | null; driveTrashed: boolean } | null> {
   const [row] = await db
-    .select({ createdBy: workflows.createdBy, ownerLeftAt: workflows.ownerLeftAt })
+    .select({ createdBy: workflows.createdBy, ownerLeftAt: workflows.ownerLeftAt, driveTrashed: drives.isTrashed })
     .from(workflows)
+    .innerJoin(drives, eq(drives.id, workflows.driveId))
     .where(eq(workflows.id, workflowId));
   return row ?? null;
 }

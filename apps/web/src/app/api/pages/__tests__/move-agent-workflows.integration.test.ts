@@ -85,6 +85,7 @@ import { POST as workflowCron } from '../../cron/workflows/route';
 import { POST as calendarCron } from '../../cron/calendar-triggers/route';
 import { workflowTools } from '@/lib/ai/tools/workflow-tools';
 import { fireCompletionTrigger } from '@/lib/workflows/task-trigger-helpers';
+import { restoreDrive, trashDrive } from '@pagespace/lib/services/drive-service';
 import { countWorkflowsLeftBy, switchOffWorkflowsLeftBy } from '@pagespace/lib/agents/agent-workflows';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -360,4 +361,20 @@ describe('telling whoever moves the agent', () => {
     expect(recorded[0]).toMatchObject({ resourceId: w.agent, details: { previousDriveId: w.from } });
     expect([...recorded[0].details.workflowsSwitchedOff].sort()).toEqual([...ids].sort());
   });
+});
+
+// Here because this file already runs the calendar cron, which reads every due row of the shared test database.
+it('a calendar event of a drive in the trash is left alone tick after tick, and what it missed does not start once the drive is back', async () => {
+  await trashDrive(w.from);
+  const { id, triggerId } = await event();
+  const runsOfDay = () => db.select().from(workflowRuns).where(eq(workflowRuns.sourceId, triggerId));
+
+  await calendarCron(post('cron/calendar-triggers', {}));
+  await calendarCron(post('cron/calendar-triggers', {}));
+  expect(await runsOfDay()).toEqual([]);
+
+  await restoreDrive(w.from);
+  await calendarCron(post('cron/calendar-triggers', {}));
+  expect(await runsOfDay()).toMatchObject([{ status: 'cancelled', error: 'Drive moved to trash' }]);
+  expect(started()).not.toContain(id);
 });

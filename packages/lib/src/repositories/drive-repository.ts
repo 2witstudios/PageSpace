@@ -10,6 +10,7 @@ import { eq, and } from '@pagespace/db/operators';
 import { drives, type OrgDriveVisibility } from '@pagespace/db/schema/core';
 import { loadDriveLeadAuthority, type DriveLeadAction } from '../permissions/drive-relationship-loader';
 import type { AccessActor } from '../permissions/access-actor';
+import { passOverRunsMissedInTrash } from '../services/trashed-drive-workflows';
 import { disableTriggersOfTrashedDrive } from '../services/trashed-task-triggers';
 
 // Types for repository operations
@@ -90,22 +91,25 @@ export const driveRepository = {
   },
 
   /**
-   * Restore a drive from trash
+   * Restore a drive from trash. Its schedules go on from now
    */
   restore: async (
     driveId: string
   ): Promise<{ id: string; name: string; slug: string }> => {
-    const [restoredDrive] = await db
-      .update(drives)
-      .set({
-        isTrashed: false,
-        trashedAt: null,
-        updatedAt: new Date(),
-      })
-      .where(eq(drives.id, driveId))
-      .returning({ id: drives.id, name: drives.name, slug: drives.slug });
+    return db.transaction(async (tx) => {
+      await passOverRunsMissedInTrash(tx, driveId);
+      const [restoredDrive] = await tx
+        .update(drives)
+        .set({
+          isTrashed: false,
+          trashedAt: null,
+          updatedAt: new Date(),
+        })
+        .where(eq(drives.id, driveId))
+        .returning({ id: drives.id, name: drives.name, slug: drives.slug });
 
-    return restoredDrive;
+      return restoredDrive;
+    });
   },
 };
 

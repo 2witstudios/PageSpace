@@ -11,7 +11,7 @@ import { executeWorkflow, type WorkflowExecutionInput } from '@/lib/workflows/wo
 import { getNextRunDate } from '@/lib/workflows/cron-utils';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { creditGatePayload } from '@/lib/subscription/credit-gate-response';
-import { AGENT_LEFT_DRIVE_TEXT, automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, automationRunOwner, DRIVE_TRASHED_RUN_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session'] as const, requireCSRF: true };
@@ -45,6 +45,10 @@ export async function POST(
   }
   if (!access.isOwner && !access.isAdmin) {
     return deniedResponse(actorFromAuth(auth), workflow.driveId, NextResponse.json({ error: 'Only drive owners and admins can manage workflows' }, { status: 403 }));
+  }
+
+  if (access.drive.isTrashed) {
+    return NextResponse.json({ error: DRIVE_TRASHED_RUN_TEXT }, { status: 409 });
   }
 
   // [D-OW-36] A workflow whose creator left runs as nobody, a Run included: an Owner or Admin reassigns or deletes it first.

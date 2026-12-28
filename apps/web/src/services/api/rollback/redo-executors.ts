@@ -28,6 +28,7 @@ import type { ActivityLogForRollback } from './types';
 import { revokeAgentMembershipsGrantedBy } from '@pagespace/lib/services/drive-agent-service';
 import { assertRoleUnused } from '@pagespace/lib/permissions/role-holders';
 import { clearDefaultRole } from '@pagespace/lib/services/drive-role-service';
+import { passOverRunsMissedInTrash } from '@pagespace/lib/services/trashed-drive-workflows';
 import { disableTriggersOfTrashedDrive, disableTriggersOfTrashedTasks } from '@pagespace/lib/services/trashed-task-triggers';
 import { defaultChangeOf, findDefaultRoleToRestore, ROLE_GONE_MESSAGE } from './default-role';
 
@@ -136,6 +137,7 @@ export async function redoDriveChange(
   }
 
   if (updateData.isTrashed === false) {
+    await passOverRunsMissedInTrash(deps.db, activity.driveId);
     const drivePages = await deps.db.select({ id: pages.id }).from(pages).where(eq(pages.driveId, activity.driveId));
     for (const page of drivePages) {
       await applyPageUpdateWithRevision(deps, page.id, { isTrashed: false, trashedAt: null }, pageUpdateContext);
