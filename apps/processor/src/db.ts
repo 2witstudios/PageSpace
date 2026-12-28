@@ -160,16 +160,37 @@ export async function setPageVisual(pageId: string): Promise<void> {
   }
 }
 
+export interface VideoMetadataRecord {
+  duration?: number;
+  width?: number;
+  height?: number;
+  thumbnailKey?: string;
+}
+
 /**
- * Record a processed video: its metadata, and that the page is done (`visual`).
- * The upload pipeline writes nothing after this, so the status has to be here:
- * without it every uploaded video stayed 'processing' until the stuck-page
- * reconciler marked it failed (#3552).
+ * Add the metadata a `video-process` job found. It leaves `processingStatus`
+ * alone: ingest-file already settled the page, and a late job must not
+ * overwrite the status of a newer attempt.
  */
-export async function setPageVideoProcessed(
-  pageId: string,
-  meta: { duration?: number; width?: number; height?: number; thumbnailKey?: string },
-): Promise<void> {
+export async function setPageVideoProcessed(pageId: string, meta: VideoMetadataRecord): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query(
+      'UPDATE pages SET "extractionMetadata" = $1::jsonb, "processedAt" = NOW() WHERE id = $2',
+      [JSON.stringify(meta), pageId],
+    );
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * Finish an uploaded video: its metadata and its final status, in one
+ * statement. The upload pipeline writes nothing after this. It used to call
+ * setPageVideoProcessed, so every uploaded video stayed 'processing' until the
+ * stuck-page reconciler marked it failed (#3552).
+ */
+export async function setPageVisualVideo(pageId: string, meta: VideoMetadataRecord): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(

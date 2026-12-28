@@ -652,6 +652,22 @@ describe('QueueManager', () => {
       expect(setPageFailed).toHaveBeenCalledWith('page-1', 'DB error');
     });
 
+    it.each(['image/jpeg', 'video/mp4'])('does not call a %s page visual when its follow-up job cannot be queued', async (mimeType) => {
+      (setPageProcessing as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      const qm = new QueueManager();
+      await qm.initialize();
+      mockBossSend.mockResolvedValue(null);
+
+      const job = {
+        id: 'job-1',
+        data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType, originalName: 'a' },
+      };
+
+      await expect(ingestWorker([job])).rejects.toThrow('Failed to queue job');
+      expect(setPageVisual).not.toHaveBeenCalled();
+      expect(setPageFailed).toHaveBeenCalledWith('page-1', expect.stringContaining('Failed to queue job'));
+    });
+
     it('throws an error pg-boss can store when the original message quotes NUL bytes', async () => {
       (setPageProcessing as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new SyntaxError('Unexpected token \0'));
 

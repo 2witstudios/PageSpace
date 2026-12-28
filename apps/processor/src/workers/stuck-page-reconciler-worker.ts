@@ -104,8 +104,9 @@ interface FailedPage {
 
 /**
  * Why each page's last attempt left it stuck, from pg-boss's own record of the
- * job. Diagnostic only: the pages are already marked failed, so a query error
- * is reported as such and never fails the run.
+ * job. Read before any page is marked failed, so a job someone queues in
+ * response cannot be the one described. Diagnostic only: a query error is
+ * reported as such and never fails the run.
  */
 async function readLastAttempts(
   client: ReconcilerDbClient,
@@ -227,7 +228,9 @@ export async function runStuckPageReconciler(
         attempts.rows.map((row) => [String(row.pageId), Number(row.attempts)]),
       );
 
-      const markedFailed: Omit<FailedPage, 'lastAttempt'>[] = [];
+      const lastAttemptOf = await readLastAttempts(client, pageIds);
+
+      const failedPages: FailedPage[] = [];
 
       for (const row of candidates.rows) {
         const pageId = String(row.id);
@@ -285,11 +288,12 @@ export async function runStuckPageReconciler(
               );
               if (result.rowCount && result.rowCount > 0) {
                 summary.failed += 1;
-                markedFailed.push({
+                failedPages.push({
                   pageId,
                   reason: decision.reason,
                   status: evidence.processingStatus,
                   mimeType: loggableMimeType(row.mimeType),
+                  lastAttempt: lastAttemptOf(pageId),
                 });
               } else {
                 // The owning worker completed the page, or it was converted
@@ -307,12 +311,7 @@ export async function runStuckPageReconciler(
         }
       }
 
-      if (markedFailed.length > 0) {
-        const lastAttemptOf = await readLastAttempts(client, markedFailed.map((page) => page.pageId));
-        const failedPages: FailedPage[] = markedFailed.map((page) => ({
-          ...page,
-          lastAttempt: lastAttemptOf(page.pageId),
-        }));
+      if (failedPages.length > 0) {
         // One self-contained line per page: the job rows it is read from are
         // archived and dropped, and earlier log lines may be gone too.
         for (const page of failedPages) {

@@ -5,7 +5,7 @@ import {
   setPageCompleted,
   setPageVisual,
   setPageVisualWithContent,
-  setPageVideoProcessed,
+  setPageVisualVideo,
   setPageFailed,
 } from '../db';
 import {
@@ -141,7 +141,7 @@ async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mime
       extractVideoThumbnail(bytes),
     ]);
     await contentStore.saveCache(contentHash, 'thumbnail.webp', thumbnail, 'image/webp');
-    await setPageVideoProcessed(pageId, { ...metadata, thumbnailKey: `cache/${contentHash}/thumbnail.webp` });
+    await setPageVisualVideo(pageId, { ...metadata, thumbnailKey: `cache/${contentHash}/thumbnail.webp` });
     return;
   }
 

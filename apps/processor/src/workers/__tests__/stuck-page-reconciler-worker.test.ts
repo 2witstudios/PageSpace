@@ -196,6 +196,16 @@ describe('runStuckPageReconciler', () => {
     );
   });
 
+  it('reads the job history before failing the page, so a job queued afterwards is not described', async () => {
+    const db = makeFakeDb({ candidates: [candidate()], attempts: { page_1: 3 } });
+
+    await runStuckPageReconciler(makeDeps(db));
+
+    const historyRead = db.queries.findIndex((q) => q.includes('started_on'));
+    expect(historyRead).toBeGreaterThan(-1);
+    expect(historyRead).toBeLessThan(db.queries.findIndex((q) => q.includes('UPDATE pages')));
+  });
+
   it('still fails the page and alerts when the job history cannot be read', async () => {
     const db = makeFakeDb({
       candidates: [candidate()],

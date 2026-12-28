@@ -11,7 +11,7 @@ const mocks = vi.hoisted(() => ({
   setPageCompleted: vi.fn().mockResolvedValue(undefined),
   setPageVisual: vi.fn().mockResolvedValue(undefined),
   setPageVisualWithContent: vi.fn().mockResolvedValue(undefined),
-  setPageVideoProcessed: vi.fn().mockResolvedValue(undefined),
+  setPageVisualVideo: vi.fn().mockResolvedValue(undefined),
   setPageFailed: vi.fn().mockResolvedValue(undefined),
   verifyContentHash: vi.fn(),
   detectContentType: vi.fn(),
@@ -39,7 +39,7 @@ vi.mock('../../db', () => ({
   setPageCompleted: mocks.setPageCompleted,
   setPageVisual: mocks.setPageVisual,
   setPageVisualWithContent: mocks.setPageVisualWithContent,
-  setPageVideoProcessed: mocks.setPageVideoProcessed,
+  setPageVisualVideo: mocks.setPageVisualVideo,
   setPageFailed: mocks.setPageFailed,
 }));
 
@@ -352,7 +352,7 @@ describe('runPullPipeline — dispatch by detected type', () => {
 
     expect(mocks.extractVideoMetadata).toHaveBeenCalledWith(BYTES);
     expect(mocks.extractVideoThumbnail).toHaveBeenCalledWith(BYTES);
-    expect(mocks.setPageVideoProcessed).toHaveBeenCalled();
+    expect(mocks.setPageVisualVideo).toHaveBeenCalled();
   });
 
   it('falls back to visual for an allowed but unsupported type', async () => {
