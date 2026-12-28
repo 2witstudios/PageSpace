@@ -8,13 +8,14 @@ import { taskItems } from '@pagespace/db/schema/tasks';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { claimedTrigger } from '@/lib/workflows/task-trigger-helpers';
-import { DUE_DATE_CLEARED, isTooLateToRun } from '@/lib/workflows/core/due-trigger';
+import { isTooLateToRun } from '@/lib/workflows/core/due-trigger';
 import { recoverInterruptedTriggers } from '@/lib/workflows/interrupted-task-triggers';
+import { hasRested } from '@/lib/workflows/task-trigger-runs';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
-import { automationRunOwner, COMPLETION_RETRY_EXPIRED_REASON, DUE_DATE_PASSED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { automationRunOwner, COMPLETION_RETRY_EXPIRED_REASON, DUE_DATE_CLEARED_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_COMPLETED_EARLY_REASON, TASK_REOPENED_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { taskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 const MAX_CONCURRENT_TRIGGERS = 5;
@@ -30,7 +31,9 @@ const logger = loggers.api.child({ module: 'cron-task-triggers' });
  * with a returning() clause so concurrent invocations cannot double-fire,
  * then loads the linked workflow and pre-checks the underlying task before
  * executing. One that is more than 24 hours late is closed with a reason and
- * starts no agent. Claims a restart left behind are settled first.
+ * starts no agent. Claims a restart left behind are settled first. Ticks may
+ * overlap: one waiting for a slow agent holds nothing back, since the next tick
+ * claims what is left. A trigger starts at most once every 5 minutes.
  */
 export async function POST(req: Request) {
   const authError = validateSignedCronRequest(req);
@@ -48,6 +51,7 @@ export async function POST(req: Request) {
           eq(taskTriggers.isEnabled, true),
           lte(taskTriggers.nextRunAt, now),
           isNull(taskTriggers.lastFiredAt),
+          hasRested(),
         ),
       )
       .orderBy(asc(taskTriggers.nextRunAt))
@@ -83,6 +87,7 @@ export async function POST(req: Request) {
             eq(taskTriggers.isEnabled, true),
             isNull(taskTriggers.lastFiredAt),
             lte(taskTriggers.nextRunAt, claimedAt),
+            hasRested(),
           ),
         )
         .returning();
@@ -127,7 +132,7 @@ export async function POST(req: Request) {
           if (trigger.triggerType === 'completion') {
             const task = taskMap.get(trigger.taskItemId);
             const skipReason = !task ? 'Task not found' : taskTrashedReason(task) ?? (!task.completedAt
-              ? 'Task no longer completed'
+              ? TASK_REOPENED_REASON
               : trigger.nextRunAt && isTooLateToRun(trigger.nextRunAt, claimedAt) ? COMPLETION_RETRY_EXPIRED_REASON : null);
             if (skipReason) {
               await db.update(taskTriggers).set({
@@ -145,9 +150,9 @@ export async function POST(req: Request) {
             const skipReason = !task
               ? 'Task not found'
               : taskTrashedReason(task) ?? (task.completedAt
-                ? 'Task completed before due date'
+                ? TASK_COMPLETED_EARLY_REASON
                 : !task.dueDate
-                  ? DUE_DATE_CLEARED
+                  ? DUE_DATE_CLEARED_REASON
                   : isTooLateToRun(task.dueDate, claimedAt) ? DUE_DATE_PASSED_TRIGGER_REASON : null);
 
             if (skipReason) {

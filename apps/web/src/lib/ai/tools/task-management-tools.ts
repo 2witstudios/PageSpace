@@ -17,6 +17,7 @@ import {
   createTaskTriggerWorkflow,
 } from '@/lib/workflows/task-trigger-helpers';
 import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
+import { NOT_ARMED_TEXT } from '@/lib/workflows/core/due-trigger';
 import { agentTriggerBaseSchema } from '@/lib/workflows/agent-trigger-shared';
 import { applyPageMutation, PageRevisionMismatchError } from '@/services/api/page-mutation-service';
 import { compareByPagePosition } from '@/services/api/task-ordering';
@@ -237,6 +238,7 @@ Agent Triggers:
           ? await getAiContextWithActor(context as ToolExecutionContext)
           : null;
         let nowRunsAsSaver = false;
+        let armed = true;
         try {
           resultTask = await db.transaction(async (tx) => {
             let updatedTask: typeof taskItems.$inferSelect = existingTask;
@@ -251,7 +253,7 @@ Agent Triggers:
             // In the same transaction as the task, so a trigger that is refused saves nothing. Before the title: a
             // refused edit announces no rename, and the trigger is not checked while the activity chain is locked.
             if (agentTrigger && taskListDriveId) {
-              ({ nowRunsAsSaver } = await createTaskTriggerWorkflow({
+              ({ nowRunsAsSaver, armed } = await createTaskTriggerWorkflow({
                 database: tx,
                 driveId: taskListDriveId,
                 userId,
@@ -385,7 +387,7 @@ Agent Triggers:
           // Sourced from the linked page — the single ordering rail (#2143).
           resultTask: { ...resultTask, position: existingTask.page?.position ?? 0 },
           resultTitle,
-          message: `Updated task "${resultTitle}"${nowRunsAsSaver ? `. Its agent trigger was changed. ${RUNS_AS_SAVER_NOTE}` : ''}`,
+          message: `Updated task "${resultTitle}"${nowRunsAsSaver ? `. Its agent trigger was changed. ${RUNS_AS_SAVER_NOTE}` : ''}${armed ? '' : `. Its agent trigger: ${NOT_ARMED_TEXT}`}`,
         });
       } catch (error) {
         logger.error('Error in update_task', errorLogFields(error));

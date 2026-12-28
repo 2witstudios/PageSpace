@@ -1,9 +1,9 @@
 import { db } from '@pagespace/db/db';
-import { and, asc, eq, inArray, lte } from '@pagespace/db/operators';
+import { and, asc, eq, lte } from '@pagespace/db/operators';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
-import { workflowRuns } from '@pagespace/db/schema/workflow-runs';
 import { INTERRUPTED_AFTER_MS, interruptedClaim } from './core/due-trigger';
 import { claimedTrigger } from './task-trigger-helpers';
+import { runsOfTriggers } from './task-trigger-runs';
 
 const MAX_RECOVERED = 50;
 
@@ -22,10 +22,7 @@ export async function recoverInterruptedTriggers(now: Date): Promise<void> {
     .limit(MAX_RECOVERED);
   if (left.length === 0) return;
 
-  const runs = await db
-    .select({ sourceId: workflowRuns.sourceId, status: workflowRuns.status, startedAt: workflowRuns.startedAt, error: workflowRuns.error })
-    .from(workflowRuns)
-    .where(and(eq(workflowRuns.sourceTable, 'taskTriggers'), inArray(workflowRuns.sourceId, left.map(({ id }) => id))));
+  const runs = await runsOfTriggers(db, left.map(({ id }) => id));
 
   for (const trigger of left) {
     if (!trigger.lastFiredAt) continue;

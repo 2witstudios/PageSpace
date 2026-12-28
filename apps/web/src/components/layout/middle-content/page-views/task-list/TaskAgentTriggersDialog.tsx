@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AGENT_LEFT_DRIVE_TEXT, COMPLETION_RETRY_EXPIRED_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, COMPLETION_RETRY_EXPIRED_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_CLEARED_TEXT, DUE_DATE_PASSED_TRIGGER_REASON, TASK_COMPLETED_EARLY_TEXT, TASK_REOPENED_TEXT, TASK_TRASHED_TRIGGER_REASON, TASK_UNREADABLE_TEXT } from '@pagespace/lib/permissions/automation-ownership';
 import { AlertCircle, Bot, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AutomationSkipNote, isSpendSkip } from '@/components/wallets/AutomationSpendState';
@@ -21,6 +21,7 @@ import { fetchWithAuth, put, del } from '@/lib/auth/auth-fetch';
 import { useEditingStore } from '@/stores/useEditingStore';
 import { useEditingSession } from '@/stores/useEditingSession';
 import { AgentTriggerSection } from '@/components/agent-triggers/AgentTriggerSection';
+import { NOT_ARMED_TEXT } from '@/lib/workflows/core/due-trigger';
 import { RunsAsSaverNotice, changesTrigger } from '@/components/agent-triggers/RunsAsSaverNotice';
 
 type TriggerType = 'due_date' | 'completion';
@@ -46,6 +47,7 @@ interface TriggerRow {
 /** Why a trigger is off without anyone switching it off. Shown until it is saved again. */
 const SWITCHED_OFF_REASONS: ReadonlySet<string> = new Set([
   AGENT_LEFT_DRIVE_TEXT, TASK_TRASHED_TRIGGER_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, COMPLETION_RETRY_EXPIRED_REASON,
+  TASK_COMPLETED_EARLY_TEXT, TASK_REOPENED_TEXT, DUE_DATE_CLEARED_TEXT, TASK_UNREADABLE_TEXT,
 ]);
 
 type LastRunStatus = 'never_run' | 'success' | 'error';
@@ -164,12 +166,16 @@ export function TaskAgentTriggersDialog({
     completion: { ...EMPTY_SECTION },
   });
   const [savingType, setSavingType] = useState<TriggerType | null>(null);
+  /** Whether the due-date trigger was just saved but had started already, so it does not start again by itself. */
+  const [notArmed, setNotArmed] = useState(false);
   const [removingType, setRemovingType] = useState<TriggerType | null>(null);
 
   useEditingSession(`task-triggers:${taskId}`, open, 'form', {
     pageId,
     componentName: 'TaskAgentTriggersDialog',
   });
+
+  useEffect(() => setNotArmed(false), [open, taskId]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,6 +216,7 @@ export function TaskAgentTriggersDialog({
     }
 
     setSavingType(type);
+    setNotArmed(false);
     try {
       await put(`/api/tasks/${taskId}/triggers`, {
         triggerType: type,
@@ -220,7 +227,10 @@ export function TaskAgentTriggersDialog({
       });
       // The open form pauses background SWR revalidation, including bare mutate().
       // Read back this explicit write without unpausing other editing sessions.
-      await refetchTriggers(await triggersFetcher(`/api/tasks/${taskId}/triggers`), { revalidate: false });
+      const saved = await triggersFetcher(`/api/tasks/${taskId}/triggers`);
+      await refetchTriggers(saved, { revalidate: false });
+      // Arming a trigger clears its last start, so one that still has it stays as it was.
+      setNotArmed(type === 'due_date' && Boolean(saved.triggers.find((row) => row.triggerType === type)?.lastFiredAt));
       await globalMutate(`/api/pages/${pageId}/tasks`);
       toast.success(type === 'due_date' ? 'Due-date trigger saved' : 'Completion trigger saved');
       onSaved?.();
@@ -234,6 +244,7 @@ export function TaskAgentTriggersDialog({
 
   const handleRemove = async (type: TriggerType) => {
     setRemovingType(type);
+    setNotArmed(false);
     try {
       await del(`/api/tasks/${taskId}/triggers/${type}`);
       // The open form pauses background SWR revalidation, including bare mutate().
@@ -300,6 +311,7 @@ export function TaskAgentTriggersDialog({
                   </div>
 
                   <p className="text-xs text-muted-foreground">{help}</p>
+                  {ui === 'due_date' && notArmed && <p role="status" className="text-xs">{NOT_ARMED_TEXT}</p>}
                   {existing?.lastFireError && SWITCHED_OFF_REASONS.has(existing.lastFireError) && (
                     <p className="text-xs text-destructive">{existing.lastFireError}</p>
                   )}

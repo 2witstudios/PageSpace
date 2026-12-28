@@ -15,7 +15,7 @@ const DOCKER_CRON = resolve(__dirname, '../../../../../../../docker/cron');
 
 /** Routes the crontab leaves out on purpose. Remove a route from here when it is scheduled. */
 const NOT_SCHEDULED: Record<string, string> = {
-  'reconcile-ai-cost': 'Not scheduled: needs a decision first.',
+  'reconcile-ai-cost': 'Not scheduled on purpose.',
 };
 
 const routes = readdirSync(CRON_ROUTES, { withFileTypes: true })
@@ -39,8 +39,8 @@ describe('docker/cron/crontab', () => {
     expect(readFileSync(join(CRON_ROUTES, name, 'route.ts'), 'utf8')).toMatch(new RegExp(`export (async function|const) ${method}\\b`));
   });
 
-  it('starts due task triggers every minute, one tick at a time', () => {
-    expect(scheduled.find(({ name }) => name === 'task-triggers')?.line).toMatch(/^\* \* \* \* \* flock -n /);
+  it('starts due task triggers every minute, whether or not the last tick is done', () => {
+    expect(scheduled.find(({ name }) => name === 'task-triggers')?.line).toMatch(/^\* \* \* \* \* cron-curl POST /);
   });
 });
 

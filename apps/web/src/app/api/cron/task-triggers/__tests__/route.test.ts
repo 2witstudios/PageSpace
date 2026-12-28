@@ -39,6 +39,7 @@ vi.mock('@/lib/workflows/workflow-executor', () => ({
 
 // Tested against PostgreSQL in automation-executors-spend.integration.test.ts.
 vi.mock('@/lib/workflows/interrupted-task-triggers', () => ({ recoverInterruptedTriggers: vi.fn() }));
+vi.mock('@/lib/workflows/task-trigger-runs', () => ({ hasRested: vi.fn(() => ({ op: 'hasRested' })) }));
 
 vi.mock('@/lib/workflows/workflow-credit-gate', () => ({
   creditAdmission: mockCreditAdmission,
