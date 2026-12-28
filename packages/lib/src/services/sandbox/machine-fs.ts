@@ -36,7 +36,10 @@
  * shaped for an agent, not a browsing UI.
  */
 
+import { SANDBOX_TIMEOUT_MS } from './execution-policy';
+import { SandboxCommandTimeoutError } from './sandbox-client/operation-errors';
 import type { SandboxHandle } from './sandbox-host';
+import type { SandboxRunResult } from './sandbox-client/types';
 
 export interface MachineDirectoryEntry {
   name: string;
@@ -46,15 +49,36 @@ export interface MachineDirectoryEntry {
 
 export type ListMachineDirectoryResult =
   | { ok: true; entries: MachineDirectoryEntry[] }
-  | { ok: false; reason: 'not_found' | 'exec_failed'; detail?: string };
+  | { ok: false; reason: 'not_found' | 'timed_out' | 'exec_failed'; detail?: string };
 
 export type ReadMachineFileResult =
   | { ok: true; content: Buffer }
   | { ok: false; reason: 'not_found' };
 
+/** `timed_out`: cut at the time limit, so it may be half done: part of a tree copied, moved or deleted. */
 export type MutateMachinePathResult =
   | { ok: true }
-  | { ok: false; reason: 'not_found' | 'already_exists' | 'exec_failed'; detail?: string };
+  | { ok: false; reason: 'not_found' | 'already_exists' | 'timed_out' | 'exec_failed'; detail?: string };
+
+/**
+ * Every command here runs under this limit. It must stay below `ACTIVITY_UNASKED_MS`: the machine's time is recorded
+ * for that long after credits were last asked for, and nothing asks again while one of these runs.
+ */
+const FILE_COMMAND_TIMEOUT_MS = SANDBOX_TIMEOUT_MS;
+
+function run(handle: SandboxHandle, cmd: string, args: string[]): Promise<SandboxRunResult> {
+  return handle.exec({ cmd, args, timeoutMs: FILE_COMMAND_TIMEOUT_MS });
+}
+
+/** `work`'s answer, or `timed_out` when one of its commands was cut at the limit. */
+async function orTimedOut<T>(work: () => Promise<T>): Promise<T | { ok: false; reason: 'timed_out' }> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof SandboxCommandTimeoutError) return { ok: false, reason: 'timed_out' };
+    throw error;
+  }
+}
 
 /**
  * List a directory's immediate children on a Machine.
@@ -72,21 +96,23 @@ export async function listMachineDirectory({
   handle: SandboxHandle;
   path: string;
 }): Promise<ListMachineDirectoryResult> {
-  const run = await handle.exec({ cmd: 'ls', args: ['-Ap', '--', path] });
-  if (run.exitCode !== 0) {
-    const reason = /no such file or directory/i.test(run.stderr) ? 'not_found' : 'exec_failed';
-    return { ok: false, reason, detail: run.stderr.trim() || undefined };
-  }
+  return orTimedOut<ListMachineDirectoryResult>(async () => {
+    const ran = await run(handle, 'ls', ['-Ap', '--', path]);
+    if (ran.exitCode !== 0) {
+      const reason = /no such file or directory/i.test(ran.stderr) ? 'not_found' : 'exec_failed';
+      return { ok: false, reason, detail: ran.stderr.trim() || undefined };
+    }
 
-  const entries: MachineDirectoryEntry[] = run.stdout
-    .split('\n')
-    .filter((line) => line.length > 0)
-    .map((line) =>
-      line.endsWith('/')
-        ? { name: line.slice(0, -1), type: 'directory' }
-        : { name: line, type: 'file' },
-    );
-  return { ok: true, entries };
+    const entries: MachineDirectoryEntry[] = ran.stdout
+      .split('\n')
+      .filter((line) => line.length > 0)
+      .map((line) =>
+        line.endsWith('/')
+          ? { name: line.slice(0, -1), type: 'directory' }
+          : { name: line, type: 'file' },
+      );
+    return { ok: true, entries };
+  });
 }
 
 /**
@@ -132,11 +158,13 @@ export async function createMachineDirectory({
   handle: SandboxHandle;
   path: string;
 }): Promise<MutateMachinePathResult> {
-  const run = await handle.exec({ cmd: 'mkdir', args: ['--', path] });
-  if (run.exitCode !== 0) {
-    return mapMutateExecFailure(run.stderr, /file exists/i);
-  }
-  return { ok: true };
+  return orTimedOut<MutateMachinePathResult>(async () => {
+    const ran = await run(handle, 'mkdir', ['--', path]);
+    if (ran.exitCode !== 0) {
+      return mapMutateExecFailure(ran.stderr, /file exists/i);
+    }
+    return { ok: true };
+  });
 }
 
 /**
@@ -145,8 +173,8 @@ export async function createMachineDirectory({
  * `machinePathExists` below).
  */
 async function machineDirectoryExists(handle: SandboxHandle, path: string): Promise<boolean> {
-  const run = await handle.exec({ cmd: 'test', args: ['-d', path] });
-  return run.exitCode === 0;
+  const ran = await run(handle, 'test', ['-d', path]);
+  return ran.exitCode === 0;
 }
 
 /**
@@ -182,24 +210,27 @@ export async function writeMachineFile({
    */
   noClobber?: boolean;
 }): Promise<MutateMachinePathResult> {
-  if (noClobber && (await machinePathExists(handle, path))) {
-    return { ok: false, reason: 'already_exists' };
-  }
-  const lastSlash = path.lastIndexOf('/');
-  const parent = lastSlash > 0 ? path.slice(0, lastSlash) : '/';
-  if (!(await machineDirectoryExists(handle, parent))) {
-    return { ok: false, reason: 'not_found' };
-  }
-  try {
-    await handle.writeFiles([{ path, content }]);
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      reason: 'exec_failed',
-      detail: error instanceof Error ? error.message : String(error),
-    };
-  }
+  return orTimedOut<MutateMachinePathResult>(async () => {
+    if (noClobber && (await machinePathExists(handle, path))) {
+      return { ok: false, reason: 'already_exists' };
+    }
+    const lastSlash = path.lastIndexOf('/');
+    const parent = lastSlash > 0 ? path.slice(0, lastSlash) : '/';
+    if (!(await machineDirectoryExists(handle, parent))) {
+      return { ok: false, reason: 'not_found' };
+    }
+    try {
+      await handle.writeFiles([{ path, content }]);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof SandboxCommandTimeoutError) throw error;
+      return {
+        ok: false,
+        reason: 'exec_failed',
+        detail: error instanceof Error ? error.message : String(error),
+      };
+    }
+  });
 }
 
 /**
@@ -221,8 +252,8 @@ export async function writeMachineFile({
  * once, upstream in the route.
  */
 async function machinePathExists(handle: SandboxHandle, path: string): Promise<boolean> {
-  const run = await handle.exec({ cmd: 'test', args: ['-e', path, '-o', '-L', path] });
-  return run.exitCode === 0;
+  const ran = await run(handle, 'test', ['-e', path, '-o', '-L', path]);
+  return ran.exitCode === 0;
 }
 
 /** Move (rename) `fromPath` to `toPath`, refusing to clobber an existing `toPath`. */
@@ -235,14 +266,16 @@ export async function moveMachinePath({
   fromPath: string;
   toPath: string;
 }): Promise<MutateMachinePathResult> {
-  if (await machinePathExists(handle, toPath)) {
-    return { ok: false, reason: 'already_exists' };
-  }
-  const run = await handle.exec({ cmd: 'mv', args: ['-T', '--', fromPath, toPath] });
-  if (run.exitCode !== 0) {
-    return mapMutateExecFailure(run.stderr);
-  }
-  return { ok: true };
+  return orTimedOut<MutateMachinePathResult>(async () => {
+    if (await machinePathExists(handle, toPath)) {
+      return { ok: false, reason: 'already_exists' };
+    }
+    const ran = await run(handle, 'mv', ['-T', '--', fromPath, toPath]);
+    if (ran.exitCode !== 0) {
+      return mapMutateExecFailure(ran.stderr);
+    }
+    return { ok: true };
+  });
 }
 
 /** Copy `fromPath` to `toPath` (recursively, preserving attributes), refusing to clobber an existing `toPath`. */
@@ -255,14 +288,16 @@ export async function copyMachinePath({
   fromPath: string;
   toPath: string;
 }): Promise<MutateMachinePathResult> {
-  if (await machinePathExists(handle, toPath)) {
-    return { ok: false, reason: 'already_exists' };
-  }
-  const run = await handle.exec({ cmd: 'cp', args: ['-a', '--', fromPath, toPath] });
-  if (run.exitCode !== 0) {
-    return mapMutateExecFailure(run.stderr);
-  }
-  return { ok: true };
+  return orTimedOut<MutateMachinePathResult>(async () => {
+    if (await machinePathExists(handle, toPath)) {
+      return { ok: false, reason: 'already_exists' };
+    }
+    const ran = await run(handle, 'cp', ['-a', '--', fromPath, toPath]);
+    if (ran.exitCode !== 0) {
+      return mapMutateExecFailure(ran.stderr);
+    }
+    return { ok: true };
+  });
 }
 
 export type MachineScopeCheckResult =
@@ -317,11 +352,12 @@ export async function verifyMachinePathsWithinScope({
   paths: string[];
 }): Promise<MachineScopeCheckResult> {
   if (paths.length === 0) return { ok: true };
-  const run = await handle.exec({ cmd: 'realpath', args: ['-m', '--', boundaryRoot, scopeRoot, ...paths] });
-  if (run.exitCode !== 0) {
-    return { ok: false, reason: 'exec_failed', detail: run.stderr.trim() || undefined };
+  const ran = await orTimedOut(() => run(handle, 'realpath', ['-m', '--', boundaryRoot, scopeRoot, ...paths]));
+  if ('ok' in ran) return { ok: false, reason: 'exec_failed', detail: 'the check took too long' };
+  if (ran.exitCode !== 0) {
+    return { ok: false, reason: 'exec_failed', detail: ran.stderr.trim() || undefined };
   }
-  const lines = run.stdout.split('\n').filter((line) => line.length > 0);
+  const lines = ran.stdout.split('\n').filter((line) => line.length > 0);
   if (lines.length !== paths.length + 2) {
     return { ok: false, reason: 'exec_failed', detail: 'unexpected realpath output shape' };
   }
@@ -347,9 +383,11 @@ export async function deleteMachinePath({
   handle: SandboxHandle;
   path: string;
 }): Promise<MutateMachinePathResult> {
-  const run = await handle.exec({ cmd: 'rm', args: ['-rf', '--', path] });
-  if (run.exitCode !== 0) {
-    return mapMutateExecFailure(run.stderr);
-  }
-  return { ok: true };
+  return orTimedOut<MutateMachinePathResult>(async () => {
+    const ran = await run(handle, 'rm', ['-rf', '--', path]);
+    if (ran.exitCode !== 0) {
+      return mapMutateExecFailure(ran.stderr);
+    }
+    return { ok: true };
+  });
 }

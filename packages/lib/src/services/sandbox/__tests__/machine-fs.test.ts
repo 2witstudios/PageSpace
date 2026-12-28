@@ -10,6 +10,8 @@ import {
   verifyMachinePathsWithinScope,
 } from '../machine-fs';
 import { SPRITE_SANDBOX_CAPABILITIES, type SandboxHandle } from '../sandbox-host';
+import { ACTIVITY_UNASKED_MS } from '../activity/activity-core';
+import { SandboxCommandTimeoutError } from '../sandbox-client/operation-errors';
 import type { RunCommandArgs, SandboxRunResult } from '../sandbox-client/types';
 import type { WriteFileEntry } from '../sandbox-client/types';
 
@@ -50,13 +52,15 @@ function makeHandle(overrides: {
   };
 }
 
-/** Records every `exec` call's argv for assertions on argv shape/ordering. */
+/** Records every `exec` call's argv for assertions on argv shape/ordering, and checks that each one has a time limit. */
 function makeExecRecorder(
   responder: (args: RunCommandArgs) => SandboxRunResult,
 ): { handle: SandboxHandle; calls: RunCommandArgs[] } {
   const calls: RunCommandArgs[] = [];
   const handle = makeHandle({
-    exec: async (args) => {
+    exec: async ({ timeoutMs, ...args }) => {
+      expect(timeoutMs).toBeGreaterThan(0);
+      expect(timeoutMs).toBeLessThan(ACTIVITY_UNASKED_MS);
       calls.push(args);
       return responder(args);
     },
@@ -99,7 +103,7 @@ describe('listMachineDirectory', () => {
 
     await listMachineDirectory({ handle, path: '-weird-dir' });
 
-    expect(seen).toEqual({ cmd: 'ls', args: ['-Ap', '--', '-weird-dir'] });
+    expect(seen).toMatchObject({ cmd: 'ls', args: ['-Ap', '--', '-weird-dir'] });
   });
 
   it('returns an empty list for an empty directory', async () => {
@@ -685,5 +689,50 @@ describe('deleteMachinePath', () => {
     const result = await deleteMachinePath({ handle, path: '/root/protected' });
 
     expect(result).toEqual({ ok: false, reason: 'exec_failed', detail: 'rm: permission denied' });
+  });
+});
+
+describe('a command cut at its time limit', () => {
+  const cutAt = (cut: string) => {
+    const calls: string[] = [];
+    const handle = makeHandle({
+      exec: async ({ cmd, args }) => {
+        calls.push(cmd);
+        if (cmd === cut) throw new SandboxCommandTimeoutError(1, true);
+        return { exitCode: cmd === 'test' && args?.[0] === '-e' ? 1 : 0, stdout: '', stderr: '' };
+      },
+      writeFiles: async () => { throw new SandboxCommandTimeoutError(1, true); },
+    });
+    return { handle, calls };
+  };
+  const from = '/workspace/a';
+  const to = '/workspace/b';
+
+  it.each([
+    ['ls', (handle: SandboxHandle) => listMachineDirectory({ handle, path: from })],
+    ['mkdir', (handle: SandboxHandle) => createMachineDirectory({ handle, path: from })],
+    ['mv', (handle: SandboxHandle) => moveMachinePath({ handle, fromPath: from, toPath: to })],
+    ['cp', (handle: SandboxHandle) => copyMachinePath({ handle, fromPath: from, toPath: to })],
+    ['rm', (handle: SandboxHandle) => deleteMachinePath({ handle, path: from })],
+    ['a write', (handle: SandboxHandle) => writeMachineFile({ handle, path: from, content: 'x' })],
+  ])('%s: timed_out', async (cmd, act) => {
+    expect(await act(cutAt(cmd).handle)).toEqual({ ok: false, reason: 'timed_out' });
+  });
+
+  it('nothing is copied or moved when the look at the destination was cut', async () => {
+    const { handle, calls } = cutAt('test');
+    expect(await copyMachinePath({ handle, fromPath: from, toPath: to })).toEqual({ ok: false, reason: 'timed_out' });
+    expect(await moveMachinePath({ handle, fromPath: from, toPath: to })).toEqual({ ok: false, reason: 'timed_out' });
+    expect(calls).toEqual(['test', 'test']);
+  });
+
+  it('a path check that was cut allows nothing', async () => {
+    const result = await verifyMachinePathsWithinScope({ handle: cutAt('realpath').handle, boundaryRoot: '/workspace', scopeRoot: '/workspace', paths: [from] });
+    expect(result).toMatchObject({ ok: false, reason: 'exec_failed' });
+  });
+
+  it('any other failure is thrown as before', async () => {
+    const handle = makeHandle({ exec: async () => { throw new Error('gone'); } });
+    await expect(deleteMachinePath({ handle, path: from })).rejects.toThrow('gone');
   });
 });

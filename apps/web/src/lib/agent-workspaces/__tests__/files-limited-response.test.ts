@@ -17,6 +17,8 @@ describe('filesLimitedResponse', () => {
     expect([response.status, response.headers.get('retry-after')]).toEqual([429, String(seconds)]);
     const body = await response.json();
     expect(body).toMatchObject({ reason: 'files_limited', nextAt: nextAt.toISOString() });
+    expect(body.error).toContain('cannot be paid for right now');
+    expect(body.error).not.toMatch(/credits/i);
     expect(body.error).toContain(`You can try again in ${wait}.`);
   });
 });

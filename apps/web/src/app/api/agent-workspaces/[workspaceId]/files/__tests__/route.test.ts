@@ -10,6 +10,8 @@ const {
   mockReadMachineFile,
   mockWriteMachineFile,
   mockDeleteMachinePath,
+  mockMoveMachinePath,
+  mockCopyMachinePath,
   mockVerifyPaths,
 } = vi.hoisted(() => ({
   mockAuthenticateRequest: vi.fn(),
@@ -20,6 +22,8 @@ const {
   mockReadMachineFile: vi.fn(),
   mockWriteMachineFile: vi.fn(),
   mockDeleteMachinePath: vi.fn(),
+  mockMoveMachinePath: vi.fn(),
+  mockCopyMachinePath: vi.fn(),
   mockVerifyPaths: vi.fn(),
 }));
 
@@ -40,8 +44,8 @@ vi.mock('@pagespace/lib/services/sandbox/machine-fs', () => ({
   readMachineFile: (...args: unknown[]) => mockReadMachineFile(...args),
   createMachineDirectory: vi.fn(),
   writeMachineFile: (...args: unknown[]) => mockWriteMachineFile(...args),
-  moveMachinePath: vi.fn(),
-  copyMachinePath: vi.fn(),
+  moveMachinePath: (...args: unknown[]) => mockMoveMachinePath(...args),
+  copyMachinePath: (...args: unknown[]) => mockCopyMachinePath(...args),
   deleteMachinePath: (...args: unknown[]) => mockDeleteMachinePath(...args),
   verifyMachinePathsWithinScope: (...args: unknown[]) => mockVerifyPaths(...args),
 }));
@@ -52,7 +56,7 @@ vi.mock('@/lib/agent-workspaces/workspace-sandbox-runtime', () => ({
   resolveSessionSandboxHandle: (...args: unknown[]) => mockResolveSessionSandboxHandle(...args),
 }));
 
-import { GET, POST, DELETE } from '../route';
+import { GET, POST, PATCH, DELETE } from '../route';
 
 const AUTH_USER = { userId: 'user-1', role: 'admin' };
 const SESSION_ID = 'conv-1';
@@ -193,5 +197,38 @@ describe('DELETE /api/agent-workspaces/[workspaceId]/files', () => {
     const response = await DELETE(jsonRequest('DELETE', { path: 'tmp' }), params);
     expect(response.status).toBe(404);
     expect(mockDeleteMachinePath).not.toHaveBeenCalled();
+  });
+});
+
+describe('an operation cut at its time limit', () => {
+  const cut = { ok: false, reason: 'timed_out' };
+  const change = (op: string) => PATCH(jsonRequest('PATCH', { op, fromPath: 'a', toPath: 'b' }), params);
+
+  it.each([
+    ['copy', mockCopyMachinePath, () => change('copy'), 'may be incomplete'],
+    ['move', mockMoveMachinePath, () => change('move'), 'may be half done'],
+    ['delete', mockDeleteMachinePath, () => DELETE(jsonRequest('DELETE', { path: 'a' }), params), 'Part of it may already be gone'],
+    ['write_file', mockWriteMachineFile, () => POST(jsonRequest('POST', { path: 'a', kind: 'file', content: 'x' }), params), 'Look at what is there'],
+  ])('%s: says what may have happened, and is audited', async (op, operation, call, message) => {
+    operation.mockResolvedValue(cut);
+    const response = await call();
+    expect(response.status).toBe(504);
+    expect(await response.json()).toEqual({ error: expect.stringContaining(message), reason: 'timed_out' });
+    expect(mockAuditRequest).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ eventType: 'data.write', details: expect.objectContaining({ op, outcome: 'timed_out' }) }),
+    );
+  });
+
+  it('an operation that failed outright is not audited as a change', async () => {
+    mockDeleteMachinePath.mockResolvedValue({ ok: false, reason: 'exec_failed' });
+    expect((await DELETE(jsonRequest('DELETE', { path: 'a' }), params)).status).toBe(502);
+    expect(mockAuditRequest).not.toHaveBeenCalled();
+  });
+
+  it('a listing says so too', async () => {
+    mockListMachineDirectory.mockResolvedValue(cut);
+    const response = await get('');
+    expect([response.status, (await response.json()).reason]).toEqual([504, 'timed_out']);
   });
 });
