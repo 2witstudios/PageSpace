@@ -11,7 +11,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 
-const calls = vi.hoisted(() => ({ model: 0, creditsLeft: true }));
+const calls = vi.hoisted(() => ({ model: 0, creditsLeft: true, readsPageId: null as string | null, prompts: [] as string[] }));
 
 vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
   const { MockLanguageModelV3: Mock } = await import('ai/test');
@@ -21,11 +21,15 @@ vi.mock('@/lib/ai/core/provider-factory', async (importOriginal) => {
       provider: 'ollama',
       modelName: 'openai/gpt-6-luna',
       model: new Mock({
-        doGenerate: async () => {
+        doGenerate: async ({ prompt }) => {
           calls.model += 1;
+          calls.prompts.push(JSON.stringify(prompt));
+          const reads = calls.readsPageId !== null && prompt.at(-1)?.role === 'user';
           return {
-            content: [{ type: 'text' as const, text: 'Here you go.' }],
-            finishReason: { unified: 'stop' as const, raw: 'stop' },
+            content: reads
+              ? [{ type: 'tool-call' as const, toolCallId: 'read', toolName: 'read_page', input: JSON.stringify({ title: 'Plan', pageId: calls.readsPageId }) }]
+              : [{ type: 'text' as const, text: 'Here you go.' }],
+            finishReason: reads ? { unified: 'tool-calls' as const, raw: 'tool_calls' } : { unified: 'stop' as const, raw: 'stop' },
             usage: { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0 }, outputTokens: { total: 1, text: 1, reasoning: 0 } },
             warnings: [],
           };
@@ -101,6 +105,8 @@ afterAll(async () => {
 beforeEach(async () => {
   calls.model = 0;
   calls.creditsLeft = true;
+  calls.readsPageId = null;
+  calls.prompts.length = 0;
   // Billing is faked, so nothing gives back the credits a reply reserved.
   await db.delete(creditHolds).where(inArray(creditHolds.userId, [ownerId, otherId]));
   await db.update(pages).set({ enabledTools: createdWith }).where(eq(pages.id, imagoId));
@@ -165,6 +171,24 @@ describe("the first mention of a person's own Imago in a channel", () => {
 
     expect(await repliesIn(channel.id)).toHaveLength(2);
     expect((await chatsFor(channel.id)).filter((chat) => chat.isActive)).toHaveLength(1);
+  });
+});
+
+describe('what Imago reads for an answer', () => {
+  it.each([
+    ['a drive its person lets it into', true],
+    ['a drive its person keeps it out of', false],
+  ])('given a page in %s, should follow that choice', async (_what, enabled) => {
+    const { id: elsewhere } = await factories.createDrive(ownerId, { name: 'Private', slug: `private-${createId()}` });
+    calls.readsPageId = (await factories.createPage(elsewhere, { type: 'DOCUMENT', title: 'Plan', content: '<p>the launch code is teal</p>' })).id;
+    await db.insert(imagoDriveAccess).values({ userId: ownerId, driveId: elsewhere, enabled });
+
+    const channel = await newChannel();
+    await mention(channel.id);
+
+    expect(await repliesIn(channel.id)).toHaveLength(1);
+    expect(calls.model).toBe(2);
+    expect(calls.prompts.some((prompt) => prompt.includes('launch code is teal'))).toBe(enabled);
   });
 });
 
