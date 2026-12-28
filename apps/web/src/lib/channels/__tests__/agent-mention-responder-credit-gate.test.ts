@@ -62,6 +62,7 @@ vi.mock('@pagespace/db/schema/chat', () => ({
 vi.mock('@pagespace/lib/permissions/agent-permissions', () => ({
   hasAgentDriveMembership: vi.fn().mockResolvedValue(false),
 }));
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: vi.fn().mockResolvedValue(null) }));
 vi.mock('@/lib/ai/tools/actor-permissions', () => ({
   toolActor: (ctx: { userId: string; accessActor?: unknown }) => ctx.accessActor ?? { via: 'credential', userId: ctx.userId, authentication: null },
   canActorEditPage: vi.fn().mockResolvedValue(true),

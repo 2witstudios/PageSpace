@@ -3,6 +3,7 @@ import { and, desc, eq, inArray } from '@pagespace/db/operators'
 import { pages } from '@pagespace/db/schema/core'
 import { modelContextUserLabel } from '@pagespace/lib/auth/agent/display-name'
 import { channelMessages } from '@pagespace/db/schema/chat';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { imagoChatsClosedTo } from '@/lib/ai/core/imago-chat-access';
 import { canActorEditPage, canActorConsultAgent } from '@/lib/ai/tools/actor-permissions'
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -449,11 +450,17 @@ async function resolveImageAttachmentsForContext(
  * box; `[]` blocks every tool, and an explicit list must name
  * `send_channel_message`. Treating null as "not enabled" here meant a
  * freshly created agent could never answer a mention.
+ *
+ * Not asked of the sender's own Imago: that list is not its owner's setting for
+ * chats with it (`builtin-agents.ts`), and the one it is created with leaves the tool out.
  */
 function canAgentSendChannelMessages(enabledTools: string[] | null): boolean {
   if (enabledTools === null) return true;
   return enabledTools.includes('send_channel_message');
 }
+
+const isOwnImago = async (sender: AccessActor, agentId: string): Promise<boolean> =>
+  (await findOwnImagoHomeDriveId(sender.userId, agentId)) !== null;
 
 /**
  * The execution context the mentioner's consult runs under — a plain user
@@ -526,16 +533,18 @@ const MAX_OWN_MENTION_CONVERSATIONS = 50;
  * else the sender's per-person one. Ids are numbered (`…:user:<id>`, then `:2`, `:3`), so when one was deleted, or is
  * somebody else's, the next free one is used and later mentions, two at the same moment included, find it again.
  * When the sender's own can't be opened (the agent's organization refuses this sign-in), the reply starts a new one.
+ * `startsChat`: no such chat yet. Nothing is stored here; the reply creates it, so a mention that gets none leaves none.
  */
-async function mentionConversationIdFor(sender: AccessActor, channelId: string, agentId: string): Promise<string> {
+async function mentionConversationFor(sender: AccessActor, channelId: string, agentId: string): Promise<{ id: string; startsChat: boolean }> {
   const channelConversationId = `channel:${channelId}:agent:${agentId}`;
   const ownId = `${channelConversationId}:user:${sender.userId}`;
   const ownIds = Array.from({ length: MAX_OWN_MENTION_CONVERSATIONS }, (_, i) => (i === 0 ? ownId : `${ownId}:${i + 1}`));
   const candidateIds = [channelConversationId, ...ownIds];
   const existing = new Map((await conversationRepository.getConversations(candidateIds)).map((row) => [row.id, row]));
   const current = candidateIds.map((id) => existing.get(id)).find((row) => row?.isActive && row.userId === sender.userId);
-  if (current) return await canAccessConversation(sender, current) ? current.id : createId();
-  return ownIds.find((id) => !existing.has(id)) ?? createId();
+  if (current && await canAccessConversation(sender, current)) return { id: current.id, startsChat: false };
+  const freeId = current ? undefined : ownIds.find((id) => !existing.has(id));
+  return { id: freeId ?? createId(), startsChat: true };
 }
 
 /**
@@ -705,20 +714,20 @@ export async function triggerMentionedAgentResponses(
     // rule as a member user).
     const eligibleAgentChecks = await Promise.all(
       mentionedAgents.map(async (agent) => {
-        if (!canAgentSendChannelMessages(agent.enabledTools)) return { agent, eligible: false };
+        if (!canAgentSendChannelMessages(agent.enabledTools) && !(await isOwnImago(params.sender, agent.id))) return { agent, eligible: false };
         if (await imagoChatsClosedTo(params.senderLimitedToDrives === true, agent.id)) return { agent, eligible: false };
-        const conversationId = await mentionConversationIdFor(mentionActor(params), params.channelId, agent.id);
+        const { id: conversationId, startsChat } = await mentionConversationFor(mentionActor(params), params.channelId, agent.id);
         const mentionerContext = buildMentionerContext(params, conversationId, locationContext);
         if (!(await canActorConsultAgent(mentionerContext, agent.id, params.driveId ?? null))) {
           return { agent, eligible: false };
         }
         const actorContext = buildAgentActorContext(params, agent, conversationId, locationContext);
-        return { agent, conversationId, eligible: await canActorEditPage(actorContext, params.channelId) };
+        return { agent, conversationId, startsChat, eligible: await canActorEditPage(actorContext, params.channelId, { startsChat }) };
       })
     );
 
-    const eligibleAgents = eligibleAgentChecks.flatMap(({ agent, conversationId, eligible }) =>
-      eligible && conversationId ? [{ ...agent, mentionConversationId: conversationId }] : []);
+    const eligibleAgents = eligibleAgentChecks.flatMap(({ agent, conversationId, startsChat, eligible }) =>
+      eligible && conversationId ? [{ ...agent, mentionConversationId: conversationId, startsChat }] : []);
 
     if (eligibleAgents.length === 0) {
       return;
@@ -803,6 +812,10 @@ export async function triggerMentionedAgentResponses(
 
         let replyContent: string;
         if (isSoloHelpMention) {
+          // No consult runs here to start the chat, and Imago can only post from one.
+          if (agent.startsChat && (await isOwnImago(params.sender, agent.id))) {
+            await conversationRepository.createConversation(mentionConversationId, params.sender.userId, agent.id);
+          }
           replyContent = await loadHelpAnswerText(mentionActor(params), params.driveId ?? null);
         } else {
           // SPEND-6: the reply spends the channel's drive wallet or is skipped — never the
