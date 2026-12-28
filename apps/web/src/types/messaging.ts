@@ -16,7 +16,7 @@ export interface ConversationRow extends Record<string, unknown> {
   participant1LastRead: string | null;
   participant2LastRead: string | null;
   createdAt: string;
-  /** The row's own place in the list, see `conversation-cursor.ts`. */
+  /** The row's own place in the list, see `lib/messages/conversation-cursor.ts`. */
   cursor: string;
   last_read: string | null;
   // LEFT JOIN users — nullable so consumers must handle a missing join row.
@@ -35,6 +35,8 @@ export interface ConversationRow extends Record<string, unknown> {
 /** Row returned by the channel listing queries */
 export interface ChannelRow extends Record<string, unknown> {
   id: string;
+  /** The row's own place in the list, see `lib/messages/conversation-cursor.ts`. */
+  cursor: string;
   name: string;
   drive_id: string;
   drive_name: string;
@@ -60,6 +62,8 @@ export interface ChannelThreadRow extends Record<string, unknown> {
 /** Row returned by the DM listing in inbox route */
 export interface DMRow extends Record<string, unknown> {
   id: string;
+  /** The row's own place in the list, see `lib/messages/conversation-cursor.ts`. */
+  cursor: string;
   last_message_at: string | null;
   last_message: string | null;
   // LEFT JOIN users — nullable so consumers must handle a missing join row.

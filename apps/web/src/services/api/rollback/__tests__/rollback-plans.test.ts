@@ -278,21 +278,18 @@ describe('planRoleRollback', () => {
 
 describe('planMessageRollback', () => {
   it('deactivates a created message', () => {
-    assert({ given: 'a message create', should: 'plan deactivation', actual: planMessageRollback(act({ operation: 'create' }), false), expected: { set: { isActive: false }, returnValue: { deactivated: true, isActive: false } } });
+    assert({ given: 'a message create', should: 'plan deactivation', actual: planMessageRollback(act({ operation: 'create' })), expected: { set: { isActive: false }, returnValue: { deactivated: true, isActive: false } } });
   });
-  it('restores content and clears editedAt for a non-channel edit', () => {
-    assert({ given: 'a non-channel message_update', should: 'restore content and null editedAt', actual: planMessageRollback(act({ operation: 'message_update', previousValues: { content: 'old' } }), false), expected: { set: { content: 'old', editedAt: null }, returnValue: { content: 'old', editedAt: null } } });
-  });
-  it('restores content only for a channel edit', () => {
-    assert({ given: 'a channel message_update', should: 'restore content without editedAt in the set', actual: planMessageRollback(act({ operation: 'message_update', previousValues: { content: 'old' } }), true), expected: { set: { content: 'old' }, returnValue: { content: 'old', editedAt: null } } });
+  it('restores content and clears editedAt for an edit', () => {
+    assert({ given: 'a message_update', should: 'restore content and null editedAt', actual: planMessageRollback(act({ operation: 'message_update', previousValues: { content: 'old' } })), expected: { set: { content: 'old', editedAt: null }, returnValue: { content: 'old', editedAt: null } } });
   });
   it('throws on an edit with no previous content', () => {
-    assert({ given: 'a message_update with no previous content', should: 'throw', actual: thrown(() => planMessageRollback(act({ operation: 'message_update', previousValues: {} }), false)), expected: 'No previous content found for message rollback' });
+    assert({ given: 'a message_update with no previous content', should: 'throw', actual: thrown(() => planMessageRollback(act({ operation: 'message_update', previousValues: {} }))), expected: 'No previous content found for message rollback' });
   });
   it('restores a deleted message', () => {
-    assert({ given: 'a message_delete', should: 'plan reactivation', actual: planMessageRollback(act({ operation: 'message_delete' }), false), expected: { set: { isActive: true }, returnValue: { restored: true, isActive: true } } });
+    assert({ given: 'a message_delete', should: 'plan reactivation', actual: planMessageRollback(act({ operation: 'message_delete' })), expected: { set: { isActive: true }, returnValue: { restored: true, isActive: true } } });
   });
   it('throws on an unsupported operation', () => {
-    assert({ given: 'an unsupported message operation', should: 'throw', actual: thrown(() => planMessageRollback(act({ operation: 'weird' }), false)), expected: 'Unsupported message operation: weird' });
+    assert({ given: 'an unsupported message operation', should: 'throw', actual: thrown(() => planMessageRollback(act({ operation: 'weird' }))), expected: 'Unsupported message operation: weird' });
   });
 });

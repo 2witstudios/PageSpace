@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray } from '@pagespace/db/operators';
+import { desc, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { channelMessages } from '@pagespace/db/schema/chat';
 import { conversations, messages } from '@pagespace/db/schema/conversations';
@@ -21,6 +21,9 @@ import { POST as aiUndo } from '@/app/api/ai/chat/messages/[messageId]/undo/rout
 import { GET as readMessage } from '@/app/api/channels/[pageId]/messages/[messageId]/route';
 import { POST as rollback } from '../rollback/route';
 import { POST as rollbackToPoint } from '../rollback-to-point/route';
+
+const EARLIER = new Date('2026-01-05T09:00:00.000Z');
+const LATER = new Date('2026-01-05T10:00:00.000Z');
 
 const seeded: string[] = [];
 let ownerId: string;
@@ -70,6 +73,7 @@ async function store(row: Partial<typeof channelMessages.$inferInsert> = {}): Pr
   return id;
 }
 type Row = Partial<typeof activityLogs.$inferInsert>;
+const stored = async (messageId: string) => (await db.select().from(channelMessages).where(eq(channelMessages.id, messageId)))[0];
 /** A change the owner had an AI make to a channel message, so that every route can undo it. */
 async function change(messageId: string, row: Row): Promise<string> {
   const id = createId();
@@ -96,17 +100,19 @@ async function done(response: Response) {
   expect({ status: response.status, error: response.ok ? null : await response.json() }).toEqual({ status: 200, error: null });
 }
 const lastUndo = async () => {
-  const rows = await db.select({ id: activityLogs.id, of: activityLogs.rollbackFromActivityId }).from(activityLogs).where(eq(activityLogs.userId, ownerId));
+  const rows = await db.select({ id: activityLogs.id, of: activityLogs.rollbackFromActivityId }).from(activityLogs).where(eq(activityLogs.userId, ownerId)).orderBy(desc(activityLogs.timestamp));
   return rows.find(({ of }) => of !== null)!.id;
 };
 /** What was broadcast about messages since the last time this was asked. */
 const told = () => {
   const sent = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith('/api/broadcast')).map(([, init]) => JSON.parse(String(init?.body)));
   vi.mocked(fetch).mockClear();
-  return sent.filter(({ event }) => event.startsWith('message_') || event.startsWith('channel_'));
+  return sent.filter(({ event }) => /^(message|channel|thread)_/.test(event));
 };
 const restored = (messageId: string, parentId: string | null = null) =>
   ({ channelId, event: 'message_restored', payload: { messageId, channelId, parentId } });
+const replies = (rootId: string, replyCount: number, lastReplyAt: Date | null) =>
+  ({ channelId, event: 'thread_reply_count_updated', payload: { rootId, replyCount, lastReplyAt: lastReplyAt?.toISOString() ?? null } });
 const gone = (messageId: string) => ({ channelId, event: 'message_deleted', payload: { messageId } });
 
 const read = (messageId: string, options: { page?: string; as?: Record<string, string> } = {}) => {
@@ -152,10 +158,75 @@ describe.each(routes)('%s', (_name, undo) => {
 
   it('of a thread reply should name its thread', async () => {
     const rootId = await store();
-    const id = await store({ parentId: rootId, isActive: false });
+    const id = await store({ parentId: rootId, isActive: false, createdAt: LATER });
     await done(await undo(await change(id, deleted)));
-    expect(told()).toEqual([restored(id, rootId)]);
+    expect(told()).toEqual([restored(id, rootId), replies(rootId, 1, LATER)]);
     expect(await shown(id)).toBe('After');
+  });
+
+  it('of a deleted reply should count it again, and a redo should not', async () => {
+    const rootId = await store({ replyCount: 1, lastReplyAt: EARLIER });
+    await store({ parentId: rootId, createdAt: EARLIER });
+    const id = await store({ parentId: rootId, isActive: false, createdAt: LATER });
+    await done(await undo(await change(id, deleted)));
+    expect(await stored(rootId)).toMatchObject({ replyCount: 2, lastReplyAt: LATER });
+    expect(told()).toEqual([restored(id, rootId), replies(rootId, 2, LATER)]);
+
+    await done(await undoOne(await lastUndo()));
+    expect(await stored(rootId)).toMatchObject({ replyCount: 1, lastReplyAt: EARLIER });
+    expect(told()).toEqual([gone(id), replies(rootId, 1, EARLIER)]);
+  });
+
+  it('of a new reply should no longer count it', async () => {
+    const rootId = await store({ replyCount: 1, lastReplyAt: LATER });
+    const id = await store({ parentId: rootId, createdAt: LATER });
+    await done(await undo(await change(id, created)));
+    expect(await stored(rootId)).toMatchObject({ replyCount: 0, lastReplyAt: null });
+    expect(told()).toEqual([gone(id), replies(rootId, 0, null)]);
+  });
+
+  it('of an edit should take the edited mark away, and a redo should put it back as it was', async () => {
+    const id = await store({ editedAt: LATER });
+    const editedAt = async () => {
+      const [row, message] = [await stored(id), await (await read(id)).json()];
+      expect(message.editedAt).toBe(row.editedAt?.toISOString() ?? null);
+      return row.editedAt;
+    };
+    await done(await undo(await change(id, edited)));
+    expect(await editedAt()).toBeNull();
+    await done(await undoOne(await lastUndo()));
+    expect(await editedAt()).toEqual(LATER);
+    // Undoing the redo is the original again, not one more edit.
+    await done(await undoOne(await lastUndo()));
+    expect(await stored(id)).toMatchObject({ content: 'Before', editedAt: null });
+  });
+
+  it.each(['the reply', 'its copy in the channel'])('of an edit of %s should change both, and so should a redo', async (which) => {
+    const rootId = await store({ replyCount: 1, lastReplyAt: EARLIER });
+    const replyId = await store({ parentId: rootId, createdAt: EARLIER, editedAt: LATER });
+    const copyId = await store({ mirroredFromId: replyId, createdAt: EARLIER, editedAt: LATER });
+    const both = async () => [await stored(replyId), await stored(copyId)].map(({ content, editedAt }) => ({ content, editedAt }));
+    const toldOfBoth = () => {
+      const sent = told();
+      expect(sent).toHaveLength(which === 'the reply' ? 3 : 2);
+      expect(sent).toEqual(expect.arrayContaining([restored(replyId, rootId), restored(copyId)]));
+    };
+    await done(await undo(await change(which === 'the reply' ? replyId : copyId, edited)));
+    expect(await both()).toEqual([{ content: 'Before', editedAt: null }, { content: 'Before', editedAt: null }]);
+    toldOfBoth();
+
+    await done(await undoOne(await lastUndo()));
+    expect(await both()).toEqual([{ content: 'After', editedAt: LATER }, { content: 'After', editedAt: LATER }]);
+    toldOfBoth();
+  });
+
+  it('of a deleted reply should leave a deleted copy of it deleted', async () => {
+    const rootId = await store();
+    const id = await store({ parentId: rootId, isActive: false });
+    const copyId = await store({ mirroredFromId: id, isActive: false });
+    await done(await undo(await change(id, deleted)));
+    expect((await stored(copyId)).isActive).toBe(false);
+    expect(told().map(({ payload }) => payload.messageId)).not.toContain(copyId);
   });
 
   it('should still stand when realtime cannot be reached', async () => {
@@ -176,6 +247,14 @@ it.each(routes.slice(1))('%s should tell of each message once, whatever was done
   expect(sent).toHaveLength(2);
   expect(sent).toEqual(expect.arrayContaining([restored(both), restored(other)]));
   expect(await shown(both)).toBe('Before');
+});
+
+it('undoing the deletion of a reply, then of the message it answers, should count the reply', async () => {
+  const rootId = await store({ isActive: false });
+  const id = await store({ parentId: rootId, isActive: false });
+  await done(await undoOne(await change(id, deleted)));
+  await done(await undoOne(await change(rootId, deleted)));
+  expect(await stored(rootId)).toMatchObject({ isActive: true, replyCount: 1 });
 });
 
 describe('reading one message', () => {

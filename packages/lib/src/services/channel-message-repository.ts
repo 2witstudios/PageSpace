@@ -345,23 +345,23 @@ async function findChannelLastReadAt(
 export interface UpdateChannelMessageContentInput {
   messageId: string;
   content: string;
-  editedAt: Date;
+  /** null when an undo brings back the text from before the edit. */
+  editedAt: Date | null;
   // Optional aiMeta replacement for non-human-authored messages whose
   // metadata changes on edit (thread replies already support this on insert).
   aiMeta?: ChannelMessageAiMeta | null;
 }
 
+/** Where a change runs: on its own, or as part of the caller's transaction. */
+type Handle = Pick<typeof db, 'transaction'>;
+
 /**
- * The "message mutated" recompute for a channel thread's `lastReplyAt`
- * (#2153). Soft-delete/restore of a reply calls this after adjusting
- * `replyCount` so the timestamp always points at a surviving reply instead
- * of a tombstoned one. Mirrors `recomputeThreadLastReply` in
- * `dm-message-repository.ts`, including the parent-row lock: two concurrent
- * reply deletes under the same parent can otherwise each snapshot
- * "surviving replies" before the other's tombstone commits, and the later
- * commit can silently restore `lastReplyAt` to an already-deleted reply.
+ * Derives a thread's `replyCount` and `lastReplyAt` from the replies it has now, after one of them was deleted or
+ * restored (#2153, #3567). Counting them, instead of adding or taking one, keeps the count right whatever order the
+ * replies and their parent are deleted and restored in. The parent is locked first: of two concurrent changes, the
+ * later one must see the other's reply as it was left.
  */
-async function recomputeThreadLastReply(tx: Tx, parentId: string): Promise<void> {
+async function recomputeThread(tx: Tx, parentId: string): Promise<void> {
   await tx
     .select({ id: channelMessages.id })
     .from(channelMessages)
@@ -380,14 +380,14 @@ async function recomputeThreadLastReply(tx: Tx, parentId: string): Promise<void>
 
   await tx
     .update(channelMessages)
-    .set({ lastReplyAt: deriveLatestTimestamp(replies.map((r) => r.createdAt)) })
+    .set({ replyCount: replies.length, lastReplyAt: deriveLatestTimestamp(replies.map((r) => r.createdAt)) })
     .where(eq(channelMessages.id, parentId));
 }
 
 interface ChannelMirrorEditPropagationInput {
   id: string;
   content: string;
-  editedAt: Date;
+  editedAt: Date | null;
   mirroredFromId: string | null;
 }
 
@@ -418,9 +418,10 @@ async function propagateChannelMirrorEdit(
 }
 
 async function updateChannelMessageContent(
-  input: UpdateChannelMessageContentInput
+  input: UpdateChannelMessageContentInput,
+  handle: Handle = db
 ): Promise<void> {
-  await db.transaction(async (tx) => {
+  await handle.transaction(async (tx) => {
     const [row] = await tx
       .update(channelMessages)
       .set({
@@ -445,83 +446,32 @@ async function updateChannelMessageContent(
   });
 }
 
-async function softDeleteChannelMessage(messageId: string): Promise<number> {
-  // Soft-deleting a thread reply must decrement the parent's replyCount in the
-  // same transaction so the footer count never drifts above the real number of
-  // visible replies. The `isActive=true` filter makes a double soft-delete a
-  // no-op (returns 0 affected rows), and GREATEST(... - 1, 0) guards against
-  // any drift that snuck in before this filter existed.
-  return db.transaction(async (tx) => {
+/** Flips a message's `isActive`; 0 when it already was that way, so a repeated delete or restore does nothing. */
+async function setChannelMessageActive(messageId: string, isActive: boolean, handle: Handle): Promise<number> {
+  return handle.transaction(async (tx) => {
     const result = await tx
       .update(channelMessages)
-      .set({ isActive: false })
+      .set({ isActive })
       .where(
         and(
           eq(channelMessages.id, messageId),
-          eq(channelMessages.isActive, true)
+          eq(channelMessages.isActive, !isActive)
         )
       )
       .returning({ parentId: channelMessages.parentId });
 
-    const row = result[0];
-    if (row?.parentId) {
-      await tx
-        .update(channelMessages)
-        .set({
-          replyCount: sql`GREATEST(${channelMessages.replyCount} - 1, 0)`,
-        })
-        .where(eq(channelMessages.id, row.parentId));
-      // The deleted row was itself a reply — its parent's lastReplyAt may
-      // have pointed at the row we just tombstoned (#2153).
-      await recomputeThreadLastReply(tx, row.parentId);
-    }
+    const parentId = result[0]?.parentId;
+    if (parentId) await recomputeThread(tx, parentId);
 
     return result.length;
   });
 }
 
-async function restoreChannelMessage(messageId: string): Promise<number> {
-  // Mirror of softDeleteChannelMessage. The parent counter is only bumped when
-  // the parent itself is still active — restoring an orphaned reply whose
-  // parent was deleted in the meantime must NOT inflate a tombstone's count.
-  // The parent re-read uses SELECT ... FOR UPDATE so a concurrent
-  // softDeleteChannelMessage(parentId) blocks until our bump commits — the
-  // race the insert-side lock prevents on the way in.
-  return db.transaction(async (tx) => {
-    const result = await tx
-      .update(channelMessages)
-      .set({ isActive: true })
-      .where(
-        and(
-          eq(channelMessages.id, messageId),
-          eq(channelMessages.isActive, false)
-        )
-      )
-      .returning({ parentId: channelMessages.parentId });
+const softDeleteChannelMessage = (messageId: string, handle: Handle = db): Promise<number> =>
+  setChannelMessageActive(messageId, false, handle);
 
-    const row = result[0];
-    if (row?.parentId) {
-      const [parent] = await tx
-        .select({ id: channelMessages.id, isActive: channelMessages.isActive })
-        .from(channelMessages)
-        .where(eq(channelMessages.id, row.parentId))
-        .for('update');
-      if (parent?.isActive) {
-        await tx
-          .update(channelMessages)
-          .set({
-            replyCount: sql`${channelMessages.replyCount} + 1`,
-          })
-          .where(eq(channelMessages.id, row.parentId));
-        // Mirrors the counter bump's own guard — only move lastReplyAt
-        // forward for a parent that's still active (#2153).
-        await recomputeThreadLastReply(tx, row.parentId);
-      }
-    }
-
-    return result.length;
-  });
-}
+const restoreChannelMessage = (messageId: string, handle: Handle = db): Promise<number> =>
+  setChannelMessageActive(messageId, true, handle);
 
 export interface ChannelReactionInput {
   messageId: string;

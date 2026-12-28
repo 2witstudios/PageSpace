@@ -6,12 +6,12 @@
 import { eq, and } from '@pagespace/db/operators';
 import { pages, drives } from '@pagespace/db/schema/core';
 import { driveMembers, driveRoles, pagePermissions } from '@pagespace/db/schema/members';
-import { changeSummarisedMessage } from '@/lib/ai/core/compaction/change-message';
 import { applyPageUpdateWithRevision } from './page-mutation';
 import { findMovedUpChildren, moveBackUnder } from './moved-up-children';
 import { updatePageAndItsTask } from './page-move';
 import { applyDriveOwnerChange } from './drive-owner';
 import { pickConversationTable } from './page-mutation-plan';
+import { writeMessage } from './message-write';
 import {
   planPageRedo,
   planDriveRedo,
@@ -293,12 +293,11 @@ export async function redoMessageChange(
 ): Promise<Record<string, unknown>> {
   const metadata = activity.metadata as Record<string, unknown> | null;
   const conversationType = metadata?.conversationType as string | undefined;
-  const { table, isChannel } = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
+  const target = pickConversationTable({ conversationType, hasPageId: !!activity.pageId });
 
-  const updateData = planMessageRedo(targetValues, sourceOperation, isChannel, deps.clock());
+  const updateData = planMessageRedo(targetValues, sourceOperation, deps.clock());
 
-  const write = () => deps.db.update(table).set(updateData).where(eq(table.id, activity.resourceId));
-  await (isChannel ? write() : changeSummarisedMessage(deps.db, activity.resourceId, write));
+  await writeMessage(deps, target, activity.resourceId, updateData);
 
   return updateData;
 }

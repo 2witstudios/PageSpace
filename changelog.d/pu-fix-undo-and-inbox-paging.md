@@ -1,0 +1,2 @@
+- **Undoing the deletion of a thread reply now corrects the thread's reply count.** So does redoing it, and open channels show the new count without a reload.
+- **The inbox no longer skips or repeats conversations and channels** when more of it is loaded and several were last written in at the same moment.

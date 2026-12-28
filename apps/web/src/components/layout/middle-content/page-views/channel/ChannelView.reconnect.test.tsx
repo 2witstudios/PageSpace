@@ -495,6 +495,19 @@ describe('ChannelView — a message an undo or redo restored', () => {
     expect(shown()).toEqual(['m1', 'm2', 'm3', 'm5']);
   });
 
+  it('should lose the edited mark with the edit, and the footer with the last reply', async () => {
+    stored = [message(1, { editedAt: '2026-01-01T03:00:00Z' }), message(2, { replyCount: 1, lastReplyAt: '2026-01-01T01:00:00Z' })];
+    open();
+    await waitFor(() => expect(screen.getAllByText('(edited)').length).toBeGreaterThan(0));
+    expect(screen.getByTestId('thread-footer-m2')).toHaveTextContent('1 reply');
+
+    stored = [message(1, { editedAt: null }), stored[1]];
+    await restore(1);
+    live('thread_reply_count_updated', { rootId: 'm2', replyCount: 0, lastReplyAt: null });
+    expect(screen.queryByText('(edited)')).toBeNull();
+    expect(screen.queryByTestId('thread-footer-m2')).toBeNull();
+  });
+
   it('should be ignored in another channel, and by the channel when it is a reply', async () => {
     await loaded(1, 5);
     mockFetch.mockClear();

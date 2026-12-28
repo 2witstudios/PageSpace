@@ -10,10 +10,15 @@ import { decryptFieldValuesOnce } from '@pagespace/lib/encryption/field-crypto';
 import type { InboxItem, InboxResponse } from '@pagespace/lib/types';
 import { parseBoundedIntParam } from '@/lib/utils/query-params';
 import { toISOTimestamp } from '@/lib/utils/timestamp';
+import { byCursor, cursorOf, parseConversationCursor, pastCursor, type ConversationSort } from '@/lib/messages/conversation-cursor';
 import type { ChannelRow, DMRow } from '@/types/messaging';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS_READ = { allow: ['session'] as const, requireCSRF: false };
+
+// The ids in byte order, whatever the database's language, because DMs and channels are put together here.
+const DM_SORT: ConversationSort = { time: sql`dd."lastMessageAt"`, id: sql`dd.id COLLATE "C"` };
+const CHANNEL_SORT: ConversationSort = { time: sql`clm.last_message_at`, id: sql`ch.id COLLATE "C"` };
 
 // GET /api/inbox - Get unified inbox (DMs + channels)
 export async function GET(request: Request) {
@@ -29,7 +34,13 @@ export async function GET(request: Request) {
       min: 1,
       max: 100,
     });
-    const cursor = searchParams.get('cursor'); // ISO timestamp or "id:<id>" for null timestamps
+    // Before #3568 the cursor was a time only, or `id:<id>` for a row without messages.
+    const cursorParam = searchParams.get('cursor')?.replace(/^id:/, '|');
+    const cursor = cursorParam ? parseConversationCursor(cursorParam) : undefined;
+    if (cursor === null) {
+      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
+    }
+    const pastSort = (sort: ConversationSort) => (cursor ? sql`WHERE ${pastCursor(sort, cursor, 'after')}` : sql``);
     const driveId = searchParams.get('driveId'); // Optional: filter to specific drive
     const typeParam = searchParams.get('type');
     const type: 'dm' | 'channel' | 'all' =
@@ -52,11 +63,6 @@ export async function GET(request: Request) {
     const memberDriveIds = type === 'dm' ? [] : await getMemberDriveIds(actor, { includeTrashed: true });
 
     if (driveId) {
-      // Parse cursor - can be ISO timestamp or "id:<channelId>" for null timestamps
-      const isIdCursor = cursor !== null && cursor.startsWith('id:');
-      const cursorId = isIdCursor ? cursor.slice(3) : null;
-      const cursorTimestamp = !isIdCursor && cursor ? cursor : null;
-
       // Drive-specific inbox: only channels from this drive
       const channelResults = await db.execute<ChannelRow>(sql`
         WITH drive_channels AS (
@@ -114,24 +120,21 @@ export async function GET(request: Request) {
           GROUP BY cm."pageId"
         )
         SELECT
-          dc.id,
-          dc.title as name,
-          dc."driveId" as drive_id,
-          dc.drive_name,
+          ch.id,
+          ${cursorOf(CHANNEL_SORT)} as cursor,
+          ch.title as name,
+          ch."driveId" as drive_id,
+          ch.drive_name,
           clm.last_message,
           clm.last_message_at,
           clm.sender_name,
           clm.sender_account_type,
           COALESCE(cu.unread_count, 0) as unread_count
-        FROM drive_channels dc
-        LEFT JOIN channel_last_messages clm ON clm."pageId" = dc.id
-        LEFT JOIN channel_unread cu ON cu."pageId" = dc.id
-        ${cursorTimestamp
-          ? sql`WHERE (clm.last_message_at < ${cursorTimestamp} OR clm.last_message_at IS NULL)`
-          : cursorId
-            ? sql`WHERE clm.last_message_at IS NULL AND dc.id < ${cursorId}`
-            : sql``}
-        ORDER BY clm.last_message_at DESC NULLS LAST, dc.id DESC
+        FROM drive_channels ch
+        LEFT JOIN channel_last_messages clm ON clm."pageId" = ch.id
+        LEFT JOIN channel_unread cu ON cu."pageId" = ch.id
+        ${pastSort(CHANNEL_SORT)}
+        ORDER BY ${CHANNEL_SORT.time} DESC NULLS LAST, ${CHANNEL_SORT.id} DESC
         LIMIT ${fetchLimit}
       `);
 
@@ -175,10 +178,7 @@ export async function GET(request: Request) {
         });
       }
 
-      const lastItem = items[items.length - 1];
-      const nextCursor = lastItem
-        ? lastItem.lastMessageAt || `id:${lastItem.id}`
-        : null;
+      const nextCursor = pageRows.at(-1)?.cursor ?? null;
 
       auditRequest(request, { eventType: 'data.read', userId, resourceType: 'inbox', resourceId: 'self' });
 
@@ -191,11 +191,6 @@ export async function GET(request: Request) {
       } satisfies InboxResponse);
     } else {
       // Dashboard inbox: DMs + all channels from all drives
-
-      // Parse cursor for SQL filtering - can be ISO timestamp or "id:<itemId>" for null timestamps
-      const isIdCursor = cursor !== null && cursor.startsWith('id:');
-      const cursorId = isIdCursor ? cursor.slice(3) : null;
-      const cursorTimestamp = !isIdCursor && cursor ? cursor : null;
 
       // Fetch DM conversations with cursor filtering (skipped when filter excludes DMs)
       let dmRows: DMRow[] = [];
@@ -226,6 +221,7 @@ export async function GET(request: Request) {
           )
           SELECT
             dd.id,
+            ${cursorOf(DM_SORT)} as cursor,
             dd."lastMessageAt" as last_message_at,
             dd."lastMessagePreview" as last_message,
             u.name as other_user_name,
@@ -238,12 +234,8 @@ export async function GET(request: Request) {
           LEFT JOIN users u ON u.id = dd.other_user_id
           LEFT JOIN user_profiles up ON up."userId" = dd.other_user_id
           LEFT JOIN unread_counts uc ON uc."conversationId" = dd.id
-          ${cursorTimestamp
-            ? sql`WHERE (dd."lastMessageAt" < ${cursorTimestamp} OR dd."lastMessageAt" IS NULL)`
-            : cursorId
-              ? sql`WHERE dd."lastMessageAt" IS NULL AND dd.id < ${cursorId}`
-              : sql``}
-          ORDER BY dd."lastMessageAt" DESC NULLS LAST
+          ${pastSort(DM_SORT)}
+          ORDER BY ${DM_SORT.time} DESC NULLS LAST, ${DM_SORT.id} DESC
           LIMIT ${fetchLimit}
         `);
         dmRows = dmResults.rows;
@@ -306,24 +298,21 @@ export async function GET(request: Request) {
             GROUP BY cm."pageId"
           )
           SELECT
-            uc.id,
-            uc.title as name,
-            uc."driveId" as drive_id,
-            uc.drive_name,
+            ch.id,
+            ${cursorOf(CHANNEL_SORT)} as cursor,
+            ch.title as name,
+            ch."driveId" as drive_id,
+            ch.drive_name,
             clm.last_message,
             clm.last_message_at,
             clm.sender_name,
             clm.sender_account_type,
             COALESCE(cu.unread_count, 0) as unread_count
-          FROM user_channels uc
-          LEFT JOIN channel_last_messages clm ON clm."pageId" = uc.id
-          LEFT JOIN channel_unread cu ON cu."pageId" = uc.id
-          ${cursorTimestamp
-            ? sql`WHERE (clm.last_message_at < ${cursorTimestamp} OR clm.last_message_at IS NULL)`
-            : cursorId
-              ? sql`WHERE clm.last_message_at IS NULL AND uc.id < ${cursorId}`
-              : sql``}
-          ORDER BY clm.last_message_at DESC NULLS LAST
+          FROM user_channels ch
+          LEFT JOIN channel_last_messages clm ON clm."pageId" = ch.id
+          LEFT JOIN channel_unread cu ON cu."pageId" = ch.id
+          ${pastSort(CHANNEL_SORT)}
+          ORDER BY ${CHANNEL_SORT.time} DESC NULLS LAST, ${CHANNEL_SORT.id} DESC
           LIMIT ${fetchLimit}
         `);
         const channelPermissions = await getBatchPagePermissions(
@@ -339,32 +328,15 @@ export async function GET(request: Request) {
       }
 
       // Combine both feeds and sort/paginate BEFORE decrypting, so rows the
-      // page limit discards never enter the decrypt batch. DMs are appended
-      // first so equal/null-timestamp ordering (stable sort) matches the
-      // previous item insertion order byte for byte.
+      // page limit discards never enter the decrypt batch.
       type PendingInboxRow =
-        | { kind: 'dm'; row: DMRow; lastMessageAt: string | null }
-        | { kind: 'channel'; row: ChannelRow; lastMessageAt: string | null };
+        | { kind: 'dm'; row: DMRow }
+        | { kind: 'channel'; row: ChannelRow };
       const pendingRows: PendingInboxRow[] = [
-        ...dmRows.map((row) => ({
-          kind: 'dm' as const,
-          row,
-          lastMessageAt: toISOTimestamp(row.last_message_at),
-        })),
-        ...visibleChannelRows.map((row) => ({
-          kind: 'channel' as const,
-          row,
-          lastMessageAt: toISOTimestamp(row.last_message_at),
-        })),
+        ...dmRows.map((row) => ({ kind: 'dm' as const, row })),
+        ...visibleChannelRows.map((row) => ({ kind: 'channel' as const, row })),
       ];
-
-      // Sort combined results by lastMessageAt
-      pendingRows.sort((a, b) => {
-        if (!a.lastMessageAt && !b.lastMessageAt) return 0;
-        if (!a.lastMessageAt) return 1;
-        if (!b.lastMessageAt) return -1;
-        return new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime();
-      });
+      pendingRows.sort((a, b) => byCursor(a.row, b.row));
 
       const hasMore = pendingRows.length > limit;
       const pageRows = pendingRows.slice(0, limit);
@@ -391,7 +363,7 @@ export async function GET(request: Request) {
             name: (row.other_user_display_name || lookupName(row.other_user_name)) ?? '',
             accountType: row.other_user_account_type ?? null,
             avatarUrl: row.other_user_image || row.other_user_avatar_url,
-            lastMessageAt: pending.lastMessageAt,
+            lastMessageAt: toISOTimestamp(row.last_message_at),
             lastMessagePreview: row.last_message,
             lastMessageSender: null,
             unreadCount: parseInt(row.unread_count) || 0,
@@ -403,7 +375,7 @@ export async function GET(request: Request) {
             type: 'channel',
             name: row.name,
             avatarUrl: null,
-            lastMessageAt: pending.lastMessageAt,
+            lastMessageAt: toISOTimestamp(row.last_message_at),
             lastMessagePreview: row.last_message ? row.last_message.substring(0, 100) : null,
             lastMessageSender: lookupName(row.sender_name),
             lastMessageSenderAccountType: row.sender_account_type ?? null,
@@ -414,10 +386,7 @@ export async function GET(request: Request) {
         }
       }
 
-      const lastItem = items[items.length - 1];
-      const nextCursor = lastItem
-        ? lastItem.lastMessageAt || `id:${lastItem.id}`
-        : null;
+      const nextCursor = pageRows.at(-1)?.row.cursor ?? null;
 
       auditRequest(request, { eventType: 'data.read', userId, resourceType: 'inbox', resourceId: 'self' });
 

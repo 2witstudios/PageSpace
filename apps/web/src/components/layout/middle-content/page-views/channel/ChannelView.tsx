@@ -326,7 +326,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     const handleThreadCountUpdated = (data: {
       rootId: string;
       replyCount: number;
-      lastReplyAt: string;
+      lastReplyAt: string | null;
     }) => {
       changeMessages((prev) =>
         prev.map((m) =>

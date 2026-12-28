@@ -79,6 +79,7 @@ const mockAuth = () => {
 const dmRow = {
   id: 'dm_1',
   last_message_at: '2026-05-03T00:00:00.000Z',
+  cursor: '2026-05-03T00:00:00.000000Z|dm_1',
   last_message: 'hi',
   other_user_name: 'Alice',
   other_user_display_name: 'Alice',
@@ -94,6 +95,7 @@ const channelRow = {
   drive_name: 'Workspace',
   last_message: 'hello',
   last_message_at: '2026-05-02T00:00:00.000Z',
+  cursor: '2026-05-02T00:00:00.000000Z|ch_1',
   sender_name: 'Bob',
   unread_count: '0',
 };
@@ -285,7 +287,7 @@ describe('GET /api/inbox PII decryption dedup', () => {
   });
 
   it('keeps a null last-message sender null (channel with no messages)', async () => {
-    mockExecute([], [{ ...channelRow, sender_name: null, last_message: null, last_message_at: null }]);
+    mockExecute([], [{ ...channelRow, sender_name: null, last_message: null, last_message_at: null, cursor: '|ch_1' }]);
     allowChannels(['ch_1']);
 
     const res = await GET(new Request('http://localhost/api/inbox?type=channel&limit=20'));
@@ -348,8 +350,8 @@ describe('GET /api/inbox PII decryption dedup', () => {
     // Distinct timestamps make the survivor deterministic: the newer row wins
     // the lastMessageAt sort, the older row is sliced off by limit=1.
     const channelRows = [
-      { ...channelRow, id: 'ch_new', sender_name: survivingSender, last_message_at: '2026-05-02T00:00:00.000Z' },
-      { ...channelRow, id: 'ch_old', sender_name: slicedSender, last_message_at: '2026-05-01T00:00:00.000Z' },
+      { ...channelRow, id: 'ch_new', sender_name: survivingSender, cursor: '2026-05-02T00:00:00.000000Z|ch_new' },
+      { ...channelRow, id: 'ch_old', sender_name: slicedSender, cursor: '2026-05-01T00:00:00.000000Z|ch_old' },
     ];
     mockExecute([], channelRows);
     allowChannels(['ch_new', 'ch_old']);

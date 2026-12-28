@@ -237,22 +237,24 @@ describe('planPermissionRedo with a recorded expiry that is no date', () => {
 });
 
 describe('planMessageRedo', () => {
-  it('applies content with an edit timestamp for a non-channel edit', () => {
-    assert({ given: 'a non-channel message_update redo', should: 'set content and editedAt', actual: planMessageRedo({ content: 'new' }, 'message_update', false, NOW), expected: { content: 'new', editedAt: NOW } });
+  it('stamps an edit with now when the undo recorded no time for it', () => {
+    assert({ given: 'a message_update redo', should: 'set content and editedAt', actual: planMessageRedo({ content: 'new' }, 'message_update', NOW), expected: { content: 'new', editedAt: NOW } });
   });
-  it('applies content without an edit timestamp for a channel edit', () => {
-    assert({ given: 'a channel message_update redo', should: 'set content only', actual: planMessageRedo({ content: 'new' }, 'message_update', true, NOW), expected: { content: 'new' } });
+  it('puts the recorded edit time back', () => {
+    const edited = '2026-01-01T09:00:00.000Z';
+    assert({ given: 'the time of the edit', should: 'set it again', actual: planMessageRedo({ content: 'new', editedAt: edited }, 'message_update', NOW), expected: { content: 'new', editedAt: new Date(edited) } });
+    assert({ given: 'text that was not edited', should: 'leave no edited mark', actual: planMessageRedo({ content: 'old', editedAt: null }, 'message_update', NOW), expected: { content: 'old', editedAt: null } });
   });
   it('throws on an edit redo with no content', () => {
-    assert({ given: 'a message_update redo with no content', should: 'throw', actual: thrown(() => planMessageRedo({}, 'message_update', false, NOW)), expected: 'No message content to apply' });
+    assert({ given: 'a message_update redo with no content', should: 'throw', actual: thrown(() => planMessageRedo({}, 'message_update', NOW)), expected: 'No message content to apply' });
   });
   it('deactivates on a delete redo', () => {
-    assert({ given: 'a message_delete redo', should: 'set isActive false', actual: planMessageRedo(null, 'message_delete', false, NOW), expected: { isActive: false } });
+    assert({ given: 'a message_delete redo', should: 'set isActive false', actual: planMessageRedo(null, 'message_delete', NOW), expected: { isActive: false } });
   });
   it('reactivates on a create redo', () => {
-    assert({ given: 'a create redo', should: 'set isActive true', actual: planMessageRedo(null, 'create', false, NOW), expected: { isActive: true } });
+    assert({ given: 'a create redo', should: 'set isActive true', actual: planMessageRedo(null, 'create', NOW), expected: { isActive: true } });
   });
   it('throws on an unsupported source op', () => {
-    assert({ given: 'an unsupported source op', should: 'throw', actual: thrown(() => planMessageRedo(null, 'weird' as never, false, NOW)), expected: 'Unsupported message operation: weird' });
+    assert({ given: 'an unsupported source op', should: 'throw', actual: thrown(() => planMessageRedo(null, 'weird' as never, NOW)), expected: 'Unsupported message operation: weird' });
   });
 });

@@ -31,7 +31,7 @@ function plannedWrites(activity: ActivityLogForRollback): RollbackWrites {
     case 'agent':
       return (redo ? planAgentRedo(activity, target, AGENT_CONFIG_ROLLBACK_FIELDS) : planAgentRollback(activity, AGENT_CONFIG_ROLLBACK_FIELDS)).updateData;
     case 'message':
-      return redo ? planMessageRedo(target, operation, false, activity.timestamp) : { ...planMessageRollback(activity, false).set };
+      return redo ? planMessageRedo(target, operation, activity.timestamp) : { ...planMessageRollback(activity).set };
     default:
       return {};
   }
