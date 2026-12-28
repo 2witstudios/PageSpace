@@ -24,6 +24,12 @@ export const editedAtOf = (data: unknown): Date | null => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
+/** Why a meeting transcript has no AI summary, or null: only a transcript whose summary was skipped has one. */
+export const summarySkippedOf = (data: unknown): string | null =>
+  typeof data === 'object' && data !== null && 'summarySkipped' in data && typeof data.summarySkipped === 'string'
+    ? data.summarySkipped
+    : null;
+
 /** The board's muted meta line: "Edited 2 minutes ago". The "by <name>" part waits on needs-api. */
 export const editedLabel = (updatedAt: Date, now: Date = new Date()): string =>
   `Edited ${formatDistance(updatedAt, now, { addSuffix: true })}`;
@@ -42,14 +48,16 @@ export function FormattingStrip({ pageId, state }: { readonly pageId: string; re
   );
 }
 
-/** The in-body title (34–40px) with the meta line above it, inside the document's scroll area. */
+/** The in-body title (34–40px) with the meta line above it and any skipped-summary line below, inside the document's scroll area. */
 export function DocumentTitle({ pageId }: { readonly pageId: string }) {
   const { data } = usePage(pageId);
   const updatedAt = editedAtOf(data);
+  const summarySkipped = summarySkippedOf(data);
   return (
     <div className="pt-8">
       {updatedAt ? <p className="mb-2 text-xs text-ink-muted">{editedLabel(updatedAt)}</p> : null}
       <EditableTitle pageId={pageId} variant="body" />
+      {summarySkipped ? <p className="mt-2 text-sm text-ink-muted">{summarySkipped}</p> : null}
     </div>
   );
 }

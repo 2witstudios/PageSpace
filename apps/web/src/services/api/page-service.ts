@@ -35,6 +35,7 @@ import {
 import { OrgLapsedError, checkPageMayLoosen } from '@pagespace/lib/permissions/org-lapse-guard';
 import { validateAgentModelSelection } from '@/lib/ai/core/ai-providers-config';
 import { agentModelSaveRefusal } from '@/lib/ai/core/org-model-policy';
+import { findSummarySkipped } from '@/lib/integrations/zoom/summary-skipped';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
 /**
@@ -137,6 +138,8 @@ export interface PageWithDetails extends PageData {
    * messages load through the conversation routes, a page of them at a time.
    */
   messages: never[];
+  /** Why this meeting transcript has no AI summary, as a sentence. Absent on every other page. */
+  summarySkipped?: string;
 }
 
 /**
@@ -368,6 +371,7 @@ export const pageService = {
     const content = isSheetType(page.type as PageTypeEnum)
       ? (await readSheetDocument(pageId)) ?? pageData.content ?? ''
       : sanitizeEmptyContent(pageData.content || '');
+    const summarySkipped = page.type === PageTypeEnum.DOCUMENT ? await findSummarySkipped(pageId) : null;
 
     return {
       success: true,
@@ -376,6 +380,7 @@ export const pageService = {
         content,
         children,
         messages: [],
+        ...(summarySkipped ? { summarySkipped } : {}),
       },
       driveId: page.driveId,
     };

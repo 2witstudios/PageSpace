@@ -17,6 +17,7 @@ import { runCompaction } from '@/lib/ai/core/compaction/compaction-service';
 import { canAccessConversation } from '@pagespace/lib/permissions/conversation-access';
 import { accessibleConversations } from '@pagespace/lib/permissions/accessible-conversations';
 import { closedImagoPagesAmong } from '@/lib/ai/core/imago-chat-access';
+import { findOwnImagoHomeDriveId } from '@/lib/ai/core/imago-agent-context';
 import { canActorViewPage, canActorAccessDrive, canActorConsultAgent, filterDriveIdsByMcpScope, isChatPageClosed, isMcpScoped, isRunLimitedToDrives, toolActor, withoutModelRules } from './actor-permissions';
 import { listableDrives } from './listable-drives';
 import { getAgentContextDrives } from '@pagespace/lib/services/drive-agent-service';
@@ -843,8 +844,15 @@ export async function executeAskAgent(
         // the caller in the conversation the person is in; notify_user links the caller's reply.
         // Binding them to `activeConversationId` would need the consulted agent's identity too, or
         // decideBinding refuses it as another agent's conversation.
+        //
+        // A person's own Imago they asked directly (a channel mention) has no parent turn to act as. Its tools run as
+        // Imago in this chat, as on its own page, so the drives its person keeps it out of stay closed to it.
+        const asOwnImago = askedByPerson && (await findOwnImagoHomeDriveId(userId, agentId)) !== null;
         const nestedContext = {
           ...executionContext,
+          ...(asOwnImago
+            ? { conversationId: activeConversationId, chatSource: { type: 'page' as const, agentPageId: agentId, agentTitle: targetAgent.title } }
+            : {}),
           // POL-8: the consulted agent's tools run under the model IT resolved, never the caller's.
           ...toolModelContext(providerResult),
           // So do its capabilities: read_page decides whether to show images and PDFs from these.

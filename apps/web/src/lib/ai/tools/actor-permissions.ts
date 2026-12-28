@@ -32,6 +32,7 @@ import { db } from '@pagespace/db/db';
 import { eq, inArray, sql } from '@pagespace/db/operators';
 import { pages } from '@pagespace/db/schema/core';
 import { userBuiltinAgents } from '@pagespace/db/schema/user-builtin-agents';
+import { findOwnImagoHomeDriveId } from '../core/imago-agent-context';
 import { imagoChatsClosedTo } from '../core/imago-chat-access';
 import { resolveUserAssistantIdentity } from '../core/user-assistant-identity';
 import { imagoExcludedDriveIds } from '@pagespace/lib/agents/imago-reach';
@@ -193,16 +194,20 @@ type Actor =
 
 const USER_ACTOR: Actor = { kind: 'user' };
 
-async function resolveActor(context: ToolExecutionContext): Promise<Actor> {
+/** For a caller about to start `context.conversationId`: there is no row yet to recognise the person's own Imago by. */
+interface ActorOptions { startsChat?: boolean }
+
+async function resolveActor(context: ToolExecutionContext, { startsChat = false }: ActorOptions = {}): Promise<Actor> {
   const agentPageId = getAgentPageId(context);
   if (!agentPageId) return USER_ACTOR;
   const row = await fetchActingPageRow(agentPageId);
   if (row?.type !== PageType.AI_CHAT) return USER_ACTOR;
   if (row.builtinOwnerId != null) {
-    const assistant = row.builtinOwnerId === context.userId
-      ? await resolveUserAssistantIdentity(toolActor(context), context.conversationId)
-      : null;
-    if (assistant?.agentPageId !== agentPageId) return { kind: 'nobody', agentPageId };
+    if (row.builtinOwnerId !== context.userId) return { kind: 'nobody', agentPageId };
+    const isOwnImago = startsChat
+      ? (await findOwnImagoHomeDriveId(context.userId, agentPageId)) !== null
+      : (await resolveUserAssistantIdentity(toolActor(context), context.conversationId))?.agentPageId === agentPageId;
+    if (!isOwnImago) return { kind: 'nobody', agentPageId };
     return { kind: 'imago', excludedDriveIds: await imagoExcludedDriveIds(context.userId) };
   }
   return row.userScopedAccess ? USER_ACTOR : { kind: 'agent', agentPageId };
@@ -544,12 +549,13 @@ export async function getActorTreePermissions(
 export async function canActorEditPage(
   context: ToolExecutionContext,
   pageId: string,
+  options?: ActorOptions,
 ): Promise<boolean> {
   if (await pageOutsideMcpScope(context, pageId)) return false;
   if (!(await passesSignInPolicy(context, pageId))) return false;
   if (await pageDeniedByModelPolicy(context, pageId)) return false;
   if (await pageDeniedByAppToken(context, pageId, 'edit')) return false;
-  const actor = await resolveActor(context);
+  const actor = await resolveActor(context, options);
   if (actor.kind === 'agent') {
     return (await isAgentOwnedPage(actor.agentPageId, pageId)) ||
       ((await getAgentAccessLevel(actor.agentPageId, pageId))?.canEdit ?? false);
