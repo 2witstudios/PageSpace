@@ -36,7 +36,7 @@ describe('fund', () => {
       expect(holds.size).toBe(1);
     }
     expect(rows).toHaveLength(1);
-    expect(gate.mock.calls.at(-1)![1]).toBeGreaterThan(gate.mock.calls[0]![1]);
+    expect(gate.mock.calls[gate.mock.calls.length - 1]![1]).toBeGreaterThan(gate.mock.calls[0]![1]);
   });
 
   it('no credits: refused, nothing held or recorded, and asked again shortly', async () => {

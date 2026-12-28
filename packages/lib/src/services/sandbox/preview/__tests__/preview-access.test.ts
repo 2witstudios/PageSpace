@@ -146,7 +146,7 @@ describe('resolvePreviewTarget — the gather, in order', () => {
     const place = { machine: 'sbx-env', driveId: 'd1', ownerId: OWNER, envId: 'env1', workspaceId: null };
     assert({ given: 'a forward', should: 'ask for this machine', actual: seen, expected: place });
     assert({ given: 'a forward', should: 'say what to record while it is open', actual: 'spriteUrl' in target && target.activity, expected: place });
-    assert({ given: 'the order', should: 'ask last', actual: d.calls.at(-1), expected: 'fundPreview' });
+    assert({ given: 'the order', should: 'ask last', actual: d.calls[d.calls.length - 1], expected: 'fundPreview' });
 
     for (const over of [{ url: null }, { auth: 'public' as const }, { relay: null }]) {
       const refused = deps({ attach: async () => fakeHandle({ relay: runningRelay(), ...over }) });
