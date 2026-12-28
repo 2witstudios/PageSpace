@@ -1,0 +1,1 @@
+- **Each Zoom recording gets its own transcript.** When a meeting was recorded, stopped and recorded again, both transcript pages showed the first recording. Each page now has the transcript, summary and action items of its own recording.

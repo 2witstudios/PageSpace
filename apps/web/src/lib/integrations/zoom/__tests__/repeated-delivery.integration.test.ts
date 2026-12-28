@@ -72,10 +72,11 @@ let driveId: string;
 let host: string;
 let connectionId: string;
 
-interface Recording { uuid: string; fileId?: string; event?: string; eventTs?: number }
+interface EventFile { id?: string; file_type?: string; recording_type?: string; recording_start?: string }
+interface Recording { uuid: string; fileId?: string; files?: EventFile[]; event?: string; eventTs?: number }
 
 /** One delivery, signed the way Zoom signs it. Returns once the route's background work is done. */
-async function deliver({ uuid, fileId = 'file-1', event = TRANSCRIPT_EVENT, eventTs = 1_788_256_800_000 }: Recording): Promise<void> {
+async function deliver({ uuid, fileId = 'file-1', files = [{ id: fileId, file_type: 'TRANSCRIPT' }], event = TRANSCRIPT_EVENT, eventTs = 1_788_256_800_000 }: Recording): Promise<void> {
   const body = JSON.stringify({
     event,
     event_ts: eventTs,
@@ -85,7 +86,7 @@ async function deliver({ uuid, fileId = 'file-1', event = TRANSCRIPT_EVENT, even
       account_id: 'acct',
       object: {
         uuid, host_id: host, host_email: 'host@example.com', topic: 'Standup', start_time: '2026-09-01T10:00:00Z', duration: 15,
-        ...(event.startsWith('recording.') ? { recording_files: [{ id: fileId, file_type: 'TRANSCRIPT' }] } : {}),
+        ...(event.startsWith('recording.') ? { recording_files: files } : {}),
       },
     },
   });
@@ -274,9 +275,99 @@ describe('a delivery whose lock connection drops', () => {
   });
 });
 
+/** Zoom's answer: the meeting's transcripts, each saying which file it is. */
+function listed(...files: (string | EventFile)[]) {
+  mockRecordings.mockResolvedValue({
+    success: true,
+    data: {
+      recording_files: files.map((file) => {
+        const fields = typeof file === 'string' ? { id: file } : file;
+        return { file_type: 'TRANSCRIPT', ...fields, download_url: `https://zoom.example/${fields.id ?? 'no-id'}.vtt` };
+      }),
+    },
+  });
+  mockDownload.mockImplementation(async (_token: string, url: string) => {
+    const said = `This was said in ${url.slice(url.lastIndexOf('/') + 1, -'.vtt'.length)}.`;
+    return { success: true, data: `WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.000\nAda: ${said}\n` };
+  });
+}
+
+describe('a meeting recorded twice', () => {
+  /** Which recording each page holds: its transcript, and the summary and action items made from it. */
+  const said = (text: unknown) => [...new Set([...String(text).matchAll(/said in ([\w-]+)/g)].map(([, id]) => id))];
+  const filed = async () => (await transcripts()).map(({ content }) => said(content)).sort();
+  const file = (id: string, fields: EventFile = {}): EventFile => ({ id, file_type: 'TRANSCRIPT', ...fields });
+
+  beforeEach(() => {
+    listed('file-1', 'file-2');
+    mockGenerateText.mockImplementation(async (call: { system?: unknown; prompt?: unknown; messages?: unknown }) => {
+      const [id] = said(JSON.stringify([call.prompt, call.messages]));
+      const answer = await answers(call);
+      return { ...answer, text: String(call.system).startsWith('Extract') ? `[{"text":"Task said in ${id}"}]` : `- Summary said in ${id}` };
+    });
+  });
+
+  it.each([[['file-1', 'file-2']], [['file-2', 'file-1']]])('should give each page its own recording, when the events come as %j', async (order) => {
+    const uuid = createId();
+    for (const fileId of order) await deliver({ uuid, fileId });
+    expect(await filed()).toEqual([['file-1'], ['file-2']]);
+    for (const { content } of await transcripts()) {
+      const [id] = said(content);
+      expect(content).toContain(`Summary said in ${id}`);
+      expect(content).toContain(`Task said in ${id}`);
+      expect(content).toContain(`This was said in ${id}`);
+    }
+  });
+
+  it('should take the download link from Zoom, never from the event', async () => {
+    const event = { ...file('file-2'), download_url: 'https://zoom.example/from-event.vtt' };
+    await deliver({ uuid: createId(), files: [event] });
+    expect(mockDownload.mock.calls.map(([, url]) => url)).toEqual(['https://zoom.example/file-2.vtt']);
+  });
+
+  it('should add only the second when its event lists the first again', async () => {
+    const uuid = createId();
+    await deliver({ uuid, files: [file('file-1')] });
+    await deliver({ uuid, files: [file('file-1'), file('file-2')] });
+    await deliver({ uuid, files: [file('file-2'), file('file-1')] });
+    expect(await filed()).toEqual([['file-1'], ['file-2']]);
+    expect(enrichmentCalls()).toHaveLength(4);
+  });
+
+  it('should file both when one event lists both, and once when that event is repeated', async () => {
+    const uuid = createId();
+    const files = [file('file-1'), file('file-2'), { id: 'video-1', file_type: 'MP4' }];
+    await Promise.all([deliver({ uuid, files }), deliver({ uuid, files })]);
+    expect(await filed()).toEqual([['file-1'], ['file-2']]);
+    expect(enrichmentCalls()).toHaveLength(4);
+  });
+
+  it('should still file the second when the first failed, and the first when delivered again', async () => {
+    const uuid = createId();
+    const files = [file('file-1'), file('file-2')];
+    mockDownload.mockRejectedValueOnce(new Error('socket hang up'));
+    await deliver({ uuid, files });
+    expect(await filed()).toEqual([['file-2']]);
+    await deliver({ uuid, files });
+    expect(await filed()).toEqual([['file-1'], ['file-2']]);
+  });
+
+  it('should file nothing while Zoom lists only the other recording, and the right one once it is there', async () => {
+    const uuid = createId();
+    listed('file-1');
+    await deliver({ uuid, fileId: 'file-2' });
+    expect(await filed()).toEqual([]);
+    expect(mockDownload).not.toHaveBeenCalled();
+    listed('file-1', 'file-2');
+    await deliver({ uuid, fileId: 'file-2' });
+    expect(await filed()).toEqual([['file-2']]);
+  });
+});
+
 describe('different recordings', () => {
   it('should keep a page and a run each for two recordings of one meeting', async () => {
     await addWorkflow();
+    listed('file-1', 'file-2');
     const uuid = createId();
     await deliver({ uuid, fileId: 'file-1' });
     await deliver({ uuid, fileId: 'file-2' });
