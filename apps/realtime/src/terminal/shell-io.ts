@@ -87,6 +87,9 @@ export function signedCallerActor(userId: string, authentication: unknown): Acce
   return credentialActor(userId, parseVerifiedAuthentication(authentication, Date.now()));
 }
 
+/** Said when the person an input is typed for is refused, or could not be checked. */
+export const ACCESS_NOT_CONFIRMED = 'It could not be confirmed that you may use this terminal, so nothing was delivered.';
+
 export interface ShellIoDeps {
   sessionMap: Pick<TerminalSessionMap, 'getByKey'>;
   /** The pure `deriveShellSessionKey` composition the socket handler uses. */
@@ -321,7 +324,9 @@ export async function handleShellSendRequest(
   // in a drive-mate's session by typing into it.
   if (deps.claimBillingWindow && payload.userId !== undefined && payload.userId !== session.actorId) {
     const authorized = started ? true : await reauthorizeSafely(deps, payload.shellId, payload.userId, payload.authentication);
-    const claim = authorized ? await deps.claimBillingWindow(session, payload.userId) : { ok: false };
+    const claim = authorized
+      ? await deps.claimBillingWindow(session, payload.userId)
+      : { ok: false, message: ACCESS_NOT_CONFIRMED };
     if (!claim.ok) {
       return { status: 200, body: { success: true, live: true, delivered: false, reason: claim.message ?? 'insolvent' } };
     }

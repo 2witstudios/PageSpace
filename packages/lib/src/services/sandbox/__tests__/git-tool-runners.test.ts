@@ -612,7 +612,7 @@ describe('runGitInSandbox — a run that is cut off', () => {
   }
 
   it.each([
-    ['its time limit', new SandboxCommandTimeoutError(120_000), 'execution_timeout'],
+    ['its time limit', new SandboxCommandTimeoutError(120_000, true), 'execution_timeout'],
     ['its output limit', new SandboxOutputLimitError(1024), 'output_limit'],
   ])('at %s, is charged once from its start until the cut, on the hold it already has', async (_limit, error, reason) => {
     const { run, trackUsageCalls, releaseHoldCalls } = failingAfter(120, error);

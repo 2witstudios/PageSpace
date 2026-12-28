@@ -962,7 +962,7 @@ function runSpawnedWithWakeRetry(
 function withTimeout<T>(p: Promise<T>, ms: number, _label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () => reject(new SandboxCommandTimeoutError(ms)),
+      () => reject(new SandboxCommandTimeoutError(ms, true)),
       ms,
     );
     p.then(

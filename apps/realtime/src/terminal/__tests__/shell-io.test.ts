@@ -2,6 +2,7 @@ import { describe, it } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import {
+  ACCESS_NOT_CONFIRMED,
   handleShellCloseRequest,
   handleShellReadRequest,
   handleShellSendRequest,
@@ -315,6 +316,22 @@ describe('handleShellSendRequest — whose compute a send is (review #2760 P1)',
       should: 'answer with that message and write nothing',
       actual: { body: result.body, written },
       expected: { body: { success: true, live: true, delivered: false, reason: 'Too many concurrent runs.' }, written: [] },
+    });
+  });
+
+  it.each([
+    ['is refused', async () => false],
+    ['fails', async () => { throw new Error('unreachable'); }],
+  ])('a send whose access check %s says so, claims nothing and writes nothing', async (_what, reauthorizeViewer) => {
+    const { session, written } = writableSession();
+    session.actorId = 'priya-owner';
+    const { io, claims } = metered(session, () => true);
+    const result = await handleShellSendRequest({ ...io, reauthorizeViewer }, sendBody({ userId: 'ben' }));
+    assert({
+      given: 'a person whose access could not be confirmed',
+      should: 'name that and not their credits',
+      actual: { body: result.body, written, claims },
+      expected: { body: { success: true, live: true, delivered: false, reason: ACCESS_NOT_CONFIRMED }, written: [], claims: [] },
     });
   });
 
