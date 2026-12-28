@@ -128,7 +128,7 @@ describe('forwardPreviewRequest', () => {
     expect(abortedAtCut).toBe(true);
   });
 
-  it('stops asking after the reader cancels, once the idle limit passes', async () => {
+  it('stops asking as soon as the reader cancels', async () => {
     const { fetchImpl } = await upstream((_req, res) => { res.writeHead(200, { 'content-type': 'text/event-stream' }); res.write('data: first\n\n'); });
     let asked = 0;
     const limits = Object.freeze({ ...PREVIEW_PROXY_LIMITS, streamIdleTimeoutMs: 120 });
@@ -136,12 +136,91 @@ describe('forwardPreviewRequest', () => {
     if (outcome.kind !== 'response') throw new Error('expected a response');
     const reader = outcome.response.body!.getReader();
     await reader.read();
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await reader.cancel();
-    await new Promise((resolve) => setTimeout(resolve, 250));
     const settled = asked;
     expect(settled).toBeGreaterThan(0);
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toBe(settled);
+  });
+
+  it('says once that it is done, however the request ends', async () => {
+    const run = async (handler: http.RequestListener, over: Partial<Parameters<typeof forwardPreviewRequest>[0]>, read: (body: ReadableStream<Uint8Array>) => Promise<unknown>) => {
+      const { fetchImpl } = await upstream(handler);
+      let done = 0;
+      const outcome = await forwardPreviewRequest({ request: new Request('https://x/'), pathAndQuery: '/', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, ...over, onDone: () => { done += 1; } });
+      const before = done;
+      if (outcome.kind === 'response' && outcome.response.body) await read(outcome.response.body);
+      return [before, done];
+    };
+    const drain = async (body: ReadableStream<Uint8Array>) => { await new Response(body).text(); };
+    const small = Object.freeze({ ...PREVIEW_PROXY_LIMITS, maxResponseBodyBytes: 2 });
+    expect(await run((_q, res) => { res.end('done'); }, {}, drain)).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.end('done'); }, { limits: small }, (body) => drain(body).catch(() => undefined))).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.write('first'); }, {}, async (body) => { const reader = body.getReader(); await reader.read(); await reader.cancel(); })).toEqual([0, 1]);
+    expect(await run((_q, res) => { res.end(); }, { request: new Request('https://x/', { method: 'HEAD' }) }, drain)).toEqual([1, 1]);
+    expect(await run((_q, res) => { res.end(); }, { fetchImpl: async () => { throw new Error('unreachable'); } }, drain)).toEqual([1, 1]);
+  });
+
+  describe('a visitor who has gone, with nobody left to read the response', () => {
+    const html: http.RequestListener = (_q, res) => { setTimeout(() => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<h1>hi</h1>'); }, 40); };
+    /** A dev server's event stream: open, and never idle. */
+    const events: http.RequestListener = (_q, res) => {
+      setTimeout(() => {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        const beat = setInterval(() => res.write('data: beat\n\n'), 5);
+        res.on('close', () => clearInterval(beat));
+      }, 40);
+    };
+    /** Forwards and, as the server does once its client is gone, neither reads nor cancels the body. */
+    async function unread(handler: http.RequestListener, leave: (visitor: AbortController) => void, limits = PREVIEW_PROXY_LIMITS) {
+      const { fetchImpl } = await upstream(handler);
+      const visitor = new AbortController();
+      const seen = { done: 0, asked: 0 };
+      leave(visitor);
+      const outcome = await forwardPreviewRequest({
+        request: new Request('https://x/', { signal: visitor.signal }), pathAndQuery: '/', spriteUrl: SPRITE, token: 't', appOrigin: null, fetchImpl, limits,
+        onDone: () => { seen.done += 1; }, mayContinue: async () => { seen.asked += 1; return true; }, recheckEveryMs: 10,
+      });
+      return { seen, outcome, visitor };
+    }
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+    it.each([['a page', html], ['an event stream', events]])('left before the headers: %s is done, and nothing is asked any more', async (_name, handler) => {
+      const { seen, outcome } = await unread(handler, (visitor) => setTimeout(() => visitor.abort(), 15));
+      expect(outcome.kind).toBe('upstream-error');
+      expect(seen.done).toBe(1);
+      const { asked } = seen;
+      await wait(60);
+      expect(seen).toEqual({ done: 1, asked });
+    });
+
+    it.each([['a page', html], ['an event stream', events]])('left before it was even forwarded: %s', async (_name, handler) => {
+      const { seen, outcome } = await unread(handler, (visitor) => visitor.abort());
+      expect(outcome.kind).toBe('upstream-error');
+      await wait(60);
+      expect(seen).toEqual({ done: 1, asked: 0 });
+    });
+
+    it.each([['a page', html], ['an event stream', events]])('left after the headers, before anyone read: %s', async (_name, handler) => {
+      const { seen, outcome, visitor } = await unread(handler, () => undefined);
+      expect([outcome.kind, seen.done]).toEqual(['response', 0]);
+      visitor.abort();
+      expect(seen.done).toBe(1);
+    });
+
+    it.each([['a page', html], ['an event stream', events]])('no word of it at all: %s is done at the idle limit, and is asked about until then', async (_name, handler) => {
+      const { seen, outcome } = await unread(handler, () => undefined, Object.freeze({ ...PREVIEW_PROXY_LIMITS, streamIdleTimeoutMs: 80 }));
+      expect([outcome.kind, seen.done]).toEqual(['response', 0]);
+      const before = seen.asked;
+      await wait(50);
+      expect(seen.asked).toBeGreaterThan(before);
+      await wait(150);
+      expect(seen.done).toBe(1);
+      const { asked } = seen;
+      await wait(50);
+      expect(seen).toEqual({ done: 1, asked });
+    });
   });
 
   it('stops asking when the response has ended', async () => {

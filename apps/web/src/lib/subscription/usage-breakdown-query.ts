@@ -6,7 +6,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, gte, lte } from '@pagespace/db/operators';
+import { and, eq, gte, lte, sql } from '@pagespace/db/operators';
 import { creditLedger } from '@pagespace/db/schema/credits';
 import { wallets, personalRootWalletOf } from '@pagespace/db/schema/wallets';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
@@ -79,13 +79,14 @@ export async function getUserUsageBreakdown(
       durationMs: aiUsageLogs.duration,
       // ENVIRONMENT attribution. `aiUsageLogs.sessionId` is a shared analytics
       // column many sources write, so this join is only MEANINGFUL for the env
-      // storage rows the aggregator selects by model — every other row simply
+      // storage and preview rows the aggregator selects — every other row simply
       // fails to match a `drive_envs` id and comes back with a null name, which
       // the aggregator never reads. Left-joined (not inner) so a DELETED
       // environment still surfaces its spend, under "Deleted environment",
       // rather than disappearing — the same rule `pages` follows above.
       sessionId: aiUsageLogs.sessionId,
       envName: driveEnvs.name,
+      machineHolder: sql<string | null>`${aiUsageLogs.metadata}->>'holder'`,
     })
     .from(creditLedger)
     .innerJoin(aiUsageLogs, eq(creditLedger.aiUsageLogId, aiUsageLogs.id))

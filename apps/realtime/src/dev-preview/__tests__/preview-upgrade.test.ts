@@ -37,10 +37,13 @@ function fakeSocket() {
   return { socket, written, destroyed: () => destroyed };
 }
 
+const ACTIVITY = { machine: 's', driveId: 'd', ownerId: 'o', envId: 'env1', workspaceId: null };
+
 const forward: PreviewTarget = {
   decision: { kind: 'forward', wake: true },
   authorization: { allowed: true, driveId: 'd', wakeSubject: { driveId: 'd', ownerId: 'o', envId: null }, sandboxId: 's' },
   spriteUrl: 'https://ps-x-org.sprites.app',
+  activity: ACTIVITY,
   handle: {} as PreviewTarget extends { handle: infer H } ? H : never,
 };
 
@@ -52,6 +55,7 @@ function deps(over: Partial<PreviewUpgradeDeps> = {}) {
     cookieKey: () => KEY,
     resolveTarget: async () => forward,
     checkPayer: async () => ({ ok: true }),
+    meter: { fund: async () => ({ ok: true }), begin: () => () => undefined },
     tunnel: (input) => { tunnelled.push(input); },
     spritesToken: () => 'org-token',
     log: {
@@ -115,6 +119,27 @@ describe('buildPreviewUpgradeHandler', () => {
     expect(d.tunnelled).toHaveLength(1);
     // The cookie in this fixture expires 60s after the fixed clock.
     expect(d.tunnelled[0].maxLifetimeMs).toBe(60_000);
+  });
+
+  it('records the machine time a socket uses from its start to its end, and ends it when the credits run out', async () => {
+    const end = vi.fn();
+    const meter = { fund: vi.fn<PreviewUpgradeDeps['meter']['fund']>(async () => ({ ok: true })), begin: vi.fn(() => end) };
+    const d = deps({ meter });
+    await buildPreviewUpgradeHandler(d.deps)(req({ cookie: cookieFor() }), fakeSocket().socket, Buffer.alloc(0));
+    expect(meter.begin).toHaveBeenCalledWith('preview', ACTIVITY);
+    const { mayContinue, onClose } = d.tunnelled[0];
+    expect(await mayContinue?.()).toBe(true);
+    meter.fund.mockResolvedValueOnce({ ok: false, reason: 'unknown' });
+    expect(await mayContinue?.()).toBe(true);
+    meter.fund.mockResolvedValueOnce({ ok: false, reason: 'no_credits' });
+    expect(await mayContinue?.()).toBe(false);
+    expect(end).not.toHaveBeenCalled();
+    onClose?.({ outcome: 'established', bytesToClient: 1, bytesToUpstream: 1, durationMs: 5 });
+    expect(end).toHaveBeenCalledTimes(1);
+
+    const failing = deps({ meter, tunnel: () => { throw new Error('bad header'); } });
+    await buildPreviewUpgradeHandler(failing.deps)(req({ cookie: cookieFor() }), fakeSocket().socket, Buffer.alloc(0));
+    expect(end).toHaveBeenCalledTimes(2);
   });
 
   it('an open socket asks about the payer again: it goes on while covered or unknown, and ends when refused', async () => {

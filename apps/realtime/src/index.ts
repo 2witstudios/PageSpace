@@ -80,6 +80,7 @@ import {
 } from './dev-preview/preview-runtime';
 import { resolvePreviewTarget } from '@pagespace/lib/services/sandbox/preview/preview-access';
 import { tunnelWebSocketUpgrade } from '@pagespace/lib/services/sandbox/preview/preview-ws-tunnel';
+import { machineActivityMeter } from '@pagespace/lib/services/sandbox/activity/activity-meter';
 import { isDevPreviewEnabled, resolveDevPreviewApex } from '@pagespace/lib/services/sandbox/preview/dev-preview-env';
 import { resolveSpritesApiBaseUrl } from '@pagespace/lib/services/sandbox/preview/ports-watch';
 import { resolveDevPreviewHolder } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
@@ -1052,6 +1053,7 @@ const previewUpgrade = buildPreviewUpgradeHandler({
   cookieKey: getRealtimePreviewCookieKey,
   resolveTarget: (holder, userId, sessionId) => resolvePreviewTarget({ holder, userId, sessionId, deps: buildRealtimePreviewAccessDeps() }),
   checkPayer: checkRealtimePreviewPayer,
+  meter: machineActivityMeter(),
   tunnel: tunnelWebSocketUpgrade,
   spritesToken: resolveSpritesToken,
   log: loggers.realtime,

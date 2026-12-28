@@ -5,7 +5,7 @@ import {
   USAGE_FALLBACK_LOOKBACK_MS,
   type UsageLedgerRow,
 } from '../usage-breakdown';
-import { SANDBOX_STORAGE_MODELS } from '@pagespace/lib/monitoring/usage-source';
+import { MACHINE_ACTIVITY_MODELS, SANDBOX_STORAGE_MODELS } from '@pagespace/lib/monitoring/usage-source';
 
 const PERIOD = { periodStart: '2026-06-01T00:00:00.000Z', periodEnd: '2026-07-01T00:00:00.000Z' };
 
@@ -20,6 +20,7 @@ const row = (over: Partial<UsageLedgerRow>): UsageLedgerRow => ({
   durationMs: null,
   sessionId: null,
   envName: null,
+  machineHolder: null,
   ...over,
 });
 
@@ -309,6 +310,27 @@ describe('aggregateUsageBreakdown', () => {
       expect(r.byAgentSession).toEqual([]);
       expect(r.byEnvironment).toHaveLength(1);
       expect(r.byEnvironment[0]).toMatchObject({ envId: 'env-1', label: 'staging', spendCents: 8, calls: 1 });
+    });
+
+    it('given preview charges, should say they are previews, where, and for how long, apart from agents and storage', () => {
+      const preview = (over: Partial<UsageLedgerRow>) => row({ source: 'preview', model: MACHINE_ACTIVITY_MODELS.preview, provider: 'sprites', totalTokens: 0, machineHolder: 'env', ...over });
+      const r = aggregateUsageBreakdown(
+        [
+          preview({ sessionId: 'env-1', envName: 'staging', durationMs: 60_000, chargeMillicents: 5_000 }),
+          preview({ sessionId: 'env-1', envName: 'staging', durationMs: 90_000, chargeMillicents: 1_000 }),
+          preview({ sessionId: 'env-gone', durationMs: 1_000, chargeMillicents: 3_000 }),
+          preview({ sessionId: 'ws-1', machineHolder: 'session', durationMs: 1_000, chargeMillicents: 1_000 }),
+        ],
+        PERIOD,
+      );
+      expect(r.byPreview).toEqual([
+        { holderId: 'env-1', label: 'Preview in staging', activeSeconds: 150, spendCents: 6, sharePct: 60 },
+        { holderId: 'env-gone', label: 'Preview in a deleted environment', activeSeconds: 1, spendCents: 3, sharePct: 30 },
+        { holderId: 'ws-1', label: "Preview in a session's own sandbox", activeSeconds: 1, spendCents: 1, sharePct: 10 },
+      ]);
+      expect([r.byAgentSession, r.byEnvironment]).toEqual([[], []]);
+      expect(r.byFeature[0]!.label).toBe('Previews');
+      expect(r.byModel[0]!.model).toBe('Sandbox time for previews');
     });
 
     it('given env storage beside real agent spend, should keep it out of the agent section\'s sharePct denominator', () => {

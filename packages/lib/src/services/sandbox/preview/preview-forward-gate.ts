@@ -106,7 +106,7 @@ export type PreviewForwardDecision =
         | 'preview-down'
         | 'preview-starting'
         | 'wake-denied'
-        /** The machine is running, and its payer's plan no longer covers running code. */
+        /** The payer's plan no longer covers running code, or their credits no longer cover this machine's time. */
         | 'payer-ineligible'
         /**
          * The machine's substrate has no dev-preview surface at all — a LOCAL

@@ -13,6 +13,7 @@
 import { centsFromMillicents } from '@pagespace/lib/billing/money-model';
 import { CALL_TRANSCRIPTION_MODEL } from '@pagespace/lib/monitoring/voice-pricing';
 import {
+  MACHINE_ACTIVITY_MODELS,
   normalizeUsageSource,
   SANDBOX_STORAGE_MODELS,
   USAGE_SOURCE_LABELS,
@@ -29,16 +30,19 @@ export interface UsageLedgerRow {
   pageId: string | null;
   /** The backing page's title, pre-joined by the query — null when the page was deleted or unresolvable. */
   pageTitle: string | null;
-  /** Active-window duration in milliseconds (source:'terminal' rows only). */
+  /** Active-window duration in milliseconds (source:'terminal' and 'preview' rows only). */
   durationMs: number | null;
   /**
    * The shared analytics session column. For an ENVIRONMENT storage charge
    * (`model: SANDBOX_STORAGE_MODELS.env`) it carries the `drive_envs` id — the
-   * only handle those rows have, since they are page-less by construction.
+   * only handle those rows have, since they are page-less by construction. A preview charge carries it too, or the
+   * session's id when the machine was a session's own.
    */
   sessionId: string | null;
   /** The environment's name, pre-joined by the query — null once the env row is gone. */
   envName: string | null;
+  /** Whose machine a preview charge is for: 'env' or 'session'. Null on every other row. */
+  machineHolder: string | null;
 }
 
 export interface UsageBreakdownPeriod {
@@ -135,13 +139,31 @@ export interface UsageEnvironmentRow {
   sharePct: number;
 }
 
+/** One machine's previews this period: which environment they ran in, and for how long. */
+export interface UsagePreviewRow {
+  /** The environment's id, or the session's when the machine was its own. */
+  holderId: string | null;
+  label: string;
+  activeSeconds: number;
+  spendCents: number;
+  /** Share of PREVIEW spend (not overall spend). */
+  sharePct: number;
+}
+
 export interface UsageBreakdown extends UsageBreakdownPeriod {
   totalSpendCents: number;
   byFeature: UsageFeatureRow[];
   byModel: UsageModelRow[];
   byAgentSession: UsageAgentSessionRow[];
   byEnvironment: UsageEnvironmentRow[];
+  byPreview: UsagePreviewRow[];
 }
+
+/** Model labels that name a meter rather than a model, in plain words. */
+const MODEL_NAMES: Readonly<Record<string, string>> = {
+  [CALL_TRANSCRIPTION_MODEL]: 'Voice call transcription',
+  [MACHINE_ACTIVITY_MODELS.preview]: 'Sandbox time for previews',
+};
 
 /** Internal accumulator (spend tracked in millicents for precision). */
 interface Bucket {
@@ -173,6 +195,8 @@ export function aggregateUsageBreakdown(
   let totalMillicents = 0;
   let agentSessionMillicents = 0;
   let environmentMillicents = 0;
+  const previewBuckets = new Map<string, { millicents: number; activeSeconds: number; holderId: string | null; label: string }>();
+  let previewMillicents = 0;
 
   for (const r of rows) {
     const charge = r.chargeMillicents ?? 0;
@@ -216,6 +240,13 @@ export function aggregateUsageBreakdown(
       eb.millicents += charge;
       eb.calls += 1;
       environmentBuckets.set(envKey, eb);
+    } else if (source === 'preview') {
+      previewMillicents += charge;
+      const where = r.machineHolder === 'session' ? "a session's own sandbox" : r.envName ?? 'a deleted environment';
+      const pb = previewBuckets.get(r.sessionId ?? '') ?? { millicents: 0, activeSeconds: 0, holderId: r.sessionId, label: `Preview in ${where}` };
+      pb.millicents += charge;
+      pb.activeSeconds += (r.durationMs ?? 0) / 1000;
+      previewBuckets.set(r.sessionId ?? '', pb);
     } else if (source === 'terminal') {
       // NOTE: published-app rows (`published-app-awake` runtime and
       // `published-app-storage` rootfs) land HERE, in the unattributed-agent
@@ -254,7 +285,7 @@ export function aggregateUsageBreakdown(
 
   const byModel: UsageModelRow[] = Array.from(modelBuckets.values())
     .map((b) => ({
-      model: b.model === CALL_TRANSCRIPTION_MODEL ? 'Voice call transcription' : b.model,
+      model: MODEL_NAMES[b.model] ?? b.model,
       provider: b.provider,
       spendCents: millicentsToCents(b.millicents),
       tokens: b.tokens,
@@ -284,6 +315,16 @@ export function aggregateUsageBreakdown(
     }))
     .sort((a, b) => b.spendCents - a.spendCents);
 
+  const byPreview: UsagePreviewRow[] = Array.from(previewBuckets.values())
+    .map((b) => ({
+      holderId: b.holderId,
+      label: b.label,
+      activeSeconds: Math.round(b.activeSeconds),
+      spendCents: millicentsToCents(b.millicents),
+      sharePct: sharePct(b.millicents, previewMillicents),
+    }))
+    .sort((a, b) => b.spendCents - a.spendCents);
+
   return {
     periodStart: period.periodStart,
     periodEnd: period.periodEnd,
@@ -292,5 +333,6 @@ export function aggregateUsageBreakdown(
     byModel,
     byAgentSession,
     byEnvironment,
+    byPreview,
   };
 }

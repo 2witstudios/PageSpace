@@ -75,6 +75,7 @@ export * from './schema/drive-env-grant-audit';
 export * from './schema/drive-env-approvals';
 export * from './schema/dev-preview-services';
 export * from './schema/dev-preview-grants';
+export * from './schema/machine-activity';
 export * from './schema/agent-account-grant-nonces';
 export * from './schema/agent-identities';
 export * from './schema/organizations';
@@ -162,6 +163,7 @@ import * as driveEnvGrantAudit from './schema/drive-env-grant-audit';
 import * as driveEnvApprovals from './schema/drive-env-approvals';
 import * as devPreviewServices from './schema/dev-preview-services';
 import * as devPreviewGrants from './schema/dev-preview-grants';
+import * as machineActivity from './schema/machine-activity';
 import * as agentAccountGrantNonces from './schema/agent-account-grant-nonces';
 import * as agentIdentities from './schema/agent-identities';
 import * as orgs from './schema/organizations';
@@ -250,6 +252,7 @@ export const schema = {
   ...driveEnvApprovals,
   ...devPreviewServices,
   ...devPreviewGrants,
+  ...machineActivity,
   ...agentAccountGrantNonces,
   ...agentIdentities,
   ...orgs,

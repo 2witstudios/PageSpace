@@ -17,6 +17,7 @@ import { resolveSessionPayer, lookupDriveBillingFacts } from '../../billing/sand
 import { computeChargeFor, computeSpendKind } from '../../billing/compute-charge';
 import { computeSettleWalletId, gateComputeCharge, UNSETTLED_COMPUTE } from '../../billing/compute-gate';
 import { AIMonitoring } from '../../monitoring/ai-monitoring';
+import { TERMINAL_MACHINE_MODEL } from '../../monitoring/usage-source';
 import { calculateMachineCostDollars } from '../../monitoring/machine-pricing';
 import { getCodeExecutionConcurrencyLimit } from './quota';
 import type { SandboxBillingDeps } from './tool-runners';
@@ -67,7 +68,7 @@ export const defaultSandboxBillingDeps: SandboxBillingDeps = {
       userId: charge.userId,
       walletId,
       provider: 'sprites',
-      model: 'terminal-machine',
+      model: TERMINAL_MACHINE_MODEL,
       source: 'terminal',
       // Compute the session's person ran: on an org pool it counts toward their seat (fe9db1nm).
       spendKind: computeSpendKind(charge),

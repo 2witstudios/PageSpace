@@ -174,6 +174,12 @@ export interface GateOptions {
    * hold row, so a compute hold on an org pool never counts toward a seat.
    */
   spendKind?: SpendKind;
+  /**
+   * The hold is a standing reservation for something that goes on (an open preview), not a call: it reserves credits
+   * like any other, but fills none of the person's in-flight slots and is refused by no in-flight cap. It lasts
+   * `ttlMs`, so the caller renews it for as long as it goes on and it is gone soon after.
+   */
+  standing?: { ttlMs: number };
 }
 
 /**
@@ -251,8 +257,8 @@ function callBounds(tier: SubscriptionTier, opts: GateOptions, now: Date): CallB
     tier === 'free' ? MAX_FREE_INFLIGHT : null,
     opts.maxInFlight ?? null,
   ].filter((c): c is number => c !== null);
-  const maxInFlight = caps.length > 0 ? Math.min(...caps) : null;
-  const expiresAt = new Date(holdExpiresAt(now.getTime(), CREDIT_HOLD_TTL_SECONDS * 1000));
+  const maxInFlight = caps.length > 0 && opts.standing === undefined ? Math.min(...caps) : null;
+  const expiresAt = new Date(holdExpiresAt(now.getTime(), opts.standing?.ttlMs ?? CREDIT_HOLD_TTL_SECONDS * 1000));
 
   // Per-user/day exposure cap (null = disabled, the default). Resolved here; the day's
   // charged total is summed inside the gate transaction on the allow path. A caller
@@ -670,7 +676,7 @@ async function gatePersonalRoot(
     const holdAgg = await tx
       .select({
         reserved: sql<number>`coalesce(sum(${creditHolds.estCents}) FILTER (WHERE ${heldAgainstWallet}), 0)`,
-        inFlight: sql<number>`count(*) FILTER (WHERE ${heldByUserInScope})`,
+        inFlight: sql<number>`count(*) FILTER (WHERE ${heldByUserInScope} AND ${creditHolds.inFlight})`,
         userReserved: sql<number>`coalesce(sum(${creditHolds.estCents}) FILTER (WHERE ${heldByUserInScope}), 0)`,
       })
       .from(creditHolds)
@@ -725,7 +731,7 @@ async function gatePersonalRoot(
     // reconcile sweep to expire.
     const inserted = await tx
       .insert(creditHolds)
-      .values({ userId, walletId: bal.id, fallbackFromWalletId, estCents: estCost, expiresAt, spendKind: opts.spendKind ?? 'ai' })
+      .values({ userId, walletId: bal.id, fallbackFromWalletId, estCents: estCost, expiresAt, spendKind: opts.spendKind ?? 'ai', inFlight: opts.standing === undefined })
       .returning({ id: creditHolds.id });
 
     // Net spendable after ALL holds (existing `reserved` + this call's `estCost`) and
@@ -896,7 +902,7 @@ async function gateSharedWallet(
       .select({
         own: sql<number>`coalesce(sum(${creditHolds.estCents}) FILTER (WHERE ${heldOnWallet} OR ${heldOnChildren}), 0)`,
         parentReserved: sql<number>`coalesce(sum(${creditHolds.estCents}) FILTER (WHERE ${heldAgainstParent}), 0)`,
-        inFlight: sql<number>`count(*) FILTER (WHERE ${heldByUserInScope})`,
+        inFlight: sql<number>`count(*) FILTER (WHERE ${heldByUserInScope} AND ${creditHolds.inFlight})`,
         userReserved: sql<number>`coalesce(sum(${creditHolds.estCents}) FILTER (WHERE ${heldByUserInScope}), 0)`,
       })
       .from(creditHolds)
@@ -930,7 +936,7 @@ async function gateSharedWallet(
 
     const inserted = await tx
       .insert(creditHolds)
-      .values({ userId, walletId: wallet.id, fallbackFromWalletId: chosen.fallbackFromWalletId ?? null, estCents: estCost, expiresAt, spendKind: opts.spendKind ?? 'ai' })
+      .values({ userId, walletId: wallet.id, fallbackFromWalletId: chosen.fallbackFromWalletId ?? null, estCents: estCost, expiresAt, spendKind: opts.spendKind ?? 'ai', inFlight: opts.standing === undefined })
       .returning({ id: creditHolds.id });
 
     return {
