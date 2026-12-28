@@ -3286,7 +3286,7 @@ describe('ensureShellSession — headless start', () => {
   });
 
   it('given a headless start, should take the platform task hold — the agent is working with nobody watching', async () => {
-    const taskHold = { tick: vi.fn(), end: vi.fn(), tickIntervalMs: 60_000, agentIdleMs: 300_000 };
+    const taskHold = { tick: vi.fn(), end: vi.fn(), tickIntervalMs: 60_000, agentIdleMs: 300_000, holding: true };
     await ensureShellSession(
       { sessionMap, openShell, checkAuth, persistSpriteExecId, createTaskHold: () => taskHold },
       headlessRequest(makeAuthSuccess()),

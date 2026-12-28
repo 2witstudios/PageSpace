@@ -1,0 +1,2 @@
+- **A terminal uses credits for as long as we keep its machine awake for it.** If you close its window while something is still working in it, it keeps running and uses credits until the work can no longer be going on, at most 30 minutes. A terminal where nothing happens stops using credits after a few minutes, sooner than before.
+- **Voice calls name the real reason.** A call refused because too many AI requests are running at once now says so, instead of pointing to your credits.

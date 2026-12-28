@@ -374,6 +374,7 @@
     "./services/sandbox/activity/activity-meter": "./dist/services/sandbox/activity/activity-meter.js",
     "./services/sandbox/activity/activity-settle": "./dist/services/sandbox/activity/activity-settle.js",
     "./services/sandbox/activity/unfunded-access": "./dist/services/sandbox/activity/unfunded-access.js",
+    "./services/sandbox/activity/idle-terminal": "./dist/services/sandbox/activity/idle-terminal.js",
     "./services/sandbox/preview/preview-access": "./dist/services/sandbox/preview/preview-access.js",
     "./services/sandbox/preview/preview-grant": "./dist/services/sandbox/preview/preview-grant.js",
     "./services/sandbox/preview/dev-preview-grants-store": "./dist/services/sandbox/preview/dev-preview-grants-store.js",

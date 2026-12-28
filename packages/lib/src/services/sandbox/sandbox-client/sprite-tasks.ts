@@ -415,6 +415,8 @@ export interface TaskHoldController {
    * would be quiet, blind, AND still pinning the sprite.
    */
   readonly agentIdleMs: number;
+  /** Whether this controller is asking for the machine to stay up now. While it is, the machine's time is in use. */
+  readonly holding: boolean;
 }
 
 /**
@@ -505,6 +507,9 @@ export function createTaskHoldController({
   return {
     tickIntervalMs: refreshMs,
     agentIdleMs: idleMs,
+    get holding() {
+      return createdAt !== undefined;
+    },
 
     tick({ attached, lastActivityAt, activityObservable = true }) {
       if (ended) return;

@@ -143,6 +143,10 @@ export type TerminalSession = {
   actorId?: string;
   holdId?: string;
   connectedAt?: number;
+  /** A settle of this session is running, so no second beat starts one beside it. */
+  settling?: boolean;
+  /** The stretch its clock has stood still, for the daily usage report. `to` once the clock runs again. */
+  idle?: { id: string; from: number; to?: number };
   /**
    * First-class billing attribution (Terminal Epic 3 usage-breakdown fix) —
    * the agent-session's own drive (undefined for a global-assistant session)

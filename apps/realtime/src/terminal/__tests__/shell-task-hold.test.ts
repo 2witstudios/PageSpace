@@ -92,6 +92,7 @@ function makeRecordingHold() {
     // Deliberately NOT the TASK_HOLD_AGENT_IDLE_MS default: the watchdog must
     // read the controller's EFFECTIVE window, not assume the module constant.
     agentIdleMs: AGENT_IDLE_MS,
+    holding: true,
     tick: (state) => {
       ticks.push({ ...state });
     },

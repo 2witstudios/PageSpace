@@ -5,6 +5,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from '@pag
 import { agentWorkspaces } from '@pagespace/db/schema/agent-workspaces';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import {
+  MACHINE_ACTIVITY_KINDS,
   machineActivity,
   type MachineActivityKind,
   type MachineActivityRow,
@@ -77,12 +78,12 @@ export const dbActivityStore: ActivityStore = {
   },
 };
 
-/** Stretches that started before `startedBefore` with time left to settle, the longest-waiting first; one that failed waits from that moment. */
+/** Stretches of a charged kind that started before `startedBefore` with time left to settle, the longest-waiting first; one that failed waits from that moment. */
 export async function listUnsettledActivity({ startedBefore, limit }: { startedBefore: Date; limit: number }): Promise<MachineActivityRow[]> {
   return db
     .select()
     .from(machineActivity)
-    .where(and(isNull(machineActivity.settledAt), lte(machineActivity.startedAt, startedBefore)))
+    .where(and(inArray(machineActivity.kind, [...MACHINE_ACTIVITY_KINDS]), isNull(machineActivity.settledAt), lte(machineActivity.startedAt, startedBefore)))
     .orderBy(asc(sql`GREATEST(coalesce(${machineActivity.settledThrough}, ${machineActivity.startedAt}), ${machineActivity.triedAt})`))
     .limit(limit);
 }

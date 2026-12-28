@@ -11,6 +11,10 @@ import { organizations } from './organizations';
 export const MACHINE_ACTIVITY_KINDS = ['preview', 'files'] as const;
 export type MachineActivityKind = (typeof MACHINE_ACTIVITY_KINDS)[number];
 
+/** Kinds kept only for the daily usage report. Never charged, and never time that counts as paid for another kind. */
+export const MACHINE_REPORT_ONLY_KINDS = ['idle-terminal'] as const;
+export type MachineReportOnlyKind = (typeof MACHINE_REPORT_ONLY_KINDS)[number];
+
 /** Whose machine it is: an environment's, or a single session's. */
 export type MachineActivityHolderKind = 'env' | 'session';
 
@@ -33,7 +37,7 @@ export const machineActivity = pgTable(
   'machine_activity',
   {
     id: text('id').primaryKey().$defaultFn(() => createId()),
-    kind: text('kind').$type<MachineActivityKind>().notNull(),
+    kind: text('kind').$type<MachineActivityKind | MachineReportOnlyKind>().notNull(),
     /** The machine's provider name (`drive_envs.sandboxId` / `agent_workspaces.sandboxId`). */
     machine: text('machine').notNull(),
     /** The `drive_envs` or `agent_workspaces` id. Neither this nor `driveId` is an FK: time already used is still settled, and still matched to what was paid, after they are deleted. */

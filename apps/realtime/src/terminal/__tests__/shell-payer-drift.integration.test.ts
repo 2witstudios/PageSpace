@@ -262,7 +262,7 @@ describe('a quiesced terminal resuming after its org lapsed (review #2761 P3-1)'
     const { session, map } = await openSession(w, computeChargeFor({ kind: 'org', orgId: w.orgId }, w.ownerId));
     // The shell quiesces: the window so far settles and the clock stops, holding nothing.
     vi.setSystemTime(T0 + 2 * MIN);
-    expect(await settleAccruedWindow(defaultSandboxBillingDeps, map, session, 'k1', { stopClock: true })).toBe(true);
+    expect(await settleAccruedWindow(defaultSandboxBillingDeps, map, session, 'k1', { stopClock: () => true })).toBe(true);
     expect(session.connectedAt).toBeUndefined();
     expect(session.holdId).toBeUndefined();
     const usageBefore = (await usageOn(w.poolId)).length;

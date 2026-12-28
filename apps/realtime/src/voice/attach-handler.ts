@@ -48,7 +48,7 @@ import {
 import { realtimeCallRegistry, type RealtimeCallRegistry } from './realtime-call-registry';
 import { createVoiceBridgeClient, type VoiceBridgeClient } from './voice-bridge-client';
 import { conversationSpend } from '@pagespace/lib/billing/spend-target';
-import { startCallMeter, type CallMeterOptions, type CallMeterStart } from './call-metering';
+import { TOO_MANY_CALLS_MESSAGE, startCallMeter, type CallMeterOptions, type CallMeterStart } from './call-metering';
 import {
   startVoiceCallRuntime,
   type VoiceCallRuntime,
@@ -188,11 +188,12 @@ export const handleRealtimeAttachRequest = async (
         userId,
         reason: meter.reason,
       });
+      const tooMany = meter.reason === 'too_many_in_flight';
       return {
-        status: 402,
+        status: tooMany ? 429 : 402,
         body: {
           success: false,
-          error: `Voice call refused: ${meter.reason}`,
+          error: tooMany ? TOO_MANY_CALLS_MESSAGE : `Voice call refused: ${meter.reason}`,
           ...(meter.refusal ? { refusal: meter.refusal } : {}),
         },
       };
