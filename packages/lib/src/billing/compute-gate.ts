@@ -22,7 +22,6 @@ import {
   hasSpendableOrgPool,
   type GateOptions,
 } from './credit-gate';
-import { resolveOwnCreditsPayer } from './agent-billing-owner';
 import { PERSONAL_SPEND } from './spend-target';
 import { holdWalletId, releaseHold } from './credit-consume';
 import { lookupDriveBillingFacts, resolveEnvCharge } from './sandbox-payer';
@@ -119,11 +118,10 @@ export async function holdMatchesCharge(input: { holdId: string; charge: Compute
  */
 export const UNSETTLED_COMPUTE: UsageTrackingOutcome = Object.freeze({ persisted: false, creditsSettled: false });
 
-/** Read-only: does the wallet {@link gateComputeCharge} would reserve on have anything to spend right now? Never holds. */
+/** Read-only: could this charge's wallet fund a published-app wake right now? Never holds. */
 export async function hasSpendableComputeBalance(charge: ComputeCharge): Promise<boolean> {
   if (charge.kind === 'org') return hasSpendableOrgPool(charge.orgId);
-  const payer = await resolveOwnCreditsPayer({ userId: charge.userId, tier: await personalTier(charge.userId) });
-  return hasSpendableBalance(payer.payerId, payer.tier);
+  return hasSpendableBalance(charge.userId, await personalTier(charge.userId));
 }
 
 /** Why a drive's new billable compute is refused: the org lapsed (SEAT-9), or the member's cap is spent (WAL-2). */

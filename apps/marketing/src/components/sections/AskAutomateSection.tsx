@@ -12,7 +12,7 @@ export function AskAutomateSection() {
   ];
   const autoRows: { icon: string; req: ReactNode; sel?: boolean }[] = [
     { icon: "clock", req: (<><span className="trg">Every Monday 9am</span>, post the weekly report</>), sel: true },
-    { icon: "task", req: (<><span className="trg">When a task is assigned to an agent</span>, start on it</>) },
+    { icon: "task", req: (<><span className="trg">When a task is due</span>, have an agent start on it</>) },
     { icon: "clock", req: (<><span className="trg">Every morning</span>, brief me on overnight changes</>) },
     { icon: "at", req: (<><span className="trg">When you&rsquo;re @mentioned</span>, reply in context</>) },
     { icon: "channel", req: (<><span className="trg">When a doc lands in Contracts</span>, pull the key terms</>) },

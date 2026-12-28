@@ -37,6 +37,9 @@ vi.mock('@/lib/workflows/workflow-executor', () => ({
   executeWorkflow: vi.fn(),
 }));
 
+// Tested against PostgreSQL in automation-executors-spend.integration.test.ts.
+vi.mock('@/lib/workflows/interrupted-task-triggers', () => ({ recoverInterruptedTriggers: vi.fn() }));
+
 vi.mock('@/lib/workflows/workflow-credit-gate', () => ({
   creditAdmission: mockCreditAdmission,
 }));
@@ -112,12 +115,14 @@ const logged = () => JSON.stringify(childLoggers.flatMap(({ warn, error }) => [.
 // Fixtures
 // ============================================================================
 
+const DUE = new Date(Date.now() - 60_000);
+
 const MOCK_TRIGGER = {
   id: 'trg_1',
   workflowId: 'wf_1',
   taskItemId: 'task_1',
   triggerType: 'due_date' as const,
-  nextRunAt: new Date('2025-01-01T09:00:00Z'),
+  nextRunAt: DUE,
   lastFiredAt: null,
   lastFireError: null,
   isEnabled: true,
@@ -144,7 +149,7 @@ const MOCK_WORKFLOW = {
 const MOCK_TASK = {
   id: 'task_1',
   completedAt: null,
-  dueDate: new Date('2025-01-01T09:00:00Z'),
+  dueDate: DUE,
   pageTrashed: false,
   driveTrashed: false,
 };
@@ -293,6 +298,41 @@ describe('POST /api/cron/task-triggers', () => {
     await POST(request);
 
     expect(executeWorkflow).not.toHaveBeenCalled();
+    // It waits for the new date instead of being switched off.
+    expect(mockUpdateSet).toHaveBeenCalledWith({ nextRunAt: future, lastFiredAt: null });
+    expect(mockUpdateSet).not.toHaveBeenCalledWith(expect.objectContaining({ isEnabled: false }));
+  });
+
+  it.each([
+    ['more than 24 hours ago', 24 * 3_600_000 + 60_000, 'The due date had passed before this could run'],
+    ['just under 24 hours ago', 24 * 3_600_000 - 60_000, null],
+  ])('a due date %s', async (_label, age, reason) => {
+    const due = new Date(Date.now() - age);
+    pushDiscoveryRows([{ ...MOCK_TRIGGER, nextRunAt: due }]);
+    mockReturning.mockResolvedValueOnce([{ ...MOCK_TRIGGER, nextRunAt: due }]);
+    pushLookupRows([MOCK_WORKFLOW]);
+    pushLookupRows([{ ...MOCK_TASK, dueDate: due }]);
+    vi.mocked(executeWorkflow).mockResolvedValue({ success: true, durationMs: 1 });
+
+    await POST(new Request('https://example.com/api/cron/task-triggers', { method: 'POST' }));
+
+    expect(executeWorkflow).toHaveBeenCalledTimes(reason ? 0 : 1);
+    expect(mockCreditAdmission).toHaveBeenCalledTimes(reason ? 0 : 1);
+    expect(mockUpdateSet).toHaveBeenCalledWith({ isEnabled: false, lastFireError: reason });
+  });
+
+  it('tries again next tick when its workflow is still on an earlier run', async () => {
+    pushDiscoveryRows([MOCK_TRIGGER]);
+    mockReturning.mockResolvedValueOnce([MOCK_TRIGGER]);
+    pushLookupRows([MOCK_WORKFLOW]);
+    pushLookupRows([MOCK_TASK]);
+    vi.mocked(executeWorkflow).mockResolvedValue({ success: false, durationMs: 1, error: 'Workflow already running', claimConflict: true });
+
+    const body = await (await POST(new Request('https://example.com/api/cron/task-triggers', { method: 'POST' }))).json();
+
+    expect(mockUpdateSet).toHaveBeenCalledWith({ lastFiredAt: null, lastFireError: 'Workflow already running' });
+    expect(mockUpdateSet).not.toHaveBeenCalledWith(expect.objectContaining({ isEnabled: false }));
+    expect(body).toMatchObject({ executed: 0, deferred: 1 });
   });
 
   it('marks trigger as disabled with error when linked workflow is missing', async () => {
@@ -527,6 +567,19 @@ describe('POST /api/cron/task-triggers', () => {
 
       expect(executeWorkflow).not.toHaveBeenCalled();
       expect(mockUpdateSet.mock.calls.map((c) => c[0])).toContainEqual({ isEnabled: false, lastFireError: 'Task no longer completed' });
+    });
+
+    it('given a retry left waiting for more than 24 hours, should start no agent and end the trigger with the reason', async () => {
+      const old = { ...RETRY_TRIGGER, nextRunAt: new Date(Date.now() - 25 * 3_600_000) };
+      pushDiscoveryRows([old]);
+      mockReturning.mockResolvedValueOnce([old]);
+      pushLookupRows([MOCK_WORKFLOW]);
+      pushLookupRows([{ ...MOCK_TASK, completedAt: old.nextRunAt }]);
+
+      await POST(new Request('https://example.com/api/cron/task-triggers', { method: 'POST' }));
+
+      expect(executeWorkflow).not.toHaveBeenCalled();
+      expect(mockUpdateSet).toHaveBeenCalledWith({ isEnabled: false, lastFireError: 'The task was completed too long ago to run this now' });
     });
 
     it('given the retry is refused again after its 24h window (retry false), should disable it with the reason', async () => {

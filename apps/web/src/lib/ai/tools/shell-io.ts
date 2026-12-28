@@ -105,13 +105,6 @@ const UNSTARTABLE_SEND = (shellId: string, reason?: string) =>
   `${reason ? `— ${reason}` : '(the payer may be out of credits or at the concurrent terminal limit)'}. ` +
   'Nothing was delivered.';
 
-/** The terminal is running and refused this input; `reason` is a sentence when the service had one to give. */
-const REFUSED_SEND = (shellId: string, reason?: string) =>
-  `Nothing was typed: the terminal of shell "${shellId}" is running but did not take this input. ` +
-  (reason === 'local_owner_only'
-    ? "It runs on its owner's own computer: only they can type into it. Do not retry."
-    : reason && reason !== 'insolvent' ? reason : 'It could not be charged to you, so nothing was delivered.');
-
 /** Apply a reader's line limit to an already-normalized stored cold tail. */
 function limitColdTail(tail: string, limit: number): string {
   return tailOfLines(scrollbackLines([tail]), limit);
@@ -249,8 +242,7 @@ export function createShellIo(transport: RealtimeShellIoTransport): {
 
       if (!answer?.success) return { ok: false, error: UNREACHABLE_SEND };
       if (answer.reason === NOT_ASSISTANT_OPENED) return { ok: false, error: NOT_ASSISTANT_OPENED_ERROR(shellId) };
-      if (answer.live && !answer.delivered) return { ok: false, error: REFUSED_SEND(shellId, answer.reason) };
-      if (!answer.live) {
+      if (!answer.live || !answer.delivered) {
         return { ok: false, error: UNSTARTABLE_SEND(shellId, answer.reason) };
       }
 

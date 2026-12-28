@@ -1,6 +1,6 @@
 import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
 import { AGENTS_AUTONOMOUS_REFUSED, MODEL_REFUSED, PROVIDER_REFUSED } from '@pagespace/lib/organizations/org-action-decisions';
-import { AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT, AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT, AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, COMPLETION_RETRY_EXPIRED_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, TASK_UNREADABLE_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
 import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
@@ -65,6 +65,9 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
     // Why a task's trigger was turned off or didn't run.
     TASK_TRASHED_TRIGGER_REASON,
     DRIVE_TRASHED_TRIGGER_REASON,
+    DUE_DATE_PASSED_TRIGGER_REASON,
+    COMPLETION_RETRY_EXPIRED_REASON,
+    TASK_UNREADABLE_REASON,
     'Disabled by user',
     'Disabled by agent',
     'Due date cleared',

@@ -44,7 +44,7 @@ import { webhookTriggers, PAGE_WEBHOOK_EVENT_TYPE } from '@pagespace/db/schema/w
 import { calendarEvents } from '@pagespace/db/schema/calendar';
 import { calendarTriggers } from '@pagespace/db/schema/calendar-triggers';
 import { taskItems, taskLists } from '@pagespace/db/schema/tasks';
-import { driveAgentMembers } from '@pagespace/db/schema/members';
+import { driveAgentMembers, driveMembers } from '@pagespace/db/schema/members';
 import { taskTriggers } from '@pagespace/db/schema/task-triggers';
 import { creditHolds, creditLedger } from '@pagespace/db/schema/credits';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
@@ -63,6 +63,11 @@ import { executePageWebhookTrigger } from '@/lib/webhooks/page-webhook-trigger-e
 import { executeWebhookTrigger } from '@/lib/integrations/zoom/webhook-trigger-executor';
 import { executeCalendarTrigger } from '@/lib/workflows/calendar-trigger-executor';
 import { executeWorkflow, type WorkflowRunSource } from '@/lib/workflows/workflow-executor';
+import { syncTaskDueDateTrigger } from '@/lib/workflows/task-trigger-helpers';
+import { createAIProvider } from '@/lib/ai/core/provider-factory';
+import { DEFAULT_MODEL } from '@/lib/ai/core/ai-providers-config';
+import { MODEL_ENTITLEMENT_MESSAGES } from '@/lib/ai/core/model-entitlement-messages';
+import { STUCK_RUN_ERROR } from '@/lib/workflows/core/stuck-run';
 import { restoreDrive } from '@pagespace/lib/services/drive-service';
 import { triggerMentionedAgentResponses } from '@/lib/channels/agent-mention-responder';
 import { encodeAutomationRef } from '@pagespace/lib/billing/automation-attribution';
@@ -277,6 +282,167 @@ describe('SPEND-6 automations, triggers and scheduled workflows spend the drive 
       expect(await lastRun(w.taskWorkflowId)).toBeNull();
       expect((await db.select().from(taskTriggers).where(eq(taskTriggers.id, w.taskTriggerId)))[0]).toMatchObject({ isEnabled: false, lastFireError: reason });
       expect(await usageRows(w)).toEqual([]);
+    });
+  });
+
+  describe('the task-trigger cron, from a due date to one run', () => {
+    const HOUR = 3_600_000;
+    const PASSED = 'The due date had passed before this could run';
+    const tick = async () => (await cronTaskTriggers(cronRequest())).json();
+    const triggerRow = async (w: World) => (await db.select().from(taskTriggers).where(eq(taskTriggers.id, w.taskTriggerId)))[0];
+    const runs = (w: World) => db.select().from(workflowRuns).where(eq(workflowRuns.workflowId, w.taskWorkflowId));
+    const setDue = async (w: World, at: Date | null) => {
+      const { taskItemId } = await triggerRow(w);
+      await db.update(taskItems).set({ dueDate: at }).where(eq(taskItems.id, taskItemId));
+      return taskItemId;
+    };
+    /** The task's date moves, as its route and the agents' tool move it. */
+    const moveDue = async (w: World, at: Date | null) => syncTaskDueDateTrigger(await setDue(w, at), at);
+    const ago = (ms: number) => new Date(Date.now() - ms);
+
+    it('runs once, even when two ticks overlap', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await Promise.all([tick(), tick(), tick()]);
+      await tick();
+      expect(generateTextMock).toHaveBeenCalledTimes(1);
+      expect(await runs(w)).toHaveLength(1);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: null });
+    });
+
+    it('closes one that was due more than 24 hours ago, with no run and no credits', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await moveDue(w, ago(24 * HOUR + 60_000));
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await runs(w)).toEqual([]);
+      expect(await usageRows(w)).toEqual([]);
+      expect(await liveHolds(w)).toEqual([]);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: PASSED });
+    });
+
+    it.each([['had passed', ago(48 * HOUR), PASSED], ['was cleared', null, 'Due date cleared']])('a new date switches a trigger whose date %s on again, for one run', async (_label, at, reason) => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await moveDue(w, at);
+      await tick();
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: reason });
+
+      const later = new Date(Date.now() + HOUR);
+      await moveDue(w, later);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: true, lastFiredAt: null, lastFireError: null, nextRunAt: later });
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled();
+
+      await moveDue(w, ago(60_000));
+      await tick();
+      expect(generateTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a new date leaves off a trigger that ran, one a person switched off, and one whose workflow is off', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await tick();
+      const later = new Date(Date.now() + HOUR);
+      await moveDue(w, later);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false });
+
+      await db.update(taskTriggers).set({ lastFireError: 'Disabled by user' }).where(eq(taskTriggers.id, w.taskTriggerId));
+      await moveDue(w, later);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false });
+
+      await db.update(taskTriggers).set({ lastFireError: PASSED }).where(eq(taskTriggers.id, w.taskTriggerId));
+      await db.update(workflows).set({ isEnabled: false }).where(eq(workflows.id, w.taskWorkflowId));
+      await moveDue(w, later);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false });
+    });
+
+    it('a date moved while the tick was already on its way waits for the new date', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      const later = new Date(Date.now() + HOUR);
+      await setDue(w, later); // The trigger itself still has the old date.
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: true, lastFiredAt: null, nextRunAt: later });
+    });
+
+    it('a claim left by a stopped server is tried again when no run had started', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await db.update(taskTriggers).set({ lastFiredAt: ago(5 * 60_000) }).where(eq(taskTriggers.id, w.taskTriggerId));
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled(); // Perhaps still on its way.
+
+      await db.update(taskTriggers).set({ lastFiredAt: ago(11 * 60_000) }).where(eq(taskTriggers.id, w.taskTriggerId));
+      await tick();
+      await tick();
+      expect(generateTextMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('a run a stopped server left is never repeated: the trigger waits for it, then ends as it did', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await db.update(taskTriggers).set({ lastFiredAt: ago(12 * 60_000) }).where(eq(taskTriggers.id, w.taskTriggerId));
+      const [run] = await db.insert(workflowRuns).values({ workflowId: w.taskWorkflowId, sourceTable: 'taskTriggers', sourceId: w.taskTriggerId, startedAt: ago(12 * 60_000) }).returning();
+      await tick();
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: true });
+
+      await db.update(workflowRuns).set({ status: 'error', error: STUCK_RUN_ERROR }).where(eq(workflowRuns.id, run.id));
+      await tick();
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: STUCK_RUN_ERROR });
+      expect(generateTextMock).not.toHaveBeenCalled();
+    });
+
+    it('does not run for a person who can no longer open the drive', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await db.delete(driveMembers).where(and(eq(driveMembers.driveId, w.productId), eq(driveMembers.userId, w.marcusId)));
+      await db.update(drives).set({ orgVisibility: 'PRIVATE' }).where(eq(drives.id, w.productId));
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await usageRows(w)).toEqual([]);
+      expect(await liveHolds(w)).toEqual([]);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: 'Agent page not found' });
+    });
+
+    it('does not put a task its person can no longer open into a prompt', async () => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      const { taskItemId } = await triggerRow(w);
+      const [{ pageId }] = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(eq(taskItems.id, taskItemId));
+      const other = await factories.createDrive(w.lenaId, { name: 'Elsewhere', slug: `elsewhere-${createId()}` });
+      await db.update(pages).set({ driveId: other.id, parentId: null }).where(eq(pages.id, pageId!));
+      await tick();
+      expect(generateTextMock).not.toHaveBeenCalled();
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: 'The person this runs as can no longer open the task' });
+      await deleteDrives(eq(drives.id, other.id));
+    });
+
+    it.each([
+      ['runs on the drive wallet with the default model', true, DEFAULT_MODEL, null],
+      ['says why with a model of the paid plans', true, 'anthropic/claude-sonnet-5', MODEL_ENTITLEMENT_MESSAGES.subscription_required],
+      // SPEND-6: an automation never spends a person's own credits.
+      ['says why when the drive has no wallet', false, DEFAULT_MODEL, 'AI credit gate denied: source_refused (no_drive_wallet)'],
+    ])('in the personal drive of someone on Free, %s', async (_label, hasWallet, modelName, reason) => {
+      if (!dbAvailable) return;
+      const w = (world = await build());
+      await db.update(drives).set({ orgId: null, ownerId: w.marcusId }).where(eq(drives.id, w.productId));
+      await db.delete(wallets).where(eq(wallets.id, w.productWalletId)); // It belonged to the org.
+      if (hasWallet) {
+        await db.insert(wallets).values({
+          id: w.productWalletId, userId: w.marcusId, subjectType: 'drive', subjectId: w.productId, parentWalletId: w.marcusRootId,
+          monthlyAllowanceCents: 1_000, monthlyPeriodStart: ago(DAY), monthlyPeriodEnd: new Date(Date.now() + 20 * DAY),
+        });
+      }
+      vi.mocked(createAIProvider).mockResolvedValueOnce({ model: {}, provider: 'openrouter', modelName } as never);
+      await tick();
+      // Taken back before the asserts: a value left over would reach the next test.
+      vi.mocked(createAIProvider).mockReset().mockImplementation(async () => ({ model: {}, provider: 'anthropic', modelName: 'anthropic/claude-sonnet-5' }) as never);
+      expect(await triggerRow(w)).toMatchObject({ isEnabled: false, lastFireError: reason });
+      expect(generateTextMock).toHaveBeenCalledTimes(reason ? 0 : 1);
+      expect((await usageRows(w)).map(({ walletId }) => walletId)).toEqual(reason ? [] : [w.productWalletId]);
     });
   });
 

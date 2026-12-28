@@ -17,7 +17,7 @@ import { claimBillingWindow } from '../shell-handler';
 import { inProcessWindowClaimLock, pgWindowClaimLock, windowClaimLockKey, WINDOW_CLAIM_LOCK_TIMEOUT_MS, type WindowClaimLock } from '../window-claim-lock';
 import type { TerminalSession, TerminalSessionMap } from '../terminal-session-map';
 import type { SandboxBillingDeps } from '@pagespace/lib/services/sandbox/tool-runners';
-import { ORG_COMPUTE_REFUSAL_MESSAGES, TOO_MANY_RUNS_MESSAGE } from '@pagespace/lib/billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES } from '@pagespace/lib/billing/compute-charge';
 
 const ORG = { kind: 'org' as const, orgId: 'org-1' };
 
@@ -226,14 +226,5 @@ describe('the window-claim locks', () => {
     await expect(first).rejects.toThrow('first failed');
     expect(await second).toEqual({ acquired: true, result: 'second' });
     expect(order).toEqual(['first:start', 'first:end', 'second']);
-  });
-});
-
-describe('claimBillingWindow — a typist with too many runs open', () => {
-  it('is refused with that reason, and the window does not move', async () => {
-    const billing = makeBilling({ gate: vi.fn(async () => ({ allowed: false, reason: 'concurrency_limit', orgRefusal: 'concurrency_limit' })) });
-    const session = makeSession();
-    expect(await claimBillingWindow(billing, mapOf(session), session, 'ben', inProcessWindowClaimLock)).toEqual({ ok: false, message: TOO_MANY_RUNS_MESSAGE });
-    expect([session.actorId, session.holdId]).toEqual(['priya', 'hold-priya']);
   });
 });

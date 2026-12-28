@@ -65,7 +65,7 @@ import { summarizeRelayRun, type RelayRunSummary } from '../../agent-accounts/sc
 import type { RelayRequest } from '../../agent-accounts/script-relay/decide-relay-request';
 import type { HttpRequestToolResult } from '../../agent-accounts/to-http-request-tool-result';
 import type { UsageTrackingOutcome } from '../../monitoring/ai-monitoring';
-import { ORG_COMPUTE_REFUSAL_MESSAGES, TOO_MANY_RUNS_MESSAGE, computeRefusalOf, type ComputeCharge, type OrgComputeGateRefusal } from '../../billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, type ComputeCharge, type OrgComputeGateRefusal } from '../../billing/compute-charge';
 
 /** Largest file body a single `writeFile` may submit, in bytes. */
 export const MAX_WRITE_BYTES = 1024 * 1024;
@@ -242,8 +242,8 @@ export interface SandboxBillingDeps {
     orgRefusal?: OrgComputeGateRefusal;
   }>;
   /**
-   * Settles the hold to the real active-window cost. Called for a run that
-   * finished, or one that was cut off after it started. `pageId` is the AI-tool-runner path's calling-surface
+   * Settles the hold to the real active-window cost. Only called on a
+   * successful run. `pageId` is the AI-tool-runner path's calling-surface
    * agent page; `driveId` is the realtime shell bridge's session-level
    * attribution (a session is drive-scoped, not page-anchored) — a caller
    * sets whichever one its own model has, never both.
@@ -765,7 +765,7 @@ export const DENIAL_MESSAGES: Record<SandboxToolDenialReason, string> = {
   session_runtime_exceeded:
     "This session's sandbox has been running continuously for too long. Wait for it to go idle, or switch to a different session.",
   credit_exhausted: 'Insufficient credits to run this machine.',
-  concurrency_limit: TOO_MANY_RUNS_MESSAGE,
+  concurrency_limit: 'Too many concurrent runs. Wait for a run to finish and retry.',
   // A different limit from `concurrency_limit`, and the distinction is the
   // whole point: that one clears on its own when a sibling run finishes, this
   // one does not clear until somebody ENDS a session. Telling an agent to
@@ -952,11 +952,6 @@ function localFailureFor(error: unknown): SandboxToolFailure {
   return fail('execution_uncertain');
 }
 
-/** Whether a command had started and was stopped at its time or output limit, so its machine time is owed. */
-export function wasCutOffWhileRunning(error: unknown): boolean {
-  return error instanceof SandboxOutputLimitError || (error instanceof SandboxCommandTimeoutError && error.started);
-}
-
 /** The one mapping from a thrown command failure to the agent's answer, shared by the bash and git runners. */
 export function reportOperationFailure(
   error: unknown,
@@ -1065,13 +1060,12 @@ export type MeteredResult<S> =
 /**
  * Wraps a machine op with active-runtime metering (Terminal Epic 3). Places a
  * flat-estimate hold for the payer BEFORE `run` (which acquires the machine and
- * executes the op), then settles the hold to the real active-window cost
- * (wall-clock from just before `run` to just after it resolves) when the result
- * is SUCCESSFUL, or when `run` called `cutOff` because the command had started
- * and was stopped at its time or output limit: the machine worked until then.
- * Any other exit — a denial, a run that never started, a lost connection —
- * releases the hold without billing (mirrors the voice STT recipe's
- * `holdHandedOff` safety net). Skipped entirely (no hold, no charge) when `deps.billing` is
+ * executes the op), then on a SUCCESSFUL result settles the hold to the real
+ * active-window cost (wall-clock from just before `run` to just after it
+ * resolves). Any other exit — denial, thrown error, timeout — releases the hold
+ * without billing: the run never reached a confirmed successful completion, so
+ * there is nothing to charge (mirrors the voice STT recipe's `holdHandedOff`
+ * safety net). Skipped entirely (no hold, no charge) when `deps.billing` is
  * unset — an unmetered deployment behaves exactly as before this seam existed.
  *
  * Exported so every sandbox tool-op runner (bash, write, read, edit, git/gh)
@@ -1083,14 +1077,10 @@ export type MeteredResult<S> =
 export async function withMachineBilling<S>(
   ctx: SandboxActorContext,
   deps: SandboxRunDeps,
-  run: (cutOff: () => void) => Promise<MeteredResult<S>>,
+  run: () => Promise<MeteredResult<S>>,
 ): Promise<MeteredResult<S>> {
-  let wasCutOff = false;
-  const cutOff = () => {
-    wasCutOff = true;
-  };
   const billing = deps.billing;
-  if (!billing) return run(cutOff);
+  if (!billing) return run();
 
   // Resolve the CALLER's session for billing attribution — a cheap session-row
   // read (no sandbox provisioning), so a credit-exhausted payer is denied
@@ -1118,7 +1108,7 @@ export async function withMachineBilling<S>(
     });
     return fail(billingSession.deny);
   }
-  if (!billingSession) return run(cutOff);
+  if (!billingSession) return run();
 
   const charge = await billing.resolveCharge({
     driveId: billingSession.driveId,
@@ -1133,15 +1123,15 @@ export async function withMachineBilling<S>(
   // falls back to holding on a person's wallet.
   const gate = await billing.gate({ charge });
   if (!gate.allowed) {
-    return fail(computeRefusalOf(gate));
+    return fail(gate.orgRefusal !== undefined && isOrgComputeRefusal(gate.orgRefusal) ? gate.orgRefusal : 'credit_exhausted');
   }
 
   const holdId = gate.holdId;
   const startedAt = deps.now().getTime();
   let handedOff = false;
   try {
-    const result = await run(cutOff);
-    if (result.success || wasCutOff) {
+    const result = await run();
+    if (result.success) {
       const activeSeconds = Math.max(0, (deps.now().getTime() - startedAt) / 1000);
       const settle = await billing.trackUsage({
         charge,
@@ -1445,7 +1435,7 @@ export async function runBashInSandbox({
     stderr: string;
     exitCode: number;
     truncated: boolean;
-  }>(ctx, deps, async (cutOff) => {
+  }>(ctx, deps, async () => {
   const session = await openSession(ctx, deps);
   if (!session.ok) return fail(session.reason);
 
@@ -1461,7 +1451,7 @@ export async function runBashInSandbox({
 
     const effectiveTimeoutMs = Math.min(Math.max(timeoutMs ?? SANDBOX_TIMEOUT_MS, 1), SANDBOX_MAX_TIMEOUT_MS);
     if (relay !== undefined) {
-      return await runRelayedBash({ command, cwd: resolvedCwd, timeoutMs: effectiveTimeoutMs, ctx, deps, session, relay, cutOff });
+      return await runRelayedBash({ command, cwd: resolvedCwd, timeoutMs: effectiveTimeoutMs, ctx, deps, session, relay });
     }
 
     const startedAt = deps.now();
@@ -1476,7 +1466,6 @@ export async function runBashInSandbox({
         maxBytes: SANDBOX_MAX_OUTPUT_BYTES,
       });
     } catch (error) {
-      if (wasCutOffWhileRunning(error)) cutOff();
       const durationMs = deps.now().getTime() - startedAt.getTime();
       await safeAudit(deps, ctx, {
         code: command,
@@ -1557,7 +1546,6 @@ async function runRelayedBash({
   deps,
   session,
   relay,
-  cutOff,
 }: {
   command: string;
   cwd: string;
@@ -1566,19 +1554,14 @@ async function runRelayedBash({
   deps: SandboxRunDeps;
   session: { sandbox: ExecutableSandbox; workspaceId: string };
   relay: BashAccountRelay;
-  /** Called when the run started and was stopped at its time limit (see `withMachineBilling`). */
-  cutOff: () => void;
 }): Promise<BashToolResult> {
   if (session.sandbox.openDuplexExec === undefined) return fail('account_relay_unavailable');
   const launch = relayLaunch(command);
   const startedAt = deps.now();
   let relayed: RelaySessionResult;
-  let started: boolean;
   try {
     const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv() });
     relayed = await runRelaySession({ exec, declaredAccountIds: relay.accountIds, forward: relay.forward, timeoutMs, maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES });
-    // A driver that cannot tell is judged by the guest, which speaks only once the script is under way.
-    started = exec.started?.() ?? !relayed.relayNeverStarted;
   } catch (error) {
     await safeAudit(deps, ctx, { profile: 'account-relay', code: command, exitCode: null, durationMs: deps.now().getTime() - startedAt.getTime(), anomaly: 'timeout' });
     return reportOperationFailure(error, ctx, deps, session);
@@ -1587,7 +1570,6 @@ async function runRelayedBash({
   const accounts = summarizeRelayRun(relayed.requests);
   const auditCode = `${command}\n# account relay: ${JSON.stringify(accounts.byAccount)}`;
   if (relayed.outcome !== 'exited' || relayed.exitCode === null) {
-    if (relayed.outcome === 'timeout' && started) cutOff();
     const reason: SandboxToolDenialReason =
       relayed.outcome === 'timeout' ? 'execution_timeout' : relayed.outcome === 'protocol_violation' ? 'account_relay_protocol' : 'execution_uncertain';
     await safeAudit(deps, ctx, { profile: 'account-relay', code: auditCode, exitCode: null, durationMs, anomaly: 'timeout' });

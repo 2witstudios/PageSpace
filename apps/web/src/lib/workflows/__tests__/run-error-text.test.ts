@@ -4,7 +4,7 @@ import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
 import { AGENTS_AUTONOMOUS_REFUSED, modelDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { DEFAULT_ORG_POLICIES } from '@pagespace/lib/organizations/policies-core';
-import { AUTOMATION_SKIP_ERRORS } from '@pagespace/lib/permissions/automation-ownership';
+import { AUTOMATION_SKIP_ERRORS, COMPLETION_RETRY_EXPIRED_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_UNREADABLE_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { publicTrigger, runErrorText } from '../run-error-text';
 
 const FAILED = "This run didn't finish because something went wrong.";
@@ -74,6 +74,9 @@ describe('runErrorText', () => {
     expect(shown('rate_limited')).toBe('Too many deliveries arrived at once.');
     expect(shown('Task moved to trash')).toBe('Task moved to trash');
     expect(shown('Drive moved to trash')).toBe('Drive moved to trash');
+    expect(shown(DUE_DATE_PASSED_TRIGGER_REASON)).toBe('The due date had passed before this could run');
+    expect(shown(COMPLETION_RETRY_EXPIRED_REASON)).toBe('The task was completed too long ago to run this now');
+    expect(shown(TASK_UNREADABLE_REASON)).toBe('The person this runs as can no longer open the task');
     expect(shown('Workflow owner no longer has access to the drive')).toBe('Its creator can no longer open this drive.');
     expect(shown('Agent page and workflow are in different drives (binding stale after a page move)')).toBe('Its agent and its workflow are no longer in the same drive.');
     expect(shown('Failed query: select 1 params: abc')).toBe(FAILED);

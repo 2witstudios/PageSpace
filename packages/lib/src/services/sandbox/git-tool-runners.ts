@@ -2,7 +2,7 @@ import { SANDBOX_TIMEOUT_MS, SANDBOX_MAX_OUTPUT_BYTES } from './execution-policy
 import { truncateToBytes } from './output-limit';
 import { SANDBOX_ROOT, resolveSandboxPath } from './sandbox-paths';
 import type { SandboxActorContext, SandboxRunDeps, BashToolResult } from './tool-runners';
-import { DENIAL_MESSAGES, openSession, reportOperationFailure, wasCutOffWhileRunning, withMachineBilling } from './tool-runners';
+import { DENIAL_MESSAGES, openSession, reportOperationFailure, withMachineBilling } from './tool-runners';
 
 export interface GitSandboxRunDeps extends SandboxRunDeps {
   /** Fetches the user's GitHub OAuth access token from their integration connection. */
@@ -144,7 +144,7 @@ export async function runGitInSandbox({
     stderr: string;
     exitCode: number;
     truncated: boolean;
-  }>(ctx, deps, async (cutOff) => {
+  }>(ctx, deps, async () => {
     const session = await openSession(ctx, deps);
     if (!session.ok) {
       return { success: false, error: DENIAL_MESSAGES[session.reason], reason: session.reason };
@@ -164,7 +164,6 @@ export async function runGitInSandbox({
           maxBytes: SANDBOX_MAX_OUTPUT_BYTES,
         });
       } catch (error) {
-        if (wasCutOffWhileRunning(error)) cutOff();
         const durationMs = deps.now().getTime() - startedAt.getTime();
         await safeAudit(deps, ctx, { cmd: `${cmd} ${args.join(' ')}`, exitCode: null, durationMs });
         // The same mapping as bash: git runs on any environment the call names, a person's own

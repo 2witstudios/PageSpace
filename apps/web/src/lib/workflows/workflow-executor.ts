@@ -54,7 +54,7 @@ import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { AGENT_DRIVE_TRASHED_REASON, AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON, TASK_UNREADABLE_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { agentsInTrashedDrives } from '@pagespace/lib/services/trashed-drive-workflows';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
@@ -781,6 +781,10 @@ async function runExecution(
 
     // 4b. Inject task context when this fire was triggered by a task event
     if (input.taskContext) {
+      // The task's title, dates and assignees go into the prompt, so its page is held to the same rule as a context page.
+      if (!(await canReadTask(workflowActor(input), input.taskContext.taskItemId))) {
+        return { success: false, durationMs: Date.now() - startTime, error: TASK_UNREADABLE_REASON };
+      }
       const taskContext = await buildTaskContext(input.taskContext.taskItemId, input.taskContext.triggerType);
       if (taskContext) {
         userMessage = taskContext + '\n\n' + userMessage;
@@ -1239,6 +1243,12 @@ async function runExecution(
       await releaseWorkflowSession(workflowSessionId, input.workflowId);
     }
   }
+}
+
+/** Whether the actor can view the task's page. A check that fails throws, which ends the run. */
+async function canReadTask(actor: AccessActor, taskItemId: string): Promise<boolean> {
+  const [task] = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(eq(taskItems.id, taskItemId));
+  return Boolean(task?.pageId) && canUserViewPage(actor, task.pageId, { throwOnError: true });
 }
 
 /**

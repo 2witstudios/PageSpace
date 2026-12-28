@@ -2,7 +2,6 @@ import { describe, it } from 'vitest';
 import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import { assert } from './riteway';
 import {
-  ACCESS_NOT_CONFIRMED,
   handleShellCloseRequest,
   handleShellReadRequest,
   handleShellSendRequest,
@@ -278,14 +277,14 @@ function sendBody(over: Record<string, unknown> = {}): string {
 }
 
 describe('handleShellSendRequest — whose compute a send is (review #2760 P1)', () => {
-  function metered(session: TerminalSession, claim: (userId: string) => boolean, message?: string): { io: ShellIoDeps; claims: string[] } {
+  function metered(session: TerminalSession, claim: (userId: string) => boolean): { io: ShellIoDeps; claims: string[] } {
     const claims: string[] = [];
     const io: ShellIoDeps = {
       ...deps({ 'k:sh': session }),
       reauthorizeViewer: async () => true,
       claimBillingWindow: async (_session, userId) => {
         claims.push(userId);
-        return claim(userId) ? { ok: true } : { ok: false, ...(message !== undefined && { message }) };
+        return claim(userId);
       },
     };
     return { io, claims };
@@ -303,35 +302,6 @@ describe('handleShellSendRequest — whose compute a send is (review #2760 P1)',
       should: 'claim the window for that member, be refused, and write nothing',
       actual: { body: result.body, written, claims, actor: session.actorId },
       expected: { body: { success: true, live: true, delivered: false, reason: 'insolvent' }, written: [], claims: ['ben-capped'], actor: 'priya-owner' },
-    });
-  });
-
-  it('a refused send carries the reason the claim gave', async () => {
-    const { session, written } = writableSession();
-    session.actorId = 'priya-owner';
-    const { io } = metered(session, () => false, 'Too many concurrent runs.');
-    const result = await handleShellSendRequest(io, sendBody({ userId: 'ben' }));
-    assert({
-      given: 'a claim refused with a message',
-      should: 'answer with that message and write nothing',
-      actual: { body: result.body, written },
-      expected: { body: { success: true, live: true, delivered: false, reason: 'Too many concurrent runs.' }, written: [] },
-    });
-  });
-
-  it.each([
-    ['is refused', async () => false],
-    ['fails', async () => { throw new Error('unreachable'); }],
-  ])('a send whose access check %s says so, claims nothing and writes nothing', async (_what, reauthorizeViewer) => {
-    const { session, written } = writableSession();
-    session.actorId = 'priya-owner';
-    const { io, claims } = metered(session, () => true);
-    const result = await handleShellSendRequest({ ...io, reauthorizeViewer }, sendBody({ userId: 'ben' }));
-    assert({
-      given: 'a person whose access could not be confirmed',
-      should: 'name that and not their credits',
-      actual: { body: result.body, written, claims },
-      expected: { body: { success: true, live: true, delivered: false, reason: ACCESS_NOT_CONFIRMED }, written: [], claims: [] },
     });
   });
 
@@ -547,7 +517,7 @@ describe('shell IO — headless start', () => {
           ...deps(),
           startSession: start.startSession,
           reauthorizeViewer: async ({ actor }) => { reauthorized.push(actor.userId); return true; },
-          claimBillingWindow: async (_session, userId) => { claims.push(userId); return { ok: true }; },
+          claimBillingWindow: async (_session, userId) => { claims.push(userId); return true; },
         },
         sendBody({ start: true, userId: 'ben' }),
       );

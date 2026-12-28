@@ -16,8 +16,6 @@ const gate = vi.hoisted(() => ({
   hasSpendableOrgPool: vi.fn(),
 }));
 vi.mock('../credit-gate', () => gate);
-const resolveOwnCreditsPayer = vi.hoisted(() => vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })));
-vi.mock('../agent-billing-owner', () => ({ resolveOwnCreditsPayer }));
 const consume = vi.hoisted(() => ({ holdWalletId: vi.fn() }));
 vi.mock('../credit-consume', () => consume);
 vi.mock('../personal-wallet', () => ({ ensurePersonalRootWalletId: vi.fn(async (_db: unknown, userId: string) => `root-of-${userId}`) }));
@@ -129,15 +127,6 @@ describe('hasSpendableComputeBalance', () => {
     gate.hasSpendableBalance.mockResolvedValue(true);
     expect(await hasSpendableComputeBalance(PERSON)).toBe(true);
     expect(gate.hasSpendableBalance).toHaveBeenCalledWith('owner-1', expected);
-  });
-
-  it("asks the owner's balance, on the owner's tier, for an agent whose owner pays", async () => {
-    tierRow('free');
-    gate.hasSpendableBalance.mockResolvedValue(true);
-    resolveOwnCreditsPayer.mockResolvedValueOnce({ payerId: 'agent-owner', tier: 'pro', viaAgentOwner: true });
-    expect(await hasSpendableComputeBalance({ kind: 'user', userId: 'agent-1' })).toBe(true);
-    expect(resolveOwnCreditsPayer).toHaveBeenLastCalledWith({ userId: 'agent-1', tier: 'free' });
-    expect(gate.hasSpendableBalance).toHaveBeenCalledWith('agent-owner', 'pro');
   });
 });
 

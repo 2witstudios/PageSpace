@@ -24,7 +24,7 @@ import type { TerminalSession } from '../terminal-session-map';
 import type { PtyShell, OpenPtyShellArgs } from '../sprites-shell';
 import { assert } from './riteway';
 import { SANDBOX_ROOT } from '@pagespace/lib/services/sandbox/sandbox-paths';
-import { ORG_COMPUTE_REFUSAL_MESSAGES, TOO_MANY_RUNS_MESSAGE, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
 
 const OWNER_CHARGE: ComputeCharge = { kind: 'user', userId: 'owner-1' };
 
@@ -1958,26 +1958,6 @@ describe('buildShellHandlers', () => {
       expect(sessionMap.getByKey('shell:shl-1')).toBeUndefined();
     });
 
-    it('given a keystroke resumes a quiesced shell while too many runs are open, the session goes on and its time is charged at the next heartbeat', async () => {
-      const billing = makeBilling();
-      const handlers = buildShellHandlers({ sessionMap, openShell, checkAuth, socket, persistSpriteExecId, billing });
-      await handlers.onConnect(validPayload);
-      shell.setQuiesced(true);
-      await vi.advanceTimersByTimeAsync(SETTLE_HEARTBEAT_MS);
-      billing.gate.mockResolvedValue({ allowed: false, reason: 'too_many_in_flight' });
-      billing.trackUsage.mockClear();
-
-      shell.setQuiesced(false);
-      handlers.onInput({ data: 'ls\n' });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(sessionMap.getByKey('shell:shl-1')).toBeDefined();
-
-      await vi.advanceTimersByTimeAsync(SETTLE_HEARTBEAT_MS);
-      expect(sessionMap.getByKey('shell:shl-1')).toBeDefined();
-      expect(billing.trackUsage).toHaveBeenCalledTimes(1);
-      expect(billing.trackUsage.mock.calls[0][0].activeSeconds).toBeCloseTo(SETTLE_HEARTBEAT_MS / 1000, 0);
-    });
-
     it('given a viewer returns to a quiesced shell whose payer now REFUSES, ends the session on the reattach', async () => {
       const billing = makeBilling();
       const handlers = buildShellHandlers({ sessionMap, openShell, checkAuth, socket, persistSpriteExecId, billing });
@@ -2206,45 +2186,6 @@ describe('buildShellHandlers', () => {
         expect(shell.kill).toHaveBeenCalledWith('forced-teardown');
         expect(sessionMap.getByKey('shell:shl-1')).toBeUndefined();
         expect(socket.emit).toHaveBeenCalledWith('shell:closed', expect.objectContaining({ exitCode: -2 }));
-      });
-
-      it('given too many runs at a renewal, goes on without a hold, charges every second once, and ends at the first renewal after the credits are gone', async () => {
-        const billing = makeBilling({
-          gate: vi.fn()
-            .mockResolvedValueOnce({ allowed: true, holdId: 'hold-1' })
-            .mockResolvedValueOnce({ allowed: false, reason: 'too_many_in_flight' })
-            .mockResolvedValueOnce({ allowed: false, reason: 'concurrency_limit', orgRefusal: 'concurrency_limit' })
-            .mockResolvedValue({ allowed: false, reason: 'out_of_credits' }),
-        });
-        const { onConnect } = buildShellHandlers({ sessionMap, openShell, checkAuth, socket, persistSpriteExecId, billing });
-        await onConnect(validPayload);
-
-        for (const renewal of [1, 2]) {
-          await vi.advanceTimersByTimeAsync(SETTLE_HEARTBEAT_MS);
-          expect(billing.trackUsage).toHaveBeenCalledTimes(renewal);
-          expect(shell.kill).not.toHaveBeenCalled();
-          expect(sessionMap.getByKey('shell:shl-1')?.holdId).toBeUndefined();
-        }
-
-        await vi.advanceTimersByTimeAsync(SETTLE_HEARTBEAT_MS);
-        expect(shell.kill).toHaveBeenCalledWith('forced-teardown');
-        expect(sessionMap.getByKey('shell:shl-1')).toBeUndefined();
-        const calls = billing.trackUsage.mock.calls.map((c) => c[0]);
-        expect(calls.map((c) => c.holdId)).toEqual(['hold-1', ...calls.slice(1).map(() => undefined)]);
-        expect(calls.reduce((s, c) => s + c.activeSeconds, 0)).toBeCloseTo((3 * SETTLE_HEARTBEAT_MS) / 1000, 0);
-      });
-
-      it('given room again at the next renewal, holds again', async () => {
-        const billing = makeBilling({
-          gate: vi.fn()
-            .mockResolvedValueOnce({ allowed: true, holdId: 'hold-1' })
-            .mockResolvedValueOnce({ allowed: false, reason: 'too_many_in_flight' })
-            .mockResolvedValue({ allowed: true, holdId: 'hold-3' }),
-        });
-        const { onConnect } = buildShellHandlers({ sessionMap, openShell, checkAuth, socket, persistSpriteExecId, billing });
-        await onConnect(validPayload);
-        await vi.advanceTimersByTimeAsync(2 * SETTLE_HEARTBEAT_MS);
-        expect(sessionMap.getByKey('shell:shl-1')).toMatchObject({ holdId: 'hold-3' });
       });
 
       it('given the settle fails at a heartbeat, restores the window and hold so the next heartbeat retries the FULL window (no slice lost, no hold stacked)', async () => {
@@ -3579,13 +3520,6 @@ describe('ensureShellSession — headless start', () => {
       },
       expected: { result: { kind: 'failed', reason: 'insolvent' }, opened: 0, slotReleased: 1 },
     });
-  });
-
-  it('given too many runs open, should refuse the start naming that and not credits', async () => {
-    const billing = makeBilling({ gate: vi.fn().mockResolvedValue({ allowed: false, reason: 'too_many_in_flight' }) });
-    const result = await ensureShellSession({ sessionMap, openShell, checkAuth, persistSpriteExecId, billing }, headlessRequest(makeAuthSuccess()));
-    expect(result).toEqual({ kind: 'failed', reason: 'insolvent', message: TOO_MANY_RUNS_MESSAGE });
-    expect(connectFailureMessage(result as Extract<typeof result, { kind: 'failed' }>)).toBe(TOO_MANY_RUNS_MESSAGE);
   });
 
   it('WAL-9 (partial) given an ORG drive whose pool is empty, should refuse with the org message, open nothing and hand the slot back', async () => {

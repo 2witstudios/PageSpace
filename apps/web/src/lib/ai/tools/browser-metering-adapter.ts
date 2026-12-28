@@ -21,7 +21,7 @@ import { AIMonitoring } from '@pagespace/lib/monitoring/ai-monitoring';
 import { calculateMachineCostDollars } from '@pagespace/lib/monitoring/machine-pricing';
 import { MACHINE_MARKUP_BPS } from '@pagespace/lib/billing/credit-pricing';
 import { defaultSandboxBillingDeps } from '@pagespace/lib/services/sandbox/sandbox-billing';
-import { computeRefusalMessage, computeSpendKind } from '@pagespace/lib/billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES, computeSpendKind, isOrgComputeRefusal } from '@pagespace/lib/billing/compute-charge';
 import { computeSettleWalletId } from '@pagespace/lib/billing/compute-gate';
 import type { BrowserMeter } from '@pagespace/browser-worker/browser-session-client';
 
@@ -66,7 +66,9 @@ export function createBrowserMeter(primitives: BillingPrimitives = realPrimitive
       const gated = await primitives.gate({ charge });
       if (!gated.allowed) {
         // WAL-9: a missing, paused or empty org pool is named — never a fallback to a person.
-        return { ok: false, reason: computeRefusalMessage(gated) ?? gated.reason ?? 'The browser could not be started: insufficient credits.' };
+        const orgRefusal = gated.orgRefusal;
+        if (orgRefusal !== undefined && isOrgComputeRefusal(orgRefusal)) return { ok: false, reason: ORG_COMPUTE_REFUSAL_MESSAGES[orgRefusal] };
+        return { ok: false, reason: gated.reason ?? 'The browser could not be started: insufficient credits.' };
       }
       return { ok: true, hold: { holdId: gated.holdId ?? null, charge } };
     },

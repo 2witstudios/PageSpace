@@ -5,9 +5,6 @@ import {
   computeSpendKind,
   driveAccrualChargeFor,
   orgComputeRefusalOf,
-  computeRefusalOf,
-  computeRefusalMessage,
-  TOO_MANY_RUNS_MESSAGE,
   isOrgComputeRefusal,
   ORG_COMPUTE_REFUSAL_MESSAGES,
   type ComputeCharge,
@@ -184,18 +181,5 @@ describe('capAccrualCostDollars — the provider cost whose marked-up charge fit
       expect(chargeMillicents(capped, 15_000)).toBeGreaterThanOrEqual(cap - 1);
     }
     expect(capAccrualCostDollars({ costDollars: 0.0823, markupBps: 15_000, capMillicents: 0 })).toBe(0);
-  });
-});
-
-describe('computeRefusalOf and computeRefusalMessage', () => {
-  it.each([
-    [{ reason: 'too_many_in_flight' }, 'concurrency_limit', TOO_MANY_RUNS_MESSAGE],
-    [{ reason: 'concurrency_limit', orgRefusal: 'concurrency_limit' }, 'concurrency_limit', TOO_MANY_RUNS_MESSAGE],
-    [{ reason: 'org_wallet_paused', orgRefusal: 'org_wallet_paused' }, 'org_wallet_paused', ORG_COMPUTE_REFUSAL_MESSAGES.org_wallet_paused],
-    [{ reason: 'out_of_credits' }, 'credit_exhausted', undefined],
-    [{}, 'credit_exhausted', undefined],
-  ])('reads %j as %s', (gate, reason, message) => {
-    expect(computeRefusalOf(gate)).toBe(reason);
-    expect(computeRefusalMessage(gate)).toBe(message);
   });
 });

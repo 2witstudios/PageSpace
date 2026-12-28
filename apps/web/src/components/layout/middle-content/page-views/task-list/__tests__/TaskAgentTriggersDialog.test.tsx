@@ -165,9 +165,9 @@ describe('TaskAgentTriggersDialog — who it runs as after saving', () => {
 });
 
 describe('TaskAgentTriggersDialog — a trigger that was switched off', () => {
-  test('says why when its task or drive went to the trash', async () => {
+  test('says why when its task or drive went to the trash, or it came too late', async () => {
     const shown: boolean[] = [];
-    for (const reason of ['Task moved to trash', 'Drive moved to trash']) {
+    for (const reason of ['Task moved to trash', 'Drive moved to trash', 'The due date had passed before this could run', 'The task was completed too long ago to run this now']) {
       vi.clearAllMocks();
       useEditingStore.getState().clearAllSessions();
       cannedFetch({ isEnabled: false, lastFireError: reason });
@@ -176,10 +176,26 @@ describe('TaskAgentTriggersDialog — a trigger that was switched off', () => {
       unmount();
     }
     assert({
-      given: 'a restored task whose trigger was switched off by the trash',
+      given: 'a trigger that was switched off by the trash or for coming too late',
       should: 'show the reason',
       actual: shown,
-      expected: [true, true],
+      expected: [true, true, true, true],
+    });
+  });
+});
+
+describe('TaskAgentTriggersDialog — a trigger nothing could pay for', () => {
+  test('says so while it is off, without switching it on first', async () => {
+    vi.clearAllMocks();
+    useEditingStore.getState().clearAllSessions();
+    cannedFetch({ isEnabled: false, lastFiredAt: '2026-12-28T00:00:00Z', lastFireError: 'AI credit gate denied: source_refused (no_drive_wallet)' });
+    renderDialog();
+    const note = await waitFor(() => screen.getByTestId('automation-skip-note'));
+    assert({
+      given: 'a trigger switched off because its drive has no wallet',
+      should: 'show why',
+      actual: note.textContent,
+      expected: 'Skipped: this drive has no wallet to run automations from.',
     });
   });
 });

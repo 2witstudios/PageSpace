@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AGENT_LEFT_DRIVE_TEXT, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_LEFT_DRIVE_TEXT, COMPLETION_RETRY_EXPIRED_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { AlertCircle, Bot, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { AutomationSkipNote, isSpendSkip } from '@/components/wallets/AutomationSpendState';
@@ -44,7 +44,9 @@ interface TriggerRow {
 }
 
 /** Why a trigger is off without anyone switching it off. Shown until it is saved again. */
-const SWITCHED_OFF_REASONS: ReadonlySet<string> = new Set([AGENT_LEFT_DRIVE_TEXT, TASK_TRASHED_TRIGGER_REASON, DRIVE_TRASHED_TRIGGER_REASON]);
+const SWITCHED_OFF_REASONS: ReadonlySet<string> = new Set([
+  AGENT_LEFT_DRIVE_TEXT, TASK_TRASHED_TRIGGER_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, COMPLETION_RETRY_EXPIRED_REASON,
+]);
 
 type LastRunStatus = 'never_run' | 'success' | 'error';
 
@@ -300,6 +302,9 @@ export function TaskAgentTriggersDialog({
                   <p className="text-xs text-muted-foreground">{help}</p>
                   {existing?.lastFireError && SWITCHED_OFF_REASONS.has(existing.lastFireError) && (
                     <p className="text-xs text-destructive">{existing.lastFireError}</p>
+                  )}
+                  {existing && !existing.isEnabled && !section.enabled && isSpendSkip(existing.lastFireError) && (
+                    <AutomationSkipNote error={existing.lastFireError} driveId={driveId} />
                   )}
 
                   {section.enabled && !disabled && (

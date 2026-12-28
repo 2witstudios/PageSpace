@@ -187,17 +187,6 @@ describe('send', () => {
     expect(result.error).toContain('Nothing was delivered');
   });
 
-  it.each([
-    ['Too many concurrent runs. Wait for a run to finish and retry.', 'Too many concurrent runs.'],
-    ['insolvent', 'could not be charged to you'],
-    ['local_owner_only', 'only they can type into it'],
-  ])('given a running terminal that refused the input (%s), should say it is running and why', async (reason, said) => {
-    const io = createShellIo(makeTransport({ send: vi.fn(async () => ({ success: true, live: true, delivered: false, reason })) }));
-    const result = await io.send({ shellId: SHELL_ID, keystrokes: 'x', actor: ACTOR });
-    expect(result).toEqual({ ok: false, error: expect.stringContaining(said) });
-    expect(result).toEqual({ ok: false, error: expect.stringContaining('is running') });
-  });
-
   it('given a refusal WITH a reason, should state it instead of guessing between two causes', async () => {
     const io = createShellIo(
       makeTransport({

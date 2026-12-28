@@ -10,7 +10,8 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage, type IsAgentClosed } from './agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
 import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
-import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { automationRunOwner, DUE_DATE_PASSED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { DUE_DATE_CLEARED, isTooLateToRun } from './core/due-trigger';
 import { findTaskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -195,7 +196,9 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
 
 /**
  * Update the nextRunAt for a task's due-date trigger when the due date changes.
- * Only affects rows that haven't fired yet (lastFiredAt IS NULL).
+ * A trigger that is waiting moves with the date. One that was closed only for its date (it had passed, or it was
+ * cleared) never ran, so a new date switches it on again. One that ran, or was switched off for any other reason,
+ * stays as it is.
  */
 export async function syncTaskDueDateTrigger(taskId: string, newDueDate: Date | null): Promise<void> {
   try {
@@ -208,10 +211,22 @@ export async function syncTaskDueDateTrigger(taskId: string, newDueDate: Date | 
           isNull(taskTriggers.lastFiredAt),
         ),
       );
+      if (isTooLateToRun(newDueDate, new Date())) return;
+      await db.update(taskTriggers).set({ nextRunAt: newDueDate, lastFiredAt: null, lastFireError: null, isEnabled: true }).where(
+        and(
+          eq(taskTriggers.taskItemId, taskId),
+          eq(taskTriggers.triggerType, 'due_date'),
+          eq(taskTriggers.isEnabled, false),
+          inArray(taskTriggers.lastFireError, [DUE_DATE_PASSED_TRIGGER_REASON, DUE_DATE_CLEARED]),
+          // A workflow switched off since (its agent left the drive, its owner left) keeps its trigger off.
+          inArray(taskTriggers.workflowId, db.select({ id: workflows.id }).from(workflows)
+            .where(and(eq(workflows.isEnabled, true), isNull(workflows.ownerLeftAt)))),
+        ),
+      );
     } else {
       await db.update(taskTriggers).set({
         isEnabled: false,
-        lastFireError: 'Due date cleared',
+        lastFireError: DUE_DATE_CLEARED,
         nextRunAt: null,
       }).where(
         and(

@@ -9,7 +9,7 @@ import type { SandboxBillingDeps } from '@pagespace/lib/services/sandbox/tool-ru
 import { inProcessWindowClaimLock, type WindowClaimLock, type WindowClaimLockResult } from './window-claim-lock';
 
 type ClaimResult = { ok: true } | { ok: false; message?: string };
-import { computeRefusalMessage, computeRefusalOf, sameCharge, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES, isOrgComputeRefusal, sameCharge, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
 import { parseShellConnectPayload } from './validation';
 import { clampShellDimensions, type ShellConnectPayload, type TerminalOpener } from '@pagespace/lib/agent-workspaces/shells-contract';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -667,9 +667,7 @@ async function rechargeAfterDrift(billing: SandboxBillingDeps, session: Terminal
  *
  * Returns false ONLY on an explicit gate denial after a successful settle
  * (the payer genuinely can't cover the next window) — the caller tears the
- * session down. "Too many runs at once" is not that: the session goes on without
- * a hold, its clock still runs, and the next heartbeat settles the window and asks
- * again. Infra errors keep the session alive (fail-open): killing a
+ * session down. Infra errors keep the session alive (fail-open): killing a
  * live PTY over a transient billing outage is worse than a delayed settle.
  */
 export async function settleAccruedWindow(
@@ -789,11 +787,7 @@ export async function settleAccruedWindow(
   }
   try {
     const gate = await billing.gate({ charge: session.charge ?? charge });
-    if (!gate.allowed) {
-      if (computeRefusalOf(gate) !== 'concurrency_limit') return false;
-      loggers.realtime.info('Shell session continues without a hold (too many runs at once); asked again at the next heartbeat', { sessionKey });
-      return true;
-    }
+    if (!gate.allowed) return false;
     // Re-check liveness: the session may have ended while the gate ran, and a
     // hold assigned to a dead session would leak until its TTL expiry.
     if (sessionMap.getByKey(sessionKey) !== session) {
@@ -888,8 +882,8 @@ async function claimBillingWindowLocked(
     return { ok: false };
   }
   if (!held.allowed) {
-    const message = computeRefusalMessage(held);
-    return { ok: false, ...(message !== undefined ? { message } : {}) };
+    const orgRefusal = held.orgRefusal;
+    return { ok: false, ...(orgRefusal !== undefined && isOrgComputeRefusal(orgRefusal) ? { message: ORG_COMPUTE_REFUSAL_MESSAGES[orgRefusal] } : {}) };
   }
   const release = () => {
     if (held.holdId) void billing.releaseHold(held.holdId).catch(() => {});
@@ -937,8 +931,7 @@ export function resumeBillingClock(session: TerminalSession): boolean {
  * payer's charge — rather than running unheld until the next heartbeat (up to SETTLE_HEARTBEAT_MS).
  * A payer that can no longer pay (an org that lapsed while the shell sat quiesced, an empty pool, a
  * member at their cap) is torn down here, exactly as the heartbeat would, so nothing runs on a
- * refused payer. Refused only for too many runs at once, the session goes on without a hold and the
- * heartbeat asks again. Inert without billing, for an unmetered session, or while a hold is already held.
+ * refused payer. Inert without billing, for an unmetered session, or while a hold is already held.
  * A billing READ failure keeps the session (the heartbeat re-gates it), as the heartbeat does.
  */
 export async function regateResumedWindow(
@@ -957,7 +950,6 @@ export async function regateResumedWindow(
       return;
     }
     if (!gate.allowed) {
-      if (computeRefusalOf(gate) === 'concurrency_limit') return;
       loggers.realtime.info('Shell session ended (payer refused at resume)', { sessionKey, sandboxId: session.sandboxId });
       endSession();
       return;
@@ -1341,10 +1333,11 @@ export async function ensureShellSession(
       }
       if (!gateResult.allowed) {
         releaseSlot();
-        // WAL-9: an org pool that is missing, paused or empty says so, as does a payer with too many
-        // runs open — nothing was opened.
-        const message = computeRefusalMessage(gateResult);
-        return { kind: 'failed', reason: 'insolvent', ...(message !== undefined ? { message } : {}) };
+        // WAL-9: an org pool that is missing, paused or empty says so — nothing was opened.
+        const orgRefusal = gateResult.orgRefusal;
+        return orgRefusal !== undefined && isOrgComputeRefusal(orgRefusal)
+          ? { kind: 'failed', reason: 'insolvent', message: ORG_COMPUTE_REFUSAL_MESSAGES[orgRefusal] }
+          : { kind: 'failed', reason: 'insolvent' };
       }
       holdId = gateResult.holdId;
     }

@@ -7,7 +7,7 @@ vi.mock('@pagespace/lib/billing/compute-gate', () => ({ computeSettleWalletId: v
 vi.mock('@pagespace/lib/monitoring/ai-monitoring', () => ({ AIMonitoring: { trackUsage: vi.fn() } }));
 
 import { BROWSER_PAYER_UNRESOLVED, createBrowserMeter } from '../browser-metering-adapter';
-import { TOO_MANY_RUNS_MESSAGE, ORG_COMPUTE_REFUSAL_MESSAGES, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
+import { ORG_COMPUTE_REFUSAL_MESSAGES, type ComputeCharge } from '@pagespace/lib/billing/compute-charge';
 
 type MeterPrimitives = NonNullable<Parameters<typeof createBrowserMeter>[0]>;
 type GateAnswer = Awaited<ReturnType<MeterPrimitives['gate']>>;
@@ -45,11 +45,6 @@ describe('createBrowserMeter.open', () => {
 
     expect(opened).toEqual({ ok: true, hold: { holdId: 'hold-1', charge: orgCharge } });
     expect(p.gate).toHaveBeenCalledWith({ charge: orgCharge });
-  });
-
-  it('given too many runs open, refuses the browser saying so', async () => {
-    const p = primitives(orgCharge, { allowed: false, reason: 'concurrency_limit', orgRefusal: 'concurrency_limit' });
-    expect(await createBrowserMeter(p.deps).open(billing)).toEqual({ ok: false, reason: TOO_MANY_RUNS_MESSAGE });
   });
 
   it('WAL-9 (partial) an empty org pool refuses the browser with the org message — nothing is charged', async () => {
