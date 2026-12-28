@@ -32,6 +32,9 @@ export type { DuplexExec };
 
 export const RELAY_MAX_IN_FLIGHT = 4;
 
+/** How long a guest that reported its exit may take to leave. */
+export const RELAY_EXIT_GRACE_MS = 3_000;
+
 /** One request as the run reports it: what was asked and how it ended — never a body. */
 export type RelayRequestRecord = {
   readonly accountId: string | null;
@@ -152,12 +155,17 @@ export function runRelaySession({
       if (finishing) return;
       finishing = true;
       clearTimeout(timer);
-      // The command is over (or must be): stop the guest now, so nothing more arrives.
-      try {
-        exec.kill();
-      } catch {
-        // Already gone.
-      }
+      const kill = () => {
+        try {
+          exec.kill();
+        } catch {
+          // Already gone.
+        }
+      };
+      // A guest that says it has finished gets a moment to leave by itself, because a kill also ends the programs its
+      // command left in the background. One that only said so is ended then. Nothing it sends is read meanwhile.
+      if (outcome === 'exited') setTimeout(kill, RELAY_EXIT_GRACE_MS).unref();
+      else kill();
       // Requests already handed to the plane may have run: wait for their outcome so the run reports them.
       queue.length = 0;
       while (inFlight.size > 0) await Promise.allSettled([...inFlight]);

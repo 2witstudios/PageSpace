@@ -1576,7 +1576,7 @@ async function runRelayedBash({
   let relayed: RelaySessionResult;
   let started: boolean;
   try {
-    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv() });
+    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv(), timeoutMs });
     relayed = await runRelaySession({ exec, declaredAccountIds: relay.accountIds, forward: relay.forward, timeoutMs, maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES });
     // A driver that cannot tell is judged by the guest, which speaks only once the script is under way.
     started = exec.started?.() ?? !relayed.relayNeverStarted;

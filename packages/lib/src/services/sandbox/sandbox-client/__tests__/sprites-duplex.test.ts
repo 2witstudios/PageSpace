@@ -142,4 +142,12 @@ describe('openSpawnedDuplex', () => {
     await flush();
     expect({ killed: command.killed, spawned }).toEqual({ killed: ['SIGKILL'], spawned: 1 });
   });
+
+  it('given kill before the connection opened, should kill again once it opens', () => {
+    const command = fakeCommand();
+    const duplex = openSpawnedDuplex(() => command, noDelay);
+    duplex.kill();
+    command.emit('spawn');
+    expect(command.killed).toEqual(['SIGKILL', 'SIGKILL']);
+  });
 });
