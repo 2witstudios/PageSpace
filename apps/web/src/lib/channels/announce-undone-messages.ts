@@ -25,8 +25,10 @@ export async function announceUndoneMessages(activities: readonly { resourceType
       .where(inArray(channelMessages.id, ids));
 
     const announce = async ({ id: messageId, pageId: channelId, parentId, isActive }: (typeof messages)[number]) => {
-      const payload: MessageRestoredPayload | { messageId: string } = isActive ? { messageId, channelId, parentId } : { messageId };
-      const body = JSON.stringify({ channelId, event: isActive ? 'message_restored' : 'message_deleted', payload });
+      const restored: MessageRestoredPayload = { messageId, channelId, parentId };
+      const body = JSON.stringify(isActive
+        ? { channelId, event: 'message_restored', payload: restored }
+        : { channelId, event: 'message_deleted', payload: { messageId } });
       const response = await fetch(`${realtimeUrl}/api/broadcast`, {
         method: 'POST',
         headers: createSignedBroadcastHeaders(body),
