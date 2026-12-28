@@ -28,8 +28,8 @@ export interface RunCommandArgs {
   /**
    * Hard wall-clock cap, in ms, enforced by the driver. On expiry the driver
    * SIGKILLs the running command so no process keeps running past the cap,
-   * programs it started in the background included. After a normal finish
-   * those go on.
+   * ordinary background programs it started included (`endingWhenCut` says
+   * which are not reached). After a normal finish those go on.
    */
   timeoutMs?: number;
   /**

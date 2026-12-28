@@ -1340,7 +1340,7 @@ function wrap(sprite: SpriteInstanceLike, egressPolicyToken?: string): Executabl
       // precondition — the wrapper recreates and enters it. With no cwd, spawn
       // directly as before.
       //
-      // A run with a time limit also ends everything it started when it is cut (`endingWhenCut`). Not one with a
+      // A run with a time limit also ends what it started when it is cut (`endingWhenCut`). Not one with a
       // sentinel: we kill that one after it has answered, and what it started must go on.
       if (timeoutMs !== undefined && timeoutMs > 0 && stdoutSentinel === undefined) {
         ({ command: cmd, args } = endingWhenCut({ command: cmd, args, timeoutMs }));

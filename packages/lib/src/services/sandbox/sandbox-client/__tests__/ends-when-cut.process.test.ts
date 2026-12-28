@@ -4,7 +4,7 @@
  * (macOS) gets a stand-in, so the same cases run there; CI uses the real one.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -18,15 +18,18 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const which = (name: string) => spawnSync('/bin/sh', ['-c', `command -v ${name}`]).stdout.toString().trim();
 const hasSetsid = which('setsid') !== '';
+// The stand-in is only for macOS. On Linux, where sandboxes run, these cases say nothing without the real one.
+if (process.platform === 'linux' && !hasSetsid) throw new Error('setsid (util-linux) is needed for these tests');
 
-/** A folder that comes first on the PATH: `sh` is `shell`, and `setsid` exists. */
-function binFor(shell: string): string {
+/** A folder that comes first on the PATH: `sh` is `shell`, `setsid` exists, and `own` programs replace the usual ones. */
+function binFor(shell: string, own: Record<string, string> = {}): string {
   const bin = mkdtempSync(join(root, 'bin-'));
   symlinkSync(shell, join(bin, 'sh'));
   if (!hasSetsid) {
     writeFileSync(join(bin, 'setsid'), '#!/usr/bin/perl\nuse POSIX; POSIX::setsid() != -1 or die "setsid: $!"; exec { $ARGV[0] } @ARGV; exit 127;\n');
     chmodSync(join(bin, 'setsid'), 0o755);
   }
+  for (const [name, body] of Object.entries(own)) writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   return bin;
 }
 
@@ -41,8 +44,8 @@ async function until(what: () => boolean, ms = 8_000): Promise<boolean> {
 
 interface Run { code: number | null; signal: string | null; stdout: string; stderr: string }
 
-describe.each(shells)('endingWhenCut under %s', (shell) => {
-  const env = { PATH: `${binFor(shell)}:${process.env.PATH}`, HOME: root, GREETING: "it's $HOME" };
+describe.each(shells)(`endingWhenCut under %s, setsid: ${which('setsid') || 'a stand-in'}`, (shell) => {
+  const env = { PATH: `${binFor(shell)}:${process.env.PATH}`, HOME: root, GREETING: "it's $HOME", limit: 'mine', kind: 'mine', group: 'mine', watch: 'mine', value: 'mine', n: 'mine', f: 'mine' };
   const launch = (file: string, args: string[], runEnv: Record<string, string> = env) => spawn(file, args, { cwd: root, env: runEnv, stdio: ['pipe', 'pipe', 'pipe'] });
 
   function collect(child: ReturnType<typeof launch>, input?: string): Promise<Run> {
@@ -99,6 +102,59 @@ describe.each(shells)('endingWhenCut under %s', (shell) => {
     const run = await collect(launch(join(bin, 'sh'), cuttable('echo out; echo err >&2; exit 7')[1], { ...env, PATH: bin }));
     expect(run).toEqual({ code: 7, signal: null, stdout: 'out\n', stderr: 'err\n' });
   });
+
+  it('with a setsid that does not work the command is run as it is', async () => {
+    const PATH = `${binFor(shell, { setsid: 'echo broken >&2; exit 1' })}:${process.env.PATH}`;
+    const run = await collect(launch(...cuttable('echo out; echo err >&2; exit 7'), { ...env, PATH }));
+    expect(run).toEqual({ code: 7, signal: null, stdout: 'out\n', stderr: 'err\n' });
+  });
+
+  it('a watcher that cannot start holds nothing up', async () => {
+    const real = hasSetsid ? which('setsid') : join(binFor(shell), 'setsid');
+    const PATH = `${binFor(shell, { setsid: `case "$3" in 'echo "$$"'*) exit 1;; esac; exec '${real}' "$@"` })}:${process.env.PATH}`;
+    const run = await collect(launch(...cuttable('echo out; exit 7'), { ...env, PATH }));
+    expect(run).toEqual({ code: 7, signal: null, stdout: 'out\n', stderr: '' });
+  });
+
+  it.concurrent.each([
+    ['is missing', 'exit 127'],
+    ['always fails', 'exit 1'],
+    ['is always killed', '/bin/sleep 0.1; kill -KILL $$'],
+  ])('a healthy command goes on when the sleep of the watcher %s', async (_what, sleep) => {
+    const PATH = `${binFor(shell, { sleep })}:${process.env.PATH}`;
+    const run = await collect(launch(...cuttable('/bin/sleep 3; echo out; exit 4', [], 1), { ...env, PATH }));
+    expect(run).toEqual({ code: 4, signal: null, stdout: 'out\n', stderr: '' });
+  }, 20_000);
+
+  it.concurrent('sleeps that are killed during a run make the watcher neither give up nor hurry', async () => {
+    const count = join(mkdtempSync(join(root, 'sleeps-')), 'n');
+    const sleep = `echo x >> '${count}'; [ "$(wc -l < '${count}')" -gt 8 ] || kill -KILL $$; exec /bin/sleep "$@"`;
+    const PATH = `${binFor(shell, { sleep })}:${process.env.PATH}`;
+    const from = Date.now();
+    const run = await collect(launch(...cuttable('/bin/sleep 300', [], 1), { ...env, PATH }));
+    expect(run.code).toBe(137);
+    expect(Date.now() - from).toBeGreaterThan(6_000);
+  }, 30_000);
+
+  it('a kill at any moment after the start leaves nothing running, also one of the whole starting group', async () => {
+    const notes = mkdtempSync(join(root, 'moments-'));
+    const script = 'echo $$ > "$1.new"; mv "$1.new" "$1"; exec /bin/sleep 300';
+    for (const wholeGroup of [true, false]) {
+      await Promise.all(Array.from({ length: 40 }, async (_, i) => {
+        await pause(i * 40);
+        const [file, args] = cuttable(script, [join(notes, `${wholeGroup}-${i}`)]);
+        const child = spawn(file, args, { cwd: root, env, stdio: 'ignore', detached: true });
+        await pause(i * 4);
+        process.kill(wholeGroup ? -child.pid! : child.pid!, 'SIGKILL');
+      }));
+    }
+    await pause(3_000);
+    const pids = readdirSync(notes).filter((name) => !name.endsWith('.new')).map((name) => Number(readFileSync(join(notes, name), 'utf8')));
+    const left = pids.filter(isAlive);
+    for (const pid of left) process.kill(pid, 'SIGKILL');
+    expect(pids.length).toBeGreaterThan(0);
+    expect(left).toEqual([]);
+  }, 40_000);
 
   /** A command that starts a program in the background and notes who is who. */
   async function started(rest: string, timeoutMs?: number) {

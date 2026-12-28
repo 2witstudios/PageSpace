@@ -1289,7 +1289,7 @@ describe('ExecutableSandbox.runCommand', () => {
     await handle!.runCommand({ cmd: 'git', args: ['status'], cwd: '/w', timeoutMs: 1_500 });
     await handle!.runCommand({ cmd: 'git', args: ['status'], timeoutMs: 1_500, stdoutSentinel: 'DONE' });
     handle!.openDuplexExec!({ cmd: 'git', args: ['status'], timeoutMs: 1_500 });
-    expect(wrapped.args.slice(3)).toEqual(['7', 'git', 'status']);
+    expect([wrapped.args[3], ...wrapped.args.slice(5)]).toEqual(['7', 'git', 'status']);
     const [file, args] = spawnWithSelfHealingCwd({ ...wrapped, cwd: '/w' });
     expect(seen).toEqual([['sh', ...wrapped.args], [file, ...args], ['git', 'status'], ['sh', ...wrapped.args]]);
   });
