@@ -439,6 +439,7 @@
     "./services/attachment-upload-repository": "./dist/services/attachment-upload-repository.js",
     "./services/dm-message-repository": "./dist/services/dm-message-repository.js",
     "./services/channel-message-repository": "./dist/services/channel-message-repository.js",
+    "./services/message-cursor": "./dist/services/message-cursor.js",
     "./services/message-derived-state": "./dist/services/message-derived-state.js",
     "./services/page-webhook-service": "./dist/services/page-webhook-service.js",
     "./services/page-webhook-core": "./dist/services/page-webhook-core.js",

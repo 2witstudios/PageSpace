@@ -27,6 +27,7 @@ import { MessageAttachments } from '@/components/shared/MessageAttachments';
 import type { MessageAttachmentLike } from '@/lib/attachment-utils';
 import { createId } from '@paralleldrive/cuid2';
 import { sameAttachmentBatch } from '@/lib/messages/reconcile-optimistic';
+import { hideDeleted, isGone, showEdit, showStoredEdit, undoDelete, undoEdit, withoutMessage, type UnsavedMarks } from '@/lib/messages/unsaved-change';
 import MessageQuoteBlock from '@/components/messages/MessageQuoteBlock';
 import { ThreadOriginBadge } from '@/components/messages/ThreadOriginBadge';
 import { CommandExecutionIndicator } from '@/components/messages/CommandExecutionIndicator';
@@ -54,7 +55,7 @@ import { MessageDateSeparator } from '@/components/messages/MessageDateSeparator
 import { cn } from '@/lib/utils';
 import { useFindStore } from '@/stores/useFindStore';
 import { useDraft } from '@/hooks/useDraft';
-import { buildDraftKey } from '@/lib/draft/draft';
+import { buildDraftKey, putBack } from '@/lib/draft/draft';
 
 interface MessageAttachmentBearing {
   content?: string;
@@ -116,7 +117,7 @@ interface AiMeta {
 
 
 // Extended message type with reactions and file attachment
-interface MessageWithReactions extends MessageWithUser {
+interface MessageWithReactions extends MessageWithUser, UnsavedMarks {
   reactions?: Reaction[];
   fileId?: string | null;
   attachmentMeta?: AttachmentMeta | null;
@@ -231,6 +232,9 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     document.querySelector(`[data-message-id="${currentFindMsgId}"]`)?.scrollIntoView({ block: 'center' });
   }, [currentFindMsgId]);
   const channelInputRef = useRef<ChannelInputRef>(null);
+  // Which channel the composer belongs to now, for a send that fails after the viewer has moved on.
+  const composingIn = useRef(page.id);
+  useEffect(() => { composingIn.current = page.id; }, [page.id]);
 
   // Use centralized socket store for proper authentication
   const socket = useSocketStore((state) => state.socket);
@@ -300,6 +304,8 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       // the ThreadPanel; until then, drop them here so the thread API does
       // not pollute the live channel view of older clients.
       if (message.parentId) return;
+      // One socket carries every channel open in this tab (an agent pane beside the page).
+      if (message.pageId !== page.id) return;
       receive(message);
       // It is on screen now, so it is not unread.
       scheduleMarkChannelRead();
@@ -326,7 +332,7 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       socket.off('new_message', handleNewMessage);
       socket.off('thread_reply_count_updated', handleThreadCountUpdated);
     };
-  }, [socket, receive, changeMessages, scheduleMarkChannelRead]);
+  }, [socket, page.id, receive, changeMessages, scheduleMarkChannelRead]);
 
   const handleStartQuote = useCallback((m: MessageWithReactions) => {
     if (m.id.startsWith('temp-')) return;
@@ -443,6 +449,10 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
       toast.error('Failed to send message. Please try again.');
       // Someone else's field now.
       if (!mayKeepFor(user.id)) return;
+      // To this channel's draft, wherever the viewer is by now.
+      setInputValue(putBack(content));
+      // The files and the quote are kept by the composer only, which may show another channel now.
+      if (composingIn.current !== page.id) return;
       // Put the files back too. They are already in S3, but the composer
       // cleared on send, so without this a failed ten-photo send would make the
       // user pick and re-upload all ten.
@@ -614,15 +624,11 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
     if (!socket) return;
 
     const handleMessageEdited = (data: { messageId: string; content: string; editedAt: string }) => {
-      changeMessages((prev) =>
-        prev.map((m) =>
-          m.id === data.messageId ? { ...m, content: data.content, editedAt: data.editedAt } : m
-        )
-      );
+      changeMessages((prev) => showStoredEdit(prev, data.messageId, { content: data.content, editedAt: data.editedAt }));
     };
 
     const handleMessageDeleted = (data: { messageId: string }) => {
-      changeMessages((prev) => prev.filter((m) => m.id !== data.messageId));
+      changeMessages((prev) => withoutMessage(prev, data.messageId));
     };
 
     socket.on('message_edited', handleMessageEdited);
@@ -635,28 +641,36 @@ function ChannelView({ page, floatingWebhooks = true }: ChannelViewProps) {
   }, [socket, changeMessages]);
 
   const handleEditMessage = useCallback(async (messageId: string, content: string) => {
+    const edit = createId();
     const editedAt = new Date().toISOString();
     setEditingMessageId(null);
     try {
       await changeWhile(
-        (prev) => prev.map((m) => m.id === messageId ? { ...m, content, editedAt } : m),
+        (prev) => showEdit(prev, messageId, edit, { content, editedAt }),
         () => patch(`/api/channels/${page.id}/messages/${messageId}`, { content }),
       );
     } catch {
+      changeMessages((prev) => undoEdit(prev, messageId, edit));
       toast.error('Failed to edit message');
     }
-  }, [page.id, changeWhile]);
+  }, [page.id, changeMessages, changeWhile]);
 
   const handleDeleteMessage = useCallback(async (messageId: string) => {
     try {
       await changeWhile(
-        (prev) => prev.filter((m) => m.id !== messageId),
+        (prev) => hideDeleted(prev, messageId),
         () => del(`/api/channels/${page.id}/messages/${messageId}`, {}),
       );
-    } catch {
+      changeMessages((prev) => withoutMessage(prev, messageId));
+    } catch (error) {
+      if (isGone(error)) {
+        changeMessages((prev) => withoutMessage(prev, messageId));
+        return;
+      }
+      changeMessages((prev) => undoDelete(prev, messageId));
       toast.error('Failed to delete message');
     }
-  }, [page.id, changeWhile]);
+  }, [page.id, changeMessages, changeWhile]);
 
   const unread = useMemo(
     () => unreadBoundary(messages, lastReadAt, user?.id ?? null),

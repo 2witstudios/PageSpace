@@ -95,9 +95,16 @@ const compare = (a: unknown, b: unknown): number => {
   return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0;
 };
 
+/** A bound `${text}::timestamp` is the moment it names, to the milliseconds a Date holds. */
+const boundValue = (value: unknown): unknown =>
+  isSqlMarker(value) && value.strings.join('@') === '@::timestamp' ? new Date(String(value.values[0])) : value;
+
 export const operators = {
   eq: (col: ColumnRef, value: unknown): RowPredicate =>
-    (row) => row[col.name] === value,
+    (row) => {
+      const bound = boundValue(value);
+      return bound instanceof Date ? compare(row[col.name], bound) === 0 : row[col.name] === bound;
+    },
   and: (...preds: Array<RowPredicate | undefined>): RowPredicate => {
     const cs = preds.filter((p): p is RowPredicate => typeof p === 'function');
     return (row) => cs.every((p) => p(row));
@@ -107,9 +114,9 @@ export const operators = {
     return (row) => cs.some((p) => p(row));
   },
   lt: (col: ColumnRef, value: unknown): RowPredicate =>
-    (row) => compare(row[col.name], value) < 0,
+    (row) => compare(row[col.name], boundValue(value)) < 0,
   gt: (col: ColumnRef, value: unknown): RowPredicate =>
-    (row) => compare(row[col.name], value) > 0,
+    (row) => compare(row[col.name], boundValue(value)) > 0,
   inArray: (col: ColumnRef, values: readonly unknown[]): RowPredicate => {
     // Recorded, not just evaluated. Drizzle binds one parameter per value and
     // Postgres caps a statement at 65535 of them, so "how many ids did this
@@ -127,10 +134,12 @@ export const operators = {
   asc: (col: ColumnRef): OrderSpec => ({ __order: 'asc', col }),
   desc: (col: ColumnRef): OrderSpec => ({ __order: 'desc', col }),
   sql: Object.assign(
-    (strings: TemplateStringsArray, ...values: unknown[]): SqlMarker => ({
+    (strings: TemplateStringsArray, ...values: unknown[]): SqlMarker & { as: (alias: string) => unknown } => ({
       __sql: true,
       strings: [...strings],
       values,
+      // `extras` are left out of the double's rows: what the database writes is for a real one to show.
+      as: (alias) => ({ __sqlAlias: alias }),
     }),
     {
       join: (items: unknown[], separator: unknown) => ({ __sqlJoin: true, items, separator }),

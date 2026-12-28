@@ -128,7 +128,14 @@ export const useDraft = (contextKey: string) => {
 
   const setDraft = useCallback(
     (next: string | ((current: string) => string)) => {
-      if (contextKey) edit(typeof next === 'function' ? next(valueRef.current) : next);
+      if (!contextKey) return;
+      const textFrom = (current: string) => (typeof next === 'function' ? next(current) : next);
+      if (keyRef.current === contextKey) return edit(textFrom(valueRef.current));
+      // Late (a send that failed after the field moved on): it is that place's text, not this field's.
+      const owner = ownerRef.current;
+      if (!owner) return;
+      const before = peekLeftDraft(owner, contextKey)?.text ?? readLocal(owner, contextKey);
+      leaveDraft({ owner, key: contextKey, text: textFrom(before), before });
     },
     [contextKey, edit],
   );

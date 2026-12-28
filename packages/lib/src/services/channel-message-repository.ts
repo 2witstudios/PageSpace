@@ -10,7 +10,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql, type InferSelectModel } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNull, sql, type InferSelectModel } from '@pagespace/db/operators';
 import {
   channelMessages,
   channelMessageAttachments,
@@ -22,6 +22,7 @@ import {
 import { files } from '@pagespace/db/schema/storage';
 import { MAX_MESSAGE_ATTACHMENTS, type MessageAttachmentInput } from './attachment-upload-core';
 import { decryptField } from '../encryption/field-crypto';
+import { afterCursor, beforeCursor, cursorOf, type MessageCursor } from './message-cursor';
 import { deriveLatestTimestamp } from './message-derived-state';
 
 export type ChannelMessageRow = InferSelectModel<typeof channelMessages>;
@@ -113,8 +114,8 @@ const messageWith = {
 export interface ListChannelMessagesInput {
   pageId: string;
   limit: number;
-  // Composite cursor: only rows strictly older than (createdAt, id) are returned.
-  cursor?: { createdAt: Date; id: string };
+  // Only rows strictly older than the cursor's message are returned.
+  cursor?: MessageCursor;
 }
 
 async function listChannelMessages(input: ListChannelMessagesInput) {
@@ -127,20 +128,13 @@ async function listChannelMessages(input: ListChannelMessagesInput) {
   ];
 
   if (input.cursor) {
-    conditions.push(
-      or(
-        lt(channelMessages.createdAt, input.cursor.createdAt),
-        and(
-          eq(channelMessages.createdAt, input.cursor.createdAt),
-          lt(channelMessages.id, input.cursor.id)
-        )
-      )!
-    );
+    conditions.push(beforeCursor(channelMessages, input.cursor)!);
   }
 
   const rows = await db.query.channelMessages.findMany({
     where: and(...conditions),
     with: messageWith,
+    extras: { cursor: cursorOf(channelMessages) },
     orderBy: [desc(channelMessages.createdAt), desc(channelMessages.id)],
     limit: input.limit,
   });
@@ -753,8 +747,8 @@ async function insertChannelThreadReply(
 export interface ListChannelThreadRepliesInput {
   rootId: string;
   limit: number;
-  // Composite cursor: only rows strictly newer than (createdAt, id) are returned.
-  after?: { createdAt: Date; id: string };
+  // Only rows strictly newer than the cursor's message are returned.
+  after?: MessageCursor;
 }
 
 async function listChannelThreadReplies(
@@ -766,20 +760,13 @@ async function listChannelThreadReplies(
   ];
 
   if (input.after) {
-    conditions.push(
-      or(
-        gt(channelMessages.createdAt, input.after.createdAt),
-        and(
-          eq(channelMessages.createdAt, input.after.createdAt),
-          gt(channelMessages.id, input.after.id)
-        )
-      )!
-    );
+    conditions.push(afterCursor(channelMessages, input.after)!);
   }
 
   const rows = await db.query.channelMessages.findMany({
     where: and(...conditions),
     with: messageWith,
+    extras: { cursor: cursorOf(channelMessages) },
     orderBy: [asc(channelMessages.createdAt), asc(channelMessages.id)],
     limit: input.limit,
   });

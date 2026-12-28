@@ -103,7 +103,7 @@ describe('channelMessageRepository.listChannelMessages', () => {
     const rows = await channelMessageRepository.listChannelMessages({
       pageId: 'page-1',
       limit: 10,
-      cursor: { createdAt: t, id: 'tie-cursor' },
+      cursor: { createdAt: t.toISOString(), id: 'tie-cursor', cut: false },
     });
 
     assert({
@@ -1148,7 +1148,7 @@ describe('channelMessageRepository.listChannelThreadReplies', () => {
     const result = await channelMessageRepository.listChannelThreadReplies({
       rootId: 'parent-1',
       limit: 50,
-      after: { createdAt: t1, id: 'r-2-cursor' },
+      after: { createdAt: t1.toISOString(), id: 'r-2-cursor', cut: false },
     });
 
     assert({

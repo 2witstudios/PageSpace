@@ -8,10 +8,11 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql, type InferSelectModel } from '@pagespace/db/operators';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, or, sql, type InferSelectModel } from '@pagespace/db/operators';
 import { dmConversations, directMessages, directMessageAttachments, dmMessageReactions, dmThreadFollowers } from '@pagespace/db/schema/social';
 import { fileConversations, files, type AttachmentMeta } from '@pagespace/db/schema/storage';
 import { decryptField } from '../encryption/field-crypto';
+import { afterCursor, beforeCursor, cursorOf, type MessageCursor } from './message-cursor';
 import { deriveConversationLastMessage, deriveLatestTimestamp } from './message-derived-state';
 import { MAX_MESSAGE_ATTACHMENTS, type MessageAttachmentInput } from './attachment-upload-core';
 
@@ -822,6 +823,8 @@ export interface ListActiveMessagesInput {
   conversationId: string;
   limit: number;
   before?: Date;
+  // Only rows strictly older than the cursor's message are returned.
+  cursor?: MessageCursor;
 }
 
 async function listActiveMessages(input: ListActiveMessagesInput) {
@@ -836,11 +839,15 @@ async function listActiveMessages(input: ListActiveMessagesInput) {
   if (input.before) {
     baseFilters.push(lt(directMessages.createdAt, input.before));
   }
+  if (input.cursor) {
+    baseFilters.push(beforeCursor(directMessages, input.cursor)!);
+  }
 
   const rows = await db.query.directMessages.findMany({
     where: and(...baseFilters),
     with: dmMessageWith,
-    orderBy: [desc(directMessages.createdAt)],
+    extras: { cursor: cursorOf(directMessages) },
+    orderBy: [desc(directMessages.createdAt), desc(directMessages.id)],
     limit: input.limit,
   });
   await Promise.all(rows.map(decryptDmRowPii));
@@ -1101,8 +1108,8 @@ async function insertDmThreadReply(
 export interface ListDmThreadRepliesInput {
   rootId: string;
   limit: number;
-  // Composite cursor: only rows strictly newer than (createdAt, id) are returned.
-  after?: { createdAt: Date; id: string };
+  // Only rows strictly newer than the cursor's message are returned.
+  after?: MessageCursor;
 }
 
 export type DmMessageWithRelations = Awaited<ReturnType<typeof listDmThreadReplies>>[number];
@@ -1116,20 +1123,13 @@ async function listDmThreadReplies(
   ];
 
   if (input.after) {
-    conditions.push(
-      or(
-        gt(directMessages.createdAt, input.after.createdAt),
-        and(
-          eq(directMessages.createdAt, input.after.createdAt),
-          gt(directMessages.id, input.after.id)
-        )
-      )!
-    );
+    conditions.push(afterCursor(directMessages, input.after)!);
   }
 
   const rows = await db.query.directMessages.findMany({
     where: and(...conditions),
     with: dmMessageWith,
+    extras: { cursor: cursorOf(directMessages) },
     orderBy: [asc(directMessages.createdAt), asc(directMessages.id)],
     limit: input.limit,
   });

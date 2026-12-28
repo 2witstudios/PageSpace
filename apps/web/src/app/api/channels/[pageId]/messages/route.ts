@@ -12,6 +12,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { createSignedBroadcastHeaders } from '@pagespace/lib/auth/broadcast-auth';
 import { broadcastInboxEvent, broadcastThreadReplyCountUpdated } from '@/lib/websocket/socket-utils';
 import { channelMessageRepository } from '@pagespace/lib/services/channel-message-repository';
+import { pageOf, parseMessageCursor } from '@pagespace/lib/services/message-cursor';
 import { expandMentionsToUserIds } from '@/lib/channels/expand-group-mentions';
 import { buildThreadPreview } from '@pagespace/lib/services/preview';
 import { attachQuotedMessages } from '@pagespace/lib/services/quote-enrichment';
@@ -117,18 +118,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
   const parentId = rawParentId ? rawParentId.trim() : '';
   const limit = Math.min(Math.max(parseInt(searchParams.get('limit') || '50', 10) || 50, 1), 200);
 
-  let parsedCursor: { createdAt: Date; id: string } | undefined;
-  if (cursor) {
-    const separatorIdx = cursor.lastIndexOf('|');
-    if (separatorIdx === -1) {
-      return NextResponse.json({ error: 'Invalid cursor format' }, { status: 400 });
-    }
-    const cursorDate = new Date(cursor.slice(0, separatorIdx));
-    const cursorId = cursor.slice(separatorIdx + 1);
-    if (isNaN(cursorDate.getTime()) || !cursorId) {
-      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
-    }
-    parsedCursor = { createdAt: cursorDate, id: cursorId };
+  const parsedCursor = cursor ? parseMessageCursor(cursor) : undefined;
+  if (parsedCursor === null) {
+    return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 });
   }
 
   // Thread-replies branch: caller is opening a thread panel and wants the
@@ -157,13 +149,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
       channelMessageRepository.listChannelThreadFollowers(parentId),
     ]);
 
-    const hasMore = replies.length > limit;
-    const page = hasMore ? replies.slice(0, limit) : replies;
-    // Ascending cursor: next page starts strictly after the last row.
-    const last = page[page.length - 1];
-    const nextCursor = hasMore && last
-      ? `${last.createdAt.toISOString()}|${last.id}`
-      : null;
+    const { messages: page, nextCursor, hasMore } = pageOf(replies, limit);
 
     // Reflect the persisted follower row, not just local state, per PR 5's
     // locked requirement. The follow toggle in the panel header reads this.
@@ -186,18 +172,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ pageId: 
     channelMessageRepository.findChannelLastReadAt({ userId, channelId: pageId }),
   ]);
 
-  const hasMore = messages.length > limit;
-  const sliced = hasMore ? messages.slice(0, limit) : messages;
-  // Reverse to chronological order (oldest first) for display
-  sliced.reverse();
+  const { messages: newestFirst, nextCursor, hasMore } = pageOf(messages, limit);
+  // Reverse to chronological order (oldest first) for display.
   // Enrich with denormalized quote snapshots; helper short-circuits when no
   // row carries a quotedMessageId so this is a no-op for quote-free pages.
-  const page = await attachQuotedMessages(sliced, 'channel');
-
-  // Composite cursor: createdAt|id
-  const nextCursor = hasMore && page.length > 0
-    ? `${page[0].createdAt.toISOString()}|${page[0].id}`
-    : null;
+  const page = await attachQuotedMessages(newestFirst.reverse(), 'channel');
 
   auditRequest(req, { eventType: 'data.read', userId: auth.userId, resourceType: 'channel', resourceId: pageId, details: { messageCount: page.length } });
 

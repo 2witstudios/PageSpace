@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   buildDraftKey,
   mergeDrafts,
+  putBack,
   shouldPersist,
   draftExpiresAt,
   DRAFT_TTL_MS,
@@ -86,5 +87,15 @@ describe('draftExpiresAt', () => {
 
   test('DRAFT_TTL_MS is 7 days in milliseconds', () => {
     expect(DRAFT_TTL_MS).toBe(7 * 24 * 60 * 60 * 1000);
+  });
+});
+
+describe('putBack', () => {
+  test('fills an empty field', () => {
+    expect(putBack('unsent')(' ')).toBe('unsent');
+  });
+
+  test('keeps what was typed since, under the unsent text', () => {
+    expect(putBack('unsent')('next')).toBe('unsent\n\nnext');
   });
 });

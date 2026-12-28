@@ -16,6 +16,10 @@ export const buildDraftKey = (
 export const mergeDrafts = (local: string, server: string): string =>
   local.trim() ? local : server;
 
+/** A message that could not be sent, back in its field: above what has been typed there since, so neither is lost. */
+export const putBack = (unsent: string) => (current: string): string =>
+  current.trim() ? `${unsent}\n\n${current}` : unsent;
+
 export const shouldPersist = (content: string): boolean =>
   content.trim().length > 0;
 
