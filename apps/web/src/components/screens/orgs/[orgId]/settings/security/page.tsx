@@ -189,11 +189,11 @@ function SecurityBody({ orgId, orgName, role }: OrgSettingsContext) {
 
       <SignInRequirementsCard orgId={orgId} orgName={orgName} role={role} />
 
-      <section aria-labelledby="sec-out-of-scope" className="flex gap-2.5 rounded-lg bg-muted p-3 text-[13px] leading-[18px]">
+      <section aria-labelledby="sec-sso-scim" className="flex gap-2.5 rounded-lg bg-muted p-3 text-[13px] leading-[18px]">
         <Info className="mt-0.5 h-4 w-4 flex-shrink-0 text-muted-foreground" />
         <div>
-          <h2 id="sec-out-of-scope" className="font-medium">Single sign-on and SCIM</h2>
-          <p>Single sign-on (SSO) and SCIM user provisioning are out of scope for organizations. Members sign in with their own PageSpace sign-in methods.</p>
+          <h2 id="sec-sso-scim" className="font-medium">Single sign-on and SCIM</h2>
+          <p>Single sign-on (SSO) is not available yet. SCIM user provisioning is not available. Members sign in with their own PageSpace sign-in methods.</p>
         </div>
       </section>
     </div>

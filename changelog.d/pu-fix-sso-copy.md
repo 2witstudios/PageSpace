@@ -1,0 +1,1 @@
+- **Clearer wording about single sign-on.** The pricing page now lists SSO as planned instead of included, and an organization's Security page says SSO is not available yet and SCIM user provisioning is not available.

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Check, X, Building2, ArrowRight } from "lucide-react";
+import { Check, X, Building2, ArrowRight, Clock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { SiteNavbar } from "@/components/SiteNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
@@ -334,7 +334,7 @@ export default function PricingPage() {
                     <h2 className="text-2xl font-bold">Enterprise</h2>
                   </div>
                   <p className="text-muted-foreground mb-4">
-                    Need custom limits, SSO, advanced security, or dedicated support?
+                    Need custom limits, advanced security, or dedicated support?
                     We&#39;ll work with you to create a plan that fits your organization.
                   </p>
                   <ul className="space-y-2 text-sm text-muted-foreground">
@@ -343,8 +343,8 @@ export default function PricingPage() {
                       Custom storage and credit allowances
                     </li>
                     <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-green-500" />
-                      SSO with SAML/OIDC
+                      <Clock className="h-4 w-4" aria-hidden="true" />
+                      SSO with SAML/OIDC (planned, not available yet)
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-green-500" />

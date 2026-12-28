@@ -76,4 +76,10 @@ describe('marketing pricing page on the money model', { timeout: 30_000 }, () =>
     expect(text).not.toMatch(/free trial|\d+-day trial|start (a|your) trial/i);
     expect(text).not.toMatch(/founder/i);
   });
+
+  it('SSO is listed as planned, not as something available now', async () => {
+    const { text } = await renderPricing();
+    expect(text).toContain('SSO with SAML/OIDC (planned, not available yet)');
+    expect(text.match(/\bSSO\b/g)).toHaveLength(1);
+  });
 });
