@@ -26,6 +26,7 @@ import { errorLogFields } from '../logging/error-cause';
 // to the pure planning function.
 const MARKUP_BPS_OVERRIDES_BY_SOURCE: Partial<Record<AIUsageSource, number>> = {
   terminal: MACHINE_MARKUP_BPS,
+  preview: MACHINE_MARKUP_BPS,
 };
 
 const BATCH = 200;

@@ -656,6 +656,9 @@ export const TENANT_EXPORT_EXCLUDED_TABLES: Readonly<Record<string, string>> = {
   credit_holds:
     'IN-FLIGHT reservations against a wallet (minutes long, swept on `expiresAt`), each for an AI call a SOURCE-instance worker is midway through. Same class as `ai_stream_sessions`: carried, a hold would block the tenant\'s gate on spend that no tenant worker will ever settle or release.',
 
+  machine_activity:
+    'The working record of machine time still to be charged, in the SOURCE instance: `machine` names a Sprite the tenant does not own and `holdId` a reservation the bundle does not carry. Carried, the tenant\'s settle job would charge time the source already charges. The finished charges are the source\'s books, like `credit_ledger`.',
+
   dev_preview_services:
     'The dev-preview RELAY state of a Sprite INSTANCE in the SOURCE fleet: `spriteInstanceId` (NOT NULL, UNIQUE) and `sandboxId` name a VM the tenant does not own, `targetPort` and `relayServiceName` describe a process inside it, and the row is keyed to that instance BY DESIGN so that a re-provisioned VM inherits nothing from it. The tenant\'s migrated session arrives with `sandboxId` NULL (never provisioned — see `AGENT_WORKSPACE_SPRITE_EXCLUSIONS`), so a carried row would be stale on arrival by the table\'s own fail-closed rule (its instance can never match a sprite the tenant provisions) and could only ever read as "this preview needs re-creating". Nothing in it is authored by the user: the dev server they ran is in their session and env, which travel; the relay is our plumbing. Left behind, exactly like the Sprite pointers it hangs off.',
 };

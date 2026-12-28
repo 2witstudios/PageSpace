@@ -38,6 +38,9 @@ import type { DevPreviewStore } from './dev-preview-store';
 import { decidePreviewForward, type PreviewAuthz, type PreviewForwardDecision } from './preview-forward-gate';
 import { PREVIEW_RELAY_SERVICE_NAME } from './preview-relay';
 import { isRoutableSpriteUrl } from './preview-proxy-policy';
+import { closesForCredits, mayRunCodeButForCredits, unfundedPreviewMessage } from './preview-payer-gate';
+import type { ActivityFunding } from '../activity/activity-meter';
+import type { MachineActivityPlace } from '../activity/activity-core';
 import type { AccessActor } from '../../../permissions/access-actor';
 
 /** The session row slice the access gather reads. */
@@ -78,6 +81,8 @@ export interface PreviewAccessDeps {
   canRunCode(input: { actor: AccessActor } & PreviewWakeSubject): Promise<CanRunCodeResult>;
   /** May the payer still run compute? Asked of a RUNNING machine on every forward, so bind it through `createPreviewPayerGate`. */
   canPayerRunCode(subject: PreviewWakeSubject): Promise<CanRunCodeResult>;
+  /** Hold the payer's credits for the machine time this preview uses, or renew the hold (`ActivityMeter.fund`). */
+  fundPreview(place: MachineActivityPlace): Promise<ActivityFunding>;
   /**
    * Is the PageSpace session that minted this preview's cookie still usable?
    * The preview origin holds a signed cookie naming the session, never the
@@ -161,6 +166,23 @@ export async function authorizePreviewHolder({
   };
 }
 
+/** The machine an authorized holder's preview keeps busy, for the credit hold and the time record. */
+export const previewActivityPlace = (
+  holder: DevPreviewHolderRef,
+  { wakeSubject }: Extract<PreviewAuthorization, { allowed: true }>,
+  machine: string,
+): MachineActivityPlace => ({ machine, ...wakeSubject, workspaceId: holder.kind === 'workspace' ? holder.id : null });
+
+/** The words for a preview closed over credits, for this person: `canRunCode` decides whether they are told why. */
+export async function closedForCreditsMessage({ funding, actor, wakeSubject, canRunCode }: {
+  funding: Extract<ActivityFunding, { ok: false }>;
+  actor: AccessActor;
+  wakeSubject: PreviewWakeSubject;
+  canRunCode: PreviewAccessDeps['canRunCode'];
+}): Promise<string | null> {
+  return closesForCredits(funding) ? unfundedPreviewMessage(funding.reason, mayRunCodeButForCredits(await canRunCode({ actor, ...wakeSubject }))) : null;
+}
+
 export type PreviewTarget =
   | {
       decision: Extract<PreviewForwardDecision, { kind: 'forward' }>;
@@ -168,6 +190,8 @@ export type PreviewTarget =
       /** The sprite's URL from the control plane — the ONLY source of the upstream host. */
       spriteUrl: string;
       handle: SandboxHandle;
+      /** What to record while this forward is open, and to renew the hold for. */
+      activity: MachineActivityPlace;
     }
   | {
       decision: Extract<PreviewForwardDecision, { kind: 'refuse' }>;
@@ -284,5 +308,12 @@ export async function resolvePreviewTarget({
   if (urlInfo.auth !== 'sprite') {
     return { decision: { kind: 'refuse', reason: 'preview-down', status: 502, message: 'The sandbox URL is not in the expected private mode.' }, authorization };
   }
-  return { decision, authorization, spriteUrl: urlInfo.url, handle };
+  // Last, once nothing else can refuse: from here the machine's time is the payer's to cover.
+  const activity = previewActivityPlace(holder, authorization, handle.sandboxId);
+  const funding = await deps.fundPreview(activity);
+  const closed = funding.ok ? null : await closedForCreditsMessage({ funding, actor, wakeSubject: authorization.wakeSubject, canRunCode: deps.canRunCode });
+  if (closed !== null && !funding.ok) {
+    return { decision: { kind: 'refuse', reason: 'payer-ineligible', status: 403, message: closed, detail: funding.reason }, authorization };
+  }
+  return { decision, authorization, spriteUrl: urlInfo.url, handle, activity };
 }

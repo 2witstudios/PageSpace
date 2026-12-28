@@ -10,7 +10,9 @@
  * arrive together share one lookup. Each server process keeps its own answers.
  */
 
+import { isMachineFundingRefusal } from '../../../billing/machine-funding';
 import type { CanRunCodeResult, CodeExecutionDenialReason } from '../can-run-code';
+import type { ActivityFunding, ActivityRefusal } from '../activity/activity-meter';
 import type { PreviewWakeSubject } from './preview-access';
 
 /** How long an answer is reused, and how often an open connection asks again: the terminal's own re-check interval. */
@@ -52,6 +54,25 @@ export const closedPreviewMessage = (reason: CodeExecutionDenialReason): string 
   reason === 'org_policy'
     ? "This organization doesn't allow cloud sandboxes, so this preview is closed."
     : 'Running code is not available here on the current plan, so this preview is closed.';
+
+const UNFUNDED_PREVIEW_MESSAGES: Readonly<Record<ActivityRefusal, string>> = Object.freeze({
+  no_credits: 'The credits that pay for this sandbox have run out, so this preview is closed. Your files are safe.',
+  org_wallet_empty: 'The credits that pay for this sandbox have run out, so this preview is closed. Your files are safe.',
+  org_wallet_paused: "This organization's credits are paused, so this preview is closed. Your files are safe.",
+  org_wallet_unavailable: 'This organization has no credits set up to pay for this sandbox, so this preview is closed. Your files are safe.',
+  org_lapsed: "This organization's plan is not active, so this preview is closed. Your files are safe.",
+  allowance_reached: 'The credit allowance that pays for this sandbox is used up for now, so this preview is closed. Your files are safe.',
+});
+
+/** Pure: is this an answer that closes a preview? A check that could not be made is not. */
+export const closesForCredits = (funding: ActivityFunding): funding is { ok: false; reason: ActivityRefusal } => !funding.ok && funding.reason !== 'unknown';
+
+/** What a preview closed over credits says. Only someone who may run code there is told about the payer's credits. */
+export const unfundedPreviewMessage = (reason: ActivityRefusal, mayRunCode: boolean): string =>
+  mayRunCode ? UNFUNDED_PREVIEW_MESSAGES[reason] : 'This preview is closed right now.';
+
+/** Pure: may this person run code here, credits aside? `canRunCode` asks about credits only once everything else allows it. */
+export const mayRunCodeButForCredits = (result: CanRunCodeResult): boolean => result.ok || isMachineFundingRefusal(result.reason);
 
 /** Pure: does this answer end a preview that is already running? A check that could not be made does not. */
 export const endsRunningPreview = (result: CanRunCodeResult): boolean => !result.ok && result.reason !== 'error';

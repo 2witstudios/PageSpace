@@ -1,4 +1,4 @@
-import { pgTable, text, integer, timestamp, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
+import { pgTable, text, integer, boolean, timestamp, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
 import { relations, sql } from 'drizzle-orm';
 import { createId } from '@paralleldrive/cuid2';
 import { users } from './auth';
@@ -106,7 +106,7 @@ export const creditLedger = pgTable('credit_ledger', {
  *   - reserves `estCents` of estimated spend, subtracted from spendable in the
  *     gate decision so concurrent calls can't collectively overshoot the balance
  *   - serves as the in-flight counter — the free-tier concurrency cap is just a
- *     COUNT of this user's non-expired holds
+ *     COUNT of this user's non-expired holds that are `inFlight`
  * consumeCredits deletes the hold inside the settle transaction. A crashed stream
  * leaves an orphan hold that would permanently shrink spendable, so the reconcile
  * cron sweeps any hold past `expiresAt`. `aiUsageLogId` is a nullable soft link
@@ -128,6 +128,8 @@ export const creditHolds = pgTable('credit_holds', {
   aiUsageLogId: text('aiUsageLogId'),
   /** AI spend, person-run compute or an env/app accrual — see {@link SPEND_KINDS}. Every kind counts toward the recorded person's seat. */
   spendKind: text('spendKind').$type<SpendKind>().default('ai').notNull(),
+  /** False for a standing reservation (an open preview): it reserves credits like any hold, but is no call in flight. */
+  inFlight: boolean('inFlight').default(true).notNull(),
   createdAt: timestamp('createdAt', { mode: 'date', withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp('expiresAt', { mode: 'date', withTimezone: true }).notNull(),
 }, (table) => ({

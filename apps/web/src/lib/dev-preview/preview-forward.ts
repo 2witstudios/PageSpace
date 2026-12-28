@@ -40,11 +40,13 @@ export interface ForwardPreviewRequestInput {
   spriteUrl: string;
   token: string;
   appOrigin: string | null;
-  /** Asked on an interval while the response body is still streaming (a dev server's event stream stays open); `false` cuts it. */
+  /** Asked on an interval from the start until `onDone` (a dev server's event stream stays open); `false` cuts the request. */
   mayContinue?: () => Promise<boolean>;
   /** Called once when `mayContinue` ends the response, for the caller's access log. */
   onCut?: () => void;
   recheckEveryMs?: number;
+  /** Called once when nothing more flows either way, however the request ended: also when the visitor has gone and nobody reads the response. */
+  onDone?: () => void;
   fetchImpl?: typeof fetch;
   limits?: Readonly<PreviewProxyLimits>;
 }
@@ -80,7 +82,47 @@ function boundedStream(maxBytes: number, onChunk: () => void, onLimit: () => voi
   });
 }
 
-export async function forwardPreviewRequest({
+/** `body`, calling `onEnd` once when it is read to the end, fails, or its reader gives up on it. */
+function endingWith(body: ReadableStream<Uint8Array>, onEnd: () => void): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (!done) return controller.enqueue(value);
+        onEnd();
+        controller.close();
+      } catch (error) {
+        onEnd();
+        controller.error(error);
+      }
+    },
+    async cancel(reason) {
+      onEnd();
+      await reader.cancel(reason);
+    },
+  });
+}
+
+/** The request, and `onDone` once whichever way it ends. */
+export async function forwardPreviewRequest(input: ForwardPreviewRequestInput): Promise<ForwardPreviewOutcome> {
+  let ended = false;
+  const done = () => {
+    if (ended) return;
+    ended = true;
+    input.onDone?.();
+  };
+  try {
+    const outcome = await forward({ ...input, onDone: done });
+    if (outcome.kind !== 'response' || outcome.response.body === null) done();
+    return outcome;
+  } catch (error) {
+    done();
+    throw error;
+  }
+}
+
+async function forward({
   request,
   pathAndQuery,
   spriteUrl,
@@ -89,6 +131,7 @@ export async function forwardPreviewRequest({
   mayContinue,
   onCut,
   recheckEveryMs,
+  onDone,
   fetchImpl = fetch,
   limits = PREVIEW_PROXY_LIMITS,
 }: ForwardPreviewRequestInput): Promise<ForwardPreviewOutcome> {
@@ -103,19 +146,43 @@ export async function forwardPreviewRequest({
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   let headersTimer: ReturnType<typeof setTimeout> | undefined;
   let limitHit = false;
+  let finished = false;
   // The headers deadline is measured from the last byte the client sent, not
   // from the first: a large streaming upload must not be cut for taking
   // longer than the upstream is allowed to THINK about it.
   const armHeadersTimer = () => {
+    if (finished) return;
     if (headersTimer) clearTimeout(headersTimer);
     headersTimer = setTimeout(() => controller.abort(new Error('preview proxy headers timeout')), limits.upstreamHeadersTimeoutMs);
   };
   const touch = () => {
+    if (finished) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = setTimeout(() => controller.abort(new Error('preview proxy idle timeout')), limits.streamIdleTimeoutMs);
   };
   const uploadProgress = () => { armHeadersTimer(); touch(); };
   armHeadersTimer();
+
+  const stopRecheck = mayContinue === undefined
+    ? undefined
+    : startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs });
+  // A visitor who has gone ends it here and not at the response body: a server does not read, or cancel, a body it
+  // has nobody to send to.
+  const visitor = request.signal;
+  const visitorLeft = () => controller.abort(new Error('the visitor left'));
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    if (headersTimer) clearTimeout(headersTimer);
+    if (idleTimer) clearTimeout(idleTimer);
+    stopRecheck?.();
+    visitor.removeEventListener('abort', visitorLeft);
+    onDone?.();
+  };
+  // Every cut goes through the controller: the visitor, the idle limit, the byte limits and the re-check.
+  controller.signal.addEventListener('abort', finish, { once: true });
+  if (visitor.aborted) visitorLeft();
+  else visitor.addEventListener('abort', visitorLeft, { once: true });
 
   const headers = new Headers(selectForwardableRequestHeaders(flatten(request.headers)));
   headers.set('authorization', `Bearer ${token}`);
@@ -141,7 +208,7 @@ export async function forwardPreviewRequest({
       ...(hasBody ? { duplex: 'half' } : {}),
     } as RequestInit);
   } catch (error) {
-    if (headersTimer) clearTimeout(headersTimer);
+    finish();
     if (limitHit) return { kind: 'refused', status: 413, reason: 'request-too-large' };
     const reason = error instanceof Error ? error.message : String(error);
     return { kind: 'upstream-error', status: controller.signal.aborted ? 504 : 502, reason };
@@ -166,21 +233,7 @@ export async function forwardPreviewRequest({
     ? null
     : upstreamBody.pipeThrough(boundedStream(limits.maxResponseBodyBytes, touch, () => controller.abort(new Error('response body limit'))));
 
-  const stopRecheck = streamed !== null && mayContinue !== undefined
-    ? startPreviewRecheck({ mayContinue, onRefused: () => { controller.abort(new Error('preview no longer available')); onCut?.(); }, everyMs: recheckEveryMs })
-    : undefined;
-  // The idle timer dies with the stream. On a client cancel it fires once
-  // more against an already-aborted fetch, which is a harmless no-op
-  // (`Transformer.cancel` is not in the TS lib yet) — and which also ends the
-  // re-check, so neither outlives the stream by more than the idle limit.
-  if (stopRecheck !== undefined) controller.signal.addEventListener('abort', stopRecheck, { once: true });
-  const finish = () => {
-    if (idleTimer) clearTimeout(idleTimer);
-    stopRecheck?.();
-  };
-  const bodyWithCleanup = streamed === null
-    ? null
-    : streamed.pipeThrough(new TransformStream({ flush: finish }));
+  const bodyWithCleanup = streamed === null ? null : endingWith(streamed, finish);
   if (bodyWithCleanup === null) finish();
 
   return {

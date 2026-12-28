@@ -26,7 +26,7 @@ const fetcher = async (url: string): Promise<AgentSessionUsageResponse> => {
   return response.json();
 };
 
-const formatRuntime = (seconds: number): string => {
+export const formatRuntime = (seconds: number): string => {
   if (seconds < 60) return `${seconds}s`;
   const minutes = Math.round(seconds / 60);
   if (minutes < 60) return `${minutes}m`;

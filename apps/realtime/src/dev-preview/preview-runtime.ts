@@ -24,6 +24,7 @@ import { createPreviewPayerGate } from '@pagespace/lib/services/sandbox/preview/
 import { derivePreviewCookieKey } from '@pagespace/lib/services/sandbox/preview/preview-grant';
 import type { DevPreviewHolderRef } from '@pagespace/lib/services/sandbox/preview/dev-preview-core';
 import { resolveLiveSandboxId } from '@pagespace/lib/services/agent-workspaces/workspace-status';
+import { machineActivityMeter } from '@pagespace/lib/services/sandbox/activity/activity-meter';
 import { getRealtimeSpritesSdk } from '../terminal/realtime-sprites-client';
 
 let previewStore: DevPreviewStore | null = null;
@@ -71,6 +72,7 @@ export function buildRealtimePreviewAccessDeps(): PreviewAccessDeps {
     },
     canRunCode: ({ actor, driveId, ownerId, envId }) => canRunCode({ actor, driveId: driveId ?? undefined, ownerId, envId, startsMachine: true, requestOrigin: 'user' }),
     canPayerRunCode: checkRealtimePreviewPayer,
+    fundPreview: (place) => machineActivityMeter().fund('preview', place),
     // The cookie's minting session, as the actor (its ceremony evidence) every drive's org sign-in policy is asked of.
     loadSessionActor: ({ sessionId, userId }) => sessionService.loadUsableSessionActor(sessionId, userId),
     attach: async (sandboxId) => {

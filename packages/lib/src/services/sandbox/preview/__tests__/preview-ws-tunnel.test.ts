@@ -7,7 +7,7 @@
  * relayed, the client's cookie never reaches the sprite, the org token does,
  * bytes flow both ways, and a non-101 becomes a plain HTTP error.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import http from 'node:http';
 import net from 'node:net';
 import { EventEmitter, once } from 'node:events';
@@ -233,6 +233,22 @@ describe('tunnelWebSocketUpgrade', () => {
     await once(c.socket, 'close');
     expect(c.text().startsWith('HTTP/1.1 504 Gateway Timeout\r\n')).toBe(true);
     expect(summary?.outcome).toBe('handshake-timeout');
+  });
+
+  it.each([['during', false], ['before', true]])('ends when the client leaves %s the handshake', async (_when, already) => {
+    const sprite = await fakeSprite('hang');
+    const server = http.createServer();
+    let summary: TunnelSummary | undefined;
+    server.on('upgrade', (req, socket, head) => {
+      if (already) socket.destroy();
+      tunnelWebSocketUpgrade({ clientSocket: socket, head, requestHeaders: { upgrade: 'websocket' }, upstreamUrl: sprite.url, token: 't', onClose: (s) => { summary = s; } });
+      if (!already) setTimeout(() => socket.destroy(), 20);
+    });
+    track(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    await client((server.address() as AddressInfo).port, '/');
+    await vi.waitFor(() => expect(summary?.outcome).toBe('upstream-error'));
   });
 
   it('formats socket-level responses without a body', () => {

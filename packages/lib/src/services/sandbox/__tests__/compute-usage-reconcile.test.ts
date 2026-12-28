@@ -73,7 +73,7 @@ describe('reconcileComputeUsage', () => {
   it('prices both sides at the same rates, per machine and in total', async () => {
     const run = await reconciled({
       fetchUsage: async () => ({ outcome: 'ok', partial: true, machines: [hourOf('env-1', 2)] }),
-      listRecordedUsage: async () => [{ machine: 'env-1', activeSeconds: 1800, costDollars: 0.04 }],
+      listRecordedUsage: async () => [{ machine: 'env-1', activeSeconds: 1800, previewSeconds: 0, costDollars: 0.04 }],
       findMachineKinds: async () => new Map<string, MachineKind>([['env-1', 'env']]),
     });
 
@@ -90,7 +90,7 @@ describe('reconcileComputeUsage', () => {
   });
 
   it('reports usage only we recorded as a negative difference', async () => {
-    const run = await reconciled({ listRecordedUsage: async () => [{ machine: 'ses-1', activeSeconds: 36_000, costDollars: 0.8 }] });
+    const run = await reconciled({ listRecordedUsage: async () => [{ machine: 'ses-1', activeSeconds: 36_000, previewSeconds: 0, costDollars: 0.8 }] });
 
     expect(run.reports[0]).toMatchObject({ machine: 'ses-1', kind: 'unknown', provider: { costDollars: 0 } });
     expect(run.reports[0]!.differenceDollars).toBeLessThan(0);
@@ -99,7 +99,7 @@ describe('reconcileComputeUsage', () => {
   it('counts browser usage in the totals only, since our rows name no browser machine', async () => {
     const run = await reconciled({
       fetchUsage: async () => ({ outcome: 'ok', partial: false, machines: [hourOf('bwm-agent-0')] }),
-      listRecordedUsage: async () => [{ machine: null, activeSeconds: 3600, costDollars: 0.2 }],
+      listRecordedUsage: async () => [{ machine: null, activeSeconds: 3600, previewSeconds: 0, costDollars: 0.2 }],
     });
 
     expect(run).toMatchObject({ differing: 0, reports: [], recordedWithoutMachineDollars: 0.2 });
