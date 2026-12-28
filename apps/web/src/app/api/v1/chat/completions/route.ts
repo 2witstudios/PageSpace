@@ -66,6 +66,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
 import type { ToolExecutionContext } from '@/lib/ai/core/types';
 import { lostSkillsNotice } from '@/lib/ai/tools/skill-tools';
+import { agentRunSkillAccess } from '@/lib/commands/agent-skill-settings-loader';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -406,6 +407,9 @@ export async function POST(request: Request): Promise<Response> {
     const inServerOnlyMode = useServerTools && !hasClientTools;
 
     let finalTools: ToolSet;
+    // PageSpace's tools in this run, those behind execute_tool included: what the agent's skills are judged by. A tool
+    // the caller supplies is not one of them.
+    let agentToolNames: string[] = [];
     let toolDiscoveryPrompt = '';
     const stopConditions = inServerOnlyMode
       ? [finishWithReply(FINISH_TOOL_NAME), stepCountIs(100)]
@@ -453,6 +457,7 @@ export async function POST(request: Request): Promise<Response> {
       // ever refuse (codex round 8). Dispatch signs its own hop now, so an SDK,
       // CLI or Claude-Code caller on an API key can drive a worker like any
       // other client, and the token's drive ceiling rides the signed payload.
+      agentToolNames = Object.keys(filteredTools);
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS);
       filteredTools = exposure.tools;
       toolDiscoveryPrompt = exposure.toolDiscoveryPrompt;
@@ -499,7 +504,10 @@ export async function POST(request: Request): Promise<Response> {
       // ever refuse (codex round 8). Dispatch signs its own hop now, so an SDK,
       // CLI or Claude-Code caller on an API key can drive a worker like any
       // other client, and the token's drive ceiling rides the signed payload.
+      const serverToolNames = Object.keys(filteredTools);
       const exposure = applyToolExposureMode(filteredTools, toolExposureMode, ALWAYS_UPFRONT_TOOLS);
+      // A caller's tool takes the place of ours only where the model calls ours by name, not behind execute_tool.
+      agentToolNames = serverToolNames.filter((name) => !(name in clientToolSet && name in exposure.tools));
       filteredTools = exposure.tools;
       toolDiscoveryPrompt = exposure.toolDiscoveryPrompt;
       finalTools = { ...filteredTools, ...clientToolSet } as ToolSet;
@@ -767,6 +775,7 @@ export async function POST(request: Request): Promise<Response> {
       chatSource: { type: 'page' as const, agentPageId: pageId, agentTitle: page.title },
       creditSpend: { spend, walletId },
       enabledTools: agentEnabledTools ?? null,
+      skillAccess: await agentRunSkillAccess(page, { userId: authResult.userId, toolNames: agentToolNames }),
       // Bind tool execution to the MCP token's drive scope and RBAC role so a
       // scoped token cannot reach drives outside its scope — or exceed its own
       // membership role — via the agent's broader ACL.

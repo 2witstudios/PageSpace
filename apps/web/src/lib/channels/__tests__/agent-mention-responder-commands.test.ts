@@ -98,6 +98,8 @@ vi.mock('@pagespace/lib/services/preview', () => ({
 vi.mock('@/lib/ai/core/command-resolver', () => ({
   planCommandExecutions: vi.fn(),
 }));
+// No agent here is anyone's Imago; that case runs against a database in agent-run-skills.integration.test.ts.
+vi.mock('@/lib/ai/core/imago-agent-context', () => ({ findOwnImagoHomeDriveId: vi.fn(async () => null) }));
 vi.mock('@/lib/commands/help-answer', () => ({
   loadHelpAnswerText: vi.fn(),
 }));

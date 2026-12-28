@@ -1,0 +1,2 @@
+- **Zoom recordings spend no credits while their drive is in the trash.** The transcript page is still filed in the drive, without an AI summary or action items, and is there when you restore it.
+- **An agent has the same skills however it is started.** Your own Imago now has every skill its tools support in your workflows, through the API and for slash commands in a channel mention, as in a chat. An agent run by a workflow or through the API can no longer load a skill it has no tools for in that run.

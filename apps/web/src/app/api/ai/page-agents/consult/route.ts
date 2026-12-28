@@ -52,7 +52,7 @@ import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
 import { convertDbMessageToUIMessage } from '@/lib/ai/core/message-utils';
 import { appendTurnContextToLastUserMessage } from '@/lib/ai/core/prompt-assembly';
 import { lostSkillsNotice } from '@/lib/ai/tools/skill-tools';
-import { consultedAgentSkillAccess } from '@/lib/commands/agent-skill-settings-loader';
+import { agentRunSkillAccess } from '@/lib/commands/agent-skill-settings-loader';
 import { lostSkillsIn } from '@pagespace/lib/ai/skill-loads';
 import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 
@@ -750,7 +750,7 @@ export async function POST(request: Request) {
 
     // The agent's own skills, whoever asks: a caller who may only view it carries no chatSource, and
     // load_skill would read that as a run with no agent behind it, which may load any skill (#3554).
-    executionContext.skillAccess = await consultedAgentSkillAccess(agent, { userId, toolNames: Object.keys(toolsForRun) });
+    executionContext.skillAccess = await agentRunSkillAccess(agent, { userId, toolNames: Object.keys(toolsForRun) });
 
     // Generate response using the AI model
     let responseText = '';
