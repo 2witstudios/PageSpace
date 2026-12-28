@@ -27,7 +27,11 @@ const { mockConstructEvent, StripeError } = vi.hoisted(() => ({
   StripeError: class extends Error {},
 }));
 vi.mock('@/lib/stripe', () => ({
-  stripe: { webhooks: { constructEvent: mockConstructEvent } },
+  stripe: {
+    webhooks: { constructEvent: mockConstructEvent },
+    // Stripe holds exactly what the event carries.
+    subscriptions: { retrieve: async () => mockConstructEvent.mock.results.at(-1)?.value.data.object },
+  },
   Stripe: { errors: { StripeError } },
   getPersonalTierFromPrice: vi.fn(() => 'free'),
 }));
@@ -65,9 +69,9 @@ const mockDb = vi.hoisted(() => {
         state.deletes += 1;
       },
     }),
-    transaction: async (cb: (tx: unknown) => Promise<void>) => {
-      await cb({
-        select: () => ({ from: () => ({ where: () => ({ for: async () => state.userRows }) }) }),
+    transaction: async (cb: (tx: unknown) => Promise<unknown>) => {
+      return cb({
+        select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([]), { for: async () => [] }) }) }),
         insert: () => ({ values: () => ({ onConflictDoUpdate: async () => undefined }) }),
         update: recordUpdate,
       });

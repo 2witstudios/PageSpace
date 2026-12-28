@@ -1,0 +1,2 @@
+- **A cancelled plan stays cancelled.** When Stripe's messages about a personal subscription arrived out of order, a late one could bring back a paid plan that had already ended. PageSpace now checks the subscription with Stripe before it updates your plan.
+  - **Two subscriptions, one cancelled.** Ending one subscription no longer removes the Pro plan while another active one still pays for it.

@@ -9,15 +9,14 @@
  *   - pure core: {@link deriveTierFromSubscriptions} resolves a tier from a
  *     user's subscription rows; {@link computeTierDrift} compares it against
  *     the cached column (modeled on computeWalletDrift in wallet-ledger-core). The Stripe
- *     webhook (apps/web .../stripe/webhook/route.ts) calls
- *     deriveTierFromSubscriptions with the single row from the event it just
- *     received and writes the result through — the same function the
+ *     webhook (apps/web .../stripe/webhook/route.ts) mirrors the subscription
+ *     as Stripe holds it now, then calls deriveTierFromSubscriptions with all
+ *     of that user's rows in the same transaction — the same function the
  *     reconciler below uses across the whole table, so there is exactly one
  *     rule for "what tier does this subscription state imply".
  *   - reconciler shell: subscription-tier-reconcile.ts sweeps the whole users
  *     table periodically (cron) to detect and repair drift from missed/failed
- *     webhooks (including the multi-subscription case a single webhook event
- *     can't see) — the failure class the retired one-shot repair scripts
+ *     webhooks — the failure class the retired one-shot repair scripts
  *     (sync-legacy-subscriptions.ts) existed for.
  */
 
