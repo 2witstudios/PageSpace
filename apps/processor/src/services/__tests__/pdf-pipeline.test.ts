@@ -7,41 +7,14 @@ import {
   leadingPdfPages,
   pdfPagesPaintingImages,
   rasterizePdfPages,
+  readPdf,
   pdfPagePreset,
   resolveMaxRasterizedPdfPages,
   DEFAULT_MAX_RASTERIZED_PDF_PAGES,
+  type PdfText,
   type RasterizedPdfPage,
-} from '../processing-pipeline';
-
-/**
- * Builds a real, well-formed PDF whose pages each carry the given content
- * stream, so pdfjs parses and renders it for real. A page stream of
- * `0 0 1 rg 100 100 200 200 re f` paints a blue square; a text stream uses the
- * standard Helvetica font.
- */
-function buildPdf(pageStreams: string[], mediaBox = '0 0 612 792'): Buffer {
-  const objects: string[] = [];
-  objects.push('<</Type/Catalog/Pages 2 0 R>>');
-  const firstPageObj = 4;
-  const kids = pageStreams.map((_, i) => `${firstPageObj + i * 2} 0 R`).join(' ');
-  objects.push(`<</Type/Pages/Kids[${kids}]/Count ${pageStreams.length}>>`);
-  objects.push('<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>');
-  pageStreams.forEach((stream, i) => {
-    objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[${mediaBox}]/Resources<</Font<</F1 3 0 R>>>>/Contents ${firstPageObj + i * 2 + 1} 0 R>>`);
-    objects.push(`<</Length ${stream.length}>>stream\n${stream}\nendstream`);
-  });
-  let out = '%PDF-1.4\n';
-  const offsets: number[] = [];
-  objects.forEach((body, i) => {
-    offsets.push(out.length);
-    out += `${i + 1} 0 obj${body}endobj\n`;
-  });
-  const xref = out.length;
-  out += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
-  out += offsets.map((o) => `${String(o).padStart(10, '0')} 00000 n \n`).join('');
-  out += `trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`;
-  return Buffer.from(out, 'binary');
-}
+} from '../pdf-pipeline';
+import { buildPdf } from './build-pdf';
 
 const BLUE_SQUARE = '0 0 1 rg 100 100 200 200 re f';
 /** A full-page scanned figure: a (tiny, 2x2 greyscale) inline image scaled to the page. */
@@ -272,6 +245,35 @@ describe('rasterizePdfPages', () => {
 
     expect(rendered).toEqual([2, 4]);
     expect(pages.map((p) => p.pageNumber)).toEqual([2, 4]);
+  }, 30000);
+});
+
+describe('readPdf', () => {
+  async function read(pdf: Buffer, maxPages = 50) {
+    const events: string[] = [];
+    let found: PdfText | undefined;
+    await readPdf(pdf, {
+      maxPages,
+      onText: (value) => { found = value; events.push('text'); },
+      onPage: async (page) => { events.push(`page ${page.pageNumber}`); },
+    });
+    return { ...found, events };
+  }
+  const typed = (n: number) => textLines(Array.from({ length: 5 }, (_, i) => `Section ${n}.${i}: typed prose of a real text layer`));
+
+  it('reads a text PDF and renders nothing when every page has text', async () => {
+    expect(await read(buildPdf([typed(1), typed(2)]))).toMatchObject({ scan: false, pageCount: 2, events: ['text'] });
+  }, 30000);
+
+  it('renders the low-text page of a text PDF that paints a scanned figure, not its blank one', async () => {
+    const pdf = buildPdf([typed(1), typed(2), FULL_PAGE_SCAN, text('')]);
+    expect(await read(pdf)).toMatchObject({ scan: false, pageCount: 4, events: ['text', 'page 3'] });
+  }, 30000);
+
+  it('reports a scan before rendering its leading pages, up to the most allowed', async () => {
+    // No image check for a scan: a page of vector drawing is rendered too.
+    const pdf = buildPdf([text('p. 1'), BLUE_SQUARE, FULL_PAGE_SCAN]);
+    expect(await read(pdf, 2)).toMatchObject({ scan: true, pageCount: 3, text: 'p. 1', events: ['text', 'page 1', 'page 2'] });
   }, 30000);
 });
 

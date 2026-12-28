@@ -55,6 +55,7 @@ const {
   mockQueueManagerInitialize,
   mockQueueManagerGetQueueStatus,
   mockQueueManagerGetJob,
+  mockQueueManagerGetHealth,
   mockQueueManagerShutdown,
 
   // Pointer to the CORS options object passed to cors()
@@ -72,6 +73,7 @@ const {
   const mockQueueManagerInitialize = vi.fn().mockResolvedValue(undefined);
   const mockQueueManagerGetQueueStatus = vi.fn();
   const mockQueueManagerGetJob = vi.fn();
+  const mockQueueManagerGetHealth = vi.fn();
   const mockQueueManagerShutdown = vi.fn().mockResolvedValue(undefined);
 
   // Use wrapper objects so we can mutate their .value from inside factories
@@ -87,6 +89,7 @@ const {
     mockQueueManagerInitialize,
     mockQueueManagerGetQueueStatus,
     mockQueueManagerGetJob,
+    mockQueueManagerGetHealth,
     mockQueueManagerShutdown,
     capturedCorsRef,
     capturedListenRef,
@@ -174,6 +177,7 @@ vi.mock('../workers/queue-manager', () => ({
     initialize: mockQueueManagerInitialize,
     getQueueStatus: mockQueueManagerGetQueueStatus,
     getJob: mockQueueManagerGetJob,
+    getHealth: mockQueueManagerGetHealth,
     shutdown: mockQueueManagerShutdown,
   })),
 }));
@@ -280,6 +284,7 @@ function resetCaptures() {
   mockQueueManagerInitialize.mockReset().mockResolvedValue(undefined);
   mockQueueManagerGetQueueStatus.mockReset();
   mockQueueManagerGetJob.mockReset();
+  mockQueueManagerGetHealth.mockReset().mockReturnValue({ status: 'healthy' });
   mockQueueManagerShutdown.mockReset().mockResolvedValue(undefined);
 }
 
@@ -785,6 +790,17 @@ describe('GET /health', () => {
     expect(jsonMock).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'healthy' }),
     );
+  });
+
+  it('given a queue that stays broken, should answer 503 and say what fails', async () => {
+    const queue = { status: 'failing', since: '2026-01-01T00:00:00.000Z', problems: ['fetching pull-verify jobs: ECONNREFUSED'] };
+    mockQueueManagerGetHealth.mockReturnValue(queue);
+    const { req, res, statusCode, jsonMock } = makeReqRes();
+
+    await getHealthHandler()(req, res);
+
+    expect(statusCode.value).toBe(503);
+    expect(jsonMock).toHaveBeenCalledWith(expect.objectContaining({ status: 'unhealthy', queue }));
   });
 
   it('should return service: processor', async () => {

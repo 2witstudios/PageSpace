@@ -178,7 +178,9 @@ async function doRefreshSiemCursorCache(): Promise<void> {
   siemCacheLastRefresh = Date.now();
 }
 
-// Health check — serves cached SIEM status to avoid blocking liveness probes on DB
+// Health check — serves cached SIEM status to avoid blocking liveness probes on DB.
+// 503 only when the job queue has been failing for minutes (QueueFaults): the
+// processor is then up but processes no uploads, and it no longer crashes to say so.
 app.get('/health', async (req, res) => {
   const siemConfig = loadSiemConfig();
 
@@ -194,8 +196,10 @@ app.get('/health', async (req, res) => {
     sources: {},
   };
 
-  res.json({
-    status: 'healthy',
+  const queue = queueManager.getHealth();
+
+  res.status(queue.status === 'healthy' ? 200 : 503).json({
+    status: queue.status === 'healthy' ? 'healthy' : 'unhealthy',
     service: 'processor',
     timestamp: new Date().toISOString(),
     memory: {
@@ -203,6 +207,7 @@ app.get('/health', async (req, res) => {
       total: Math.round(process.memoryUsage().heapTotal / 1024 / 1024),
       rss: Math.round(process.memoryUsage().rss / 1024 / 1024)
     },
+    queue,
     siem,
   });
 });

@@ -1,0 +1,2 @@
+- **One bad PDF no longer holds up everyone's uploads.** A PDF that never finishes being read is now stopped after 5 minutes and marked failed with the reason, and the next file starts. If its text was already read, the text is kept.
+- **Uploads keep processing after a short database fault.** The file processor used to restart in the middle of its work.

@@ -1,3 +1,4 @@
+import * as Sentry from '@sentry/node';
 import PgBoss from 'pg-boss';
 import type {
   ProcessingJob,
@@ -20,6 +21,8 @@ import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcess
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
 import { toStorableError } from '../utils/storable-text';
+import { PdfTimeLimitError } from '../services/pdf-reader';
+import { QueueFaults, superviseQueue, type QueueHealth } from './queue-faults';
 
 export function mapJobState(state: string): ProcessingJob['status'] {
   switch (state) {
@@ -39,12 +42,17 @@ export function mapJobState(state: string): ProcessingJob['status'] {
   }
 }
 
+/** How often a queue that stays broken is looked for. */
+const FAULT_CHECK_MS = 30 * 1000;
+
 const EMPTY_STATS: QueueStats = { active: 0, pending: 0, completed: 0, failed: 0 };
 
 export class QueueManager {
   private boss: PgBoss | null = null;
   private connectionString: string;
   private cachedStates: PgBoss.MonitorStates | null = null;
+  private faults: QueueFaults | null = null;
+  private faultCheck: NodeJS.Timeout | null = null;
 
   constructor() {
     const connectionString = process.env.DATABASE_URL;
@@ -65,7 +73,19 @@ export class QueueManager {
       monitorStateIntervalSeconds: 30
     });
 
+    // Before start(): an error nobody listens for ends the process.
+    const faults = new QueueFaults({
+      log: loggers.processor,
+      alert: (message, context) => {
+        loggers.processor.error(message, context);
+        Sentry.captureMessage(message, { level: 'error', extra: context });
+      },
+    });
+    this.faults = faults;
+    superviseQueue(this.boss, faults);
+
     await this.boss.start();
+    this.faultCheck = setInterval(() => faults.check(), FAULT_CHECK_MS);
 
     this.boss.on('monitor-states', (states: PgBoss.MonitorStates) => {
       this.cachedStates = states;
@@ -196,6 +216,10 @@ export class QueueManager {
           console.error(`ingest-file job failed for page ${fileId}:`, error);
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
+          }
+          // It would take as long again, holding up other PDFs each time.
+          if (error instanceof PdfTimeLimitError) {
+            return { success: false, status: 'failed' } satisfies IngestResult;
           }
           throw toStorableError(error);
         }
@@ -492,7 +516,13 @@ export class QueueManager {
     return status;
   }
 
+  /** Whether the queue itself works, for /health. Reads memory only. */
+  getHealth(): QueueHealth {
+    return this.faults?.health() ?? { status: 'healthy' };
+  }
+
   async shutdown(): Promise<void> {
+    if (this.faultCheck) clearInterval(this.faultCheck);
     if (this.boss) {
       await this.boss.stop();
       this.boss = null;

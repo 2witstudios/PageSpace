@@ -13,18 +13,12 @@ import {
   detectContentType,
   isAllowedContentType,
   extractTextContent,
-  withPdf,
-  extractPdfContent,
-  isScanLikePdf,
-  leadingPdfPages,
-  pdfPagesPaintingImages,
-  rasterizePdfPages,
-  pdfPagePreset,
-  resolveMaxRasterizedPdfPages,
   generateImageVariants,
   extractVideoMetadata,
   extractVideoThumbnail,
 } from '../services/processing-pipeline';
+import { pdfPagePreset, resolveMaxRasterizedPdfPages } from '../services/pdf-pipeline';
+import { readPdfInChild } from '../services/pdf-reader';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { createSemaphore, positiveIntOr } from '../utils/semaphore';
 
@@ -162,10 +156,10 @@ async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mime
 
 /**
  * Rendering a scan is the heaviest thing the processor does (hundreds of MB off
- * heap, near-second event-loop stalls per page on a shared CPU), and both the
- * upload queue (pull-verify) and Reprocess (ingest-file) reach processPdfPage.
- * One process-wide limit covers the whole PDF pass, load and parse included, so
- * a PDF waiting its turn holds no parsed document.
+ * heap, near a second of CPU per page), and both the upload queue (pull-verify)
+ * and Reprocess (ingest-file) reach processPdfPage. One process-wide limit
+ * covers the whole PDF pass, so a PDF waiting its turn holds no parsed document.
+ * readPdfInChild ends in bounded time, so the line always moves.
  */
 const pdfProcessing = createSemaphore(positiveIntOr(process.env.PDF_RASTER_CONCURRENCY, 1));
 
@@ -185,47 +179,32 @@ const pdfProcessing = createSemaphore(positiveIntOr(process.env.PDF_RASTER_CONCU
  */
 export async function processPdfPage(pageId: string, contentHash: string, bytes: Buffer): Promise<'completed' | 'visual'> {
   const mimeType = 'application/pdf';
-  return pdfProcessing.run(() => withPdf(bytes, async (pdf) => {
-    const content = await extractPdfContent(pdf);
-    const { text, pageCount } = content;
-    const scan = isScanLikePdf(content);
-    const maxPages = resolveMaxRasterizedPdfPages();
-    // A scan renders its leading pages. A text document renders only low-text
-    // pages that paint an image (a scanned exhibit, a photo), not its blank
-    // separators or text-only covers.
-    const toRender = scan
-      ? leadingPdfPages(pageCount, maxPages)
-      : await pdfPagesPaintingImages(pdf, content.lowTextPageNumbers, maxPages);
+  const { text, pageCount, scan, renderedPages, renderError } = await pdfProcessing.run(() =>
+    readPdfInChild(bytes, {
+      maxPages: resolveMaxRasterizedPdfPages(),
+      // Each page is cached as soon as it is rendered, and one at a time:
+      // saveCache read-modify-writes the hash's cache metadata.
+      onPage: async (page) => {
+        await contentStore.saveCache(contentHash, pdfPagePreset(page.pageNumber), page.buffer, page.mimeType);
+      },
+    }),
+  );
+  if (renderError) {
+    // The page stays readable (as a PDF, or by its text) with the images it got.
+    loggers.processor.warn('PDF page rendering stopped early', {
+      pageId,
+      contentHash,
+      renderedPages: renderedPages.length,
+      error: renderError,
+    });
+  }
 
-    let renderedPages: number[] = [];
-    if (toRender.length > 0) {
-      try {
-        ({ rendered: renderedPages } = await rasterizePdfPages(pdf, {
-          pages: toRender,
-          // Each page is cached as soon as it is rendered, and one at a time:
-          // saveCache read-modify-writes the hash's cache metadata.
-          onPage: async (page) => {
-            await contentStore.saveCache(contentHash, pdfPagePreset(page.pageNumber), page.buffer, page.mimeType);
-          },
-        }));
-      } catch (err) {
-        // The page stays readable (as a PDF, or by its text) without page images.
-        loggers.processor.warn('PDF page rendering failed; recording no page images', {
-          pageId,
-          contentHash,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        renderedPages = [];
-      }
-    }
-
-    if (!scan) {
-      await setPageCompleted(pageId, text, { mimeType, pageCount, ...(renderedPages.length > 0 ? { renderedPages } : {}) }, 'text');
-      return 'completed';
-    }
-    // A scan always records its list, even empty: "processed, nothing rendered"
-    // is different from a PDF processed before page images existed.
-    await setPageVisualWithContent(pageId, text, { mimeType, pageCount, renderedPages });
-    return 'visual';
-  }));
+  if (!scan) {
+    await setPageCompleted(pageId, text, { mimeType, pageCount, ...(renderedPages.length > 0 ? { renderedPages } : {}) }, 'text');
+    return 'completed';
+  }
+  // A scan always records its list, even empty: "processed, nothing rendered"
+  // is different from a PDF processed before page images existed.
+  await setPageVisualWithContent(pageId, text, { mimeType, pageCount, renderedPages });
+  return 'visual';
 }

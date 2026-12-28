@@ -19,6 +19,7 @@ const mockBossInstance = {
   send: mockBossSend,
   getJobById: mockBossGetJobById,
   on: mockBossOn,
+  getDb: () => ({ executeSql: vi.fn() }),
   schedule: mockBossSchedule,
 };
 
@@ -77,6 +78,7 @@ vi.mock('../../api/s3-pull-adapter', () => ({
   processPdfPage: mockProcessPdfPage,
 }));
 
+import { PdfTimeLimitError } from '../../services/pdf-reader';
 import { QueueManager, mapJobState } from '../queue-manager';
 import { setPageProcessing, setPageCompleted, setPageFailed, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
@@ -116,6 +118,14 @@ describe('QueueManager', () => {
   });
 
   describe('initialize', () => {
+    it('listens for queue errors before starting pg-boss, so one cannot end the process', async () => {
+      await new QueueManager().initialize();
+
+      const listening = mockBossOn.mock.calls.findIndex(([event]) => event === 'error');
+      expect(listening).toBeGreaterThanOrEqual(0);
+      expect(mockBossOn.mock.invocationCallOrder[listening]).toBeLessThan(mockBossStart.mock.invocationCallOrder[0]);
+    });
+
     // The FIRST initialize() in this file pays a one-time cost: startWorkers()
     // fires 7 dynamic `await import(...)` of worker modules, and vitest resolves
     // + transforms that module graph on first import (mocks don't skip resolution).
@@ -185,9 +195,7 @@ describe('QueueManager', () => {
       const qm = new QueueManager();
       await qm.initialize();
 
-      expect(mockBossOn).toHaveBeenCalledTimes(1);
-      expect(mockBossOn.mock.calls[0][0]).toBe('monitor-states');
-      expect(typeof mockBossOn.mock.calls[0][1]).toBe('function');
+      expect(mockBossOn).toHaveBeenCalledWith('monitor-states', expect.any(Function));
     });
 
     it('updates cachedStates when monitor-states fires', async () => {
@@ -582,6 +590,22 @@ describe('QueueManager', () => {
       expect(extractText).not.toHaveBeenCalled();
       expect(setPageVisual).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, status: 'visual' });
+    });
+
+    it('does not retry a PDF that ran out of time, which would hold up the line again', async () => {
+      mockFetchObjectFromS3.mockResolvedValue(Buffer.from('%PDF-1.4'));
+      const error = new PdfTimeLimitError(5 * 60_000);
+      mockProcessPdfPage.mockRejectedValue(error);
+      const qm = new QueueManager();
+      await qm.initialize();
+      const ingestHandler = mockBossWork.mock.calls[0][1];
+
+      // A throw is what makes pg-boss try again.
+      await expect(ingestHandler([{
+        id: 'job-1',
+        data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf', originalName: 'slow.pdf' },
+      }])).resolves.toEqual({ success: false, status: 'failed' });
+      expect(setPageFailed).toHaveBeenCalledWith('page-1', error.message);
     });
 
     it('reports a PDF with real text as completed', async () => {

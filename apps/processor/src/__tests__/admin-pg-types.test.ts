@@ -28,6 +28,9 @@ vi.mock('pg', async (importOriginal) => {
     constructor(config: (typeof capturedPoolConfigs)[number]) {
       capturedPoolConfigs.push(config);
     }
+    on() {
+      return this;
+    }
     connect() {
       return Promise.resolve({ query: vi.fn(), release: vi.fn() });
     }
