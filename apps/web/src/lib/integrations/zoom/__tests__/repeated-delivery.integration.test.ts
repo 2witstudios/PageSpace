@@ -362,6 +362,17 @@ describe('a meeting recorded twice', () => {
     await deliver({ uuid, fileId: 'file-2' });
     expect(await filed()).toEqual([['file-2']]);
   });
+
+  it('should not take one transcript for both when Zoom does not say whose it is', async () => {
+    const uuid = createId();
+    const files = [file('file-1'), file('file-2')];
+    listed({});
+    await deliver({ uuid, files });
+    expect(await transcripts()).toEqual([]);
+    listed('file-1', 'file-2');
+    await deliver({ uuid, files });
+    expect(await filed()).toEqual([['file-1'], ['file-2']]);
+  });
 });
 
 describe('different recordings', () => {

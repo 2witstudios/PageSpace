@@ -129,7 +129,7 @@ async function fileRecording(
   lock: AbortSignal,
 ): Promise<void> {
   const { uuid: meetingUuid, host_email, topic, start_time, duration } = recording;
-  const { connection, targetDriveId, recordingKey, transcript } = target;
+  const { connection, targetDriveId, recordingKey, transcript, alone } = target;
   const alreadyFiled = async (): Promise<boolean> => {
     const filed = await recordingFiled(connection.userId, recordingKey, new Date(start_time));
     if (filed) loggers.api.info('Zoom webhook: recording already filed', { userId: connection.userId, meetingUuid });
@@ -160,7 +160,7 @@ async function fileRecording(
     return;
   }
 
-  const transcriptFile = findTranscript(recordingsResult.data.recording_files, transcript);
+  const transcriptFile = findTranscript(recordingsResult.data.recording_files, { transcript, alone });
   if (!transcriptFile) {
     loggers.api.warn("Zoom webhook: the recording's transcript is not in the recordings response", {
       userId: connection.userId,

@@ -6,6 +6,8 @@ import type { ZoomRecordingFile } from '../zoom-api-client';
 
 const FIRST = '2026-09-01T10:00:00Z';
 const SECOND = '2026-09-01T10:30:00Z';
+/** An event about one recording. */
+const alone = (transcript: { id: string; recording_start?: string } | null) => ({ transcript, alone: true });
 const listed = (fields: Partial<ZoomRecordingFile>): ZoomRecordingFile => ({ file_type: 'TRANSCRIPT', download_url: 'https://zoom.us/t', ...fields });
 
 describe('recordingsOf', () => {
@@ -32,7 +34,7 @@ describe('recordingsOf', () => {
   });
 
   it.each([[undefined], ['a'], [[]], [[{ id: 'video', file_type: 'MP4' }]]])('should be one unnamed recording when the files are %j', (files) => {
-    expect(of(files)).toEqual([{ recordingKey: zoomEventKey(event(files)), transcript: null }]);
+    expect(of(files)).toEqual([{ recordingKey: zoomEventKey(event(files)), transcript: null, alone: true }]);
   });
 });
 
@@ -41,15 +43,15 @@ describe('findTranscript', () => {
   const b = listed({ id: 'b', recording_start: SECOND });
 
   it('should go by the id first', () => {
-    expect(findTranscript([a, b], { id: 'b', recording_start: FIRST })).toBe(b);
+    expect(findTranscript([a, b], alone({ id: 'b', recording_start: FIRST }))).toBe(b);
   });
 
   it('should go by when the recording started if the id is not there, however the time is written', () => {
-    expect(findTranscript([a, b], { id: 'x', recording_start: '2026-09-01T10:30:00.000+00:00' })).toBe(b);
+    expect(findTranscript([a, b], alone({ id: 'x', recording_start: '2026-09-01T10:30:00.000+00:00' }))).toBe(b);
   });
 
   it('should never take a file that is not a transcript', () => {
-    expect(findTranscript([listed({ id: 'a', recording_start: FIRST, file_type: 'MP4' })], { id: 'a', recording_start: FIRST })).toBeUndefined();
+    expect(findTranscript([listed({ id: 'a', recording_start: FIRST, file_type: 'MP4' })], alone({ id: 'a', recording_start: FIRST }))).toBeUndefined();
   });
 
   it.each([
@@ -57,7 +59,11 @@ describe('findTranscript', () => {
     ['Zoom says neither its id nor its start', listed({}), { id: 'b', recording_start: SECOND }],
     ['only its start is known, and not the event\'s', listed({ recording_start: FIRST }), { id: 'b' }],
   ])('should take the only transcript when %s', (_when, only, named) => {
-    expect(findTranscript([only], named)).toBe(only);
+    expect(findTranscript([only], alone(named))).toBe(only);
+  });
+
+  it('should not take the only transcript, unidentified, for one of several recordings', () => {
+    expect(findTranscript([listed({})], { transcript: { id: 'a' }, alone: false })).toBeUndefined();
   });
 
   it.each([
@@ -68,6 +74,6 @@ describe('findTranscript', () => {
     ['two started when it did', [a, listed({ id: 'c', recording_start: FIRST })], { id: 'x', recording_start: FIRST }],
     ['there are none', [], null],
   ])('should find nothing when %s', (_when, files, named) => {
-    expect(findTranscript(files, named)).toBeUndefined();
+    expect(findTranscript(files, alone(named))).toBeUndefined();
   });
 });
