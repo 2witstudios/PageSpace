@@ -31,6 +31,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { post, fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { uploadFileToS3 } from '@/lib/upload/orchestrator';
+import { isUploadCancelled } from '@/lib/upload/upload-progress';
 import { useUIStore } from '@/stores/useUIStore';
 import { useRouteAddress } from '@/imago/ui/frame/drives/use-section-scope';
 import { scopeDriveOf } from '@/imago/ui/frame/drives/section-scope';
@@ -251,7 +252,7 @@ export default function QuickCreatePalette({ homeDriveId = null }: { homeDriveId
           closeQuickCreate();
         }
       } catch (error) {
-        toast.error((error as Error).message);
+        if (!isUploadCancelled(error)) toast.error((error as Error).message);
       } finally {
         setIsCreating(false);
       }

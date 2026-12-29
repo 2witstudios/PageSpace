@@ -13,6 +13,7 @@ const {
   mockSweepPendingAbortIntents,
   mockSweepPendingUploads,
   mockSweepUploadStaging,
+  mockSweepMultipartUploads,
   mockAudit,
 } = vi.hoisted(() => ({
   mockSweepJTI: vi.fn(),
@@ -21,6 +22,7 @@ const {
   mockSweepPendingAbortIntents: vi.fn(),
   mockSweepPendingUploads: vi.fn(),
   mockSweepUploadStaging: vi.fn(),
+  mockSweepMultipartUploads: vi.fn(),
   mockAudit: vi.fn(),
 }));
 
@@ -46,6 +48,7 @@ vi.mock('@pagespace/lib/services/pending-uploads', () => ({
 
 vi.mock('@/lib/upload/upload-staging-sweep', () => ({
   sweepStaleUploadStaging: mockSweepUploadStaging,
+  sweepAbandonedMultipartUploads: mockSweepMultipartUploads,
 }));
 
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
@@ -79,6 +82,7 @@ describe('/api/cron/sweep-expired', () => {
     mockSweepPendingAbortIntents.mockResolvedValue(0);
     mockSweepPendingUploads.mockResolvedValue(0);
     mockSweepUploadStaging.mockResolvedValue(0);
+    mockSweepMultipartUploads.mockResolvedValue(6);
   });
 
   describe('auth', () => {
@@ -122,6 +126,7 @@ describe('/api/cron/sweep-expired', () => {
       expect(body.results.authHandoffTokens).toBe(13);
       expect(body.results.pendingAbortIntents).toBe(2);
       expect(body.results.pendingUploads).toBe(4);
+      expect(body.results.multipartUploads).toBe(6);
       expect(body.timestamp).toEqual(expect.any(String));
     });
 
@@ -147,6 +152,7 @@ describe('/api/cron/sweep-expired', () => {
             pendingAbortIntents: 1,
             pendingUploads: 9,
             uploadStaging: 0,
+            multipartUploads: 6,
           },
         }),
       );

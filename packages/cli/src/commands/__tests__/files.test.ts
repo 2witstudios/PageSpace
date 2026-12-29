@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR, parseArgv } from '@pagespace/cli';
 import type { CommandIntent } from '@pagespace/cli';
 import { createFakeContext, createRecordingSink, fakeSdk } from '../../__tests__/fake-context.js';
-import { createFilesUploadHandler, extractUploadFlags, formatBytes, mimeTypeForPath } from '../files.js';
+import { createFilesUploadHandler, extractUploadFlags, formatBytes, mimeTypeForPath, progressLine } from '../files.js';
 
 function commandIntent(argv: string[]): CommandIntent {
   const intent = parseArgv(['__cmd__', ...argv]);
@@ -46,8 +46,8 @@ function makeCtx(sdk: ReturnType<typeof fakeSdk>) {
 const BYTES = new TextEncoder().encode('hello');
 const okFetch = () => vi.fn(async () => new Response(null, { status: 200 })) as unknown as typeof fetch;
 
-function deps(read: () => Promise<Uint8Array> = async () => BYTES) {
-  return { readFile: vi.fn(read) };
+function deps(open: () => Promise<Blob> = async () => new Blob([BYTES])) {
+  return { openFile: vi.fn(open) };
 }
 
 describe('pure helpers', () => {
@@ -63,6 +63,15 @@ describe('pure helpers', () => {
     expect(formatBytes(50 * 1024 * 1024)).toBe('50 MB');
   });
 
+  it('says each tenth of a large file once, then that it is being checked', () => {
+    const at = (sentBytes: number, last: number) => progressLine({ phase: 'uploading', sentBytes, totalBytes: 1000 }, last);
+    expect(at(90, 0)).toBeNull();
+    expect(at(230, 0)).toEqual({ tenth: 2, line: '20%' });
+    expect(at(290, 2)).toBeNull();
+    expect(at(1000, 9)).toBeNull();
+    expect(progressLine({ phase: 'checking' }, 9)?.line).toContain('Checking');
+  });
+
   it('rejects a value-taking flag with no value', () => {
     const result = extractUploadFlags(['--mime']);
     expect(result).toEqual({ ok: false, message: 'Flag --mime requires a value.' });
@@ -76,7 +85,7 @@ describe('createFilesUploadHandler', () => {
     const code = await createFilesUploadHandler(d)(createFakeContext({ sdk }), commandIntent(['--drive', 'drv_1']));
 
     expect(code).toBe(EXIT_USAGE_ERROR);
-    expect(d.readFile).not.toHaveBeenCalled();
+    expect(d.openFile).not.toHaveBeenCalled();
     expect(invoke).not.toHaveBeenCalled();
   });
 
@@ -109,7 +118,7 @@ describe('createFilesUploadHandler', () => {
     const code = await createFilesUploadHandler(d)(ctx, commandIntent(['./clip.mp4', '--drive', 'drv_1']));
 
     expect(code).toBe(EXIT_SUCCESS);
-    expect(d.readFile).toHaveBeenCalledWith('./clip.mp4');
+    expect(d.openFile).toHaveBeenCalledWith('./clip.mp4');
     expect(calls).toEqual(['uploads.presign', 'uploads.complete']);
     expect(out()).toContain('pg_1');
     vi.unstubAllGlobals();

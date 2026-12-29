@@ -6,10 +6,14 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, gt, lt, sql } from '@pagespace/db/operators';
+import { and, eq, gt, isNull, lt, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { pendingUploads } from '@pagespace/db/schema/storage';
 import { pendingUploadExpiresAt, canStartUpload } from './pending-uploads-core';
+
+/** A user's uploads that hold a concurrency slot: unexpired, and past neither their last byte nor their check. */
+const sendingBytes = (userId: string, now: Date) =>
+  and(eq(pendingUploads.userId, userId), eq(pendingUploads.status, 'uploading'), gt(pendingUploads.expiresAt, now));
 
 export const pendingUploadsRepository = {
   /**
@@ -40,7 +44,7 @@ export const pendingUploadsRepository = {
       const live = await tx
         .select({ count: sql<number>`COUNT(*)` })
         .from(pendingUploads)
-        .where(and(eq(pendingUploads.userId, params.userId), gt(pendingUploads.expiresAt, params.now)));
+        .where(sendingBytes(params.userId, params.now));
       const liveCount = Number(live[0]?.count ?? 0);
 
       if (!canStartUpload(liveCount, params.maxConcurrentUploads)) return false;
@@ -65,13 +69,17 @@ export const pendingUploadsRepository = {
     const result = await db
       .select({ count: sql<number>`COUNT(*)` })
       .from(pendingUploads)
-      .where(and(eq(pendingUploads.userId, userId), gt(pendingUploads.expiresAt, now)));
+      .where(sendingBytes(userId, now));
     return Number(result[0]?.count ?? 0);
   },
 
-  /** TTL reaper: drop rows whose expiry has passed. Returns rows deleted. */
+  /**
+   * TTL reaper: drop rows whose expiry has passed. Returns rows deleted. A
+   * multipart upload's row is left: its parts must be removed from storage first
+   * (sweepExpiredMultipartUploads).
+   */
   deleteExpired: async (now: Date): Promise<number> => {
-    const result = await db.delete(pendingUploads).where(lt(pendingUploads.expiresAt, now));
+    const result = await db.delete(pendingUploads).where(and(lt(pendingUploads.expiresAt, now), isNull(pendingUploads.target)));
     return result.rowCount ?? 0;
   },
 };

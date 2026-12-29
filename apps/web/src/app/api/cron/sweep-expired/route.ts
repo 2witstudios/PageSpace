@@ -3,7 +3,7 @@ import { sweepExpiredRateLimitBuckets } from '@pagespace/lib/security/distribute
 import { sweepExpiredAuthHandoffTokens } from '@pagespace/lib/security/auth-handoff-sweep';
 import { sweepExpiredPendingAbortIntents } from '@/lib/ai/core/pending-abort-intents';
 import { sweepExpiredPendingUploads } from '@pagespace/lib/services/pending-uploads';
-import { sweepStaleUploadStaging } from '@/lib/upload/upload-staging-sweep';
+import { sweepAbandonedMultipartUploads, sweepStaleUploadStaging } from '@/lib/upload/upload-staging-sweep';
 import { audit } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { NextResponse } from 'next/server';
@@ -18,6 +18,7 @@ import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
  * - `auth_handoff_tokens` (PKCE, exchange-code, passkey-register handoff)
  * - `ai_pending_abort_intents` (pre-INSERT Stop intents never consumed by a later send)
  * - `pending_uploads` (presign-reserved upload slots abandoned past their TTL, #2154)
+ * - multipart uploads nobody finished: their parts in storage, then their `pending_uploads` rows
  * - `uploads/staging/` and `uploads/verifying/` storage objects older than a day:
  *   per-job upload bytes nothing serves (upload-staging-sweep.ts)
  *
@@ -77,6 +78,14 @@ export async function GET(request: Request) {
     results.pendingUploads = await sweepExpiredPendingUploads();
   } catch (error) {
     results.pendingUploads = {
+      error: error instanceof Error ? error.message : 'Unknown error',
+    };
+  }
+
+  try {
+    results.multipartUploads = await sweepAbandonedMultipartUploads();
+  } catch (error) {
+    results.multipartUploads = {
       error: error instanceof Error ? error.message : 'Unknown error',
     };
   }

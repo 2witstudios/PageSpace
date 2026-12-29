@@ -97,6 +97,7 @@ describe('SEC-2 (partial) SEC-3 (partial) the org sign-in seam is structural (D-
       'apps/web/src/lib/wakeups/wakeup-engine.ts': 'a scheduled agent wakeup\'s fire-time re-check that its owner can still open the agent, confined to the agent\'s drive',
       'apps/web/src/lib/wakeups/watch-matcher.ts': 'an agent watch\'s check that its owner can view a changed page, confined to that page\'s drive',
       'apps/web/src/lib/integrations/zoom/webhook-trigger-executor.ts': 'a Zoom trigger, confined to the workflow\'s drive',
+      'apps/web/src/lib/upload/finalize-large-upload.ts': 'a large upload whose check finished after its uploader\'s request: the re-check that they may still write where it is going, confined to that drive (finish already asked their credential)',
       'apps/web/src/lib/webhooks/page-webhook-trigger-executor.ts': 'a page webhook trigger, confined to the workflow\'s drive',
       'apps/web/src/lib/workflows/calendar-trigger-executor.ts': 'a calendar trigger, confined to the trigger\'s drive',
       'apps/web/src/lib/workflows/workflow-executor.ts': 'a scheduled or triggered run, confined to the workflow\'s (and its agent\'s) drive',

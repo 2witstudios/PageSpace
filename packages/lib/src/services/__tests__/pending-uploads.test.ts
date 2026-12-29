@@ -19,6 +19,7 @@ vi.mock('@pagespace/db/operators', () => ({
   eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
   gt: vi.fn((...args: unknown[]) => ({ op: 'gt', args })),
   lt: vi.fn((...args: unknown[]) => ({ op: 'lt', args })),
+  isNull: vi.fn((...args: unknown[]) => ({ op: 'isNull', args })),
   sql: Object.assign(
     (strings: TemplateStringsArray, ...values: unknown[]) => ({ strings, values }),
     { raw: vi.fn() },
@@ -30,7 +31,7 @@ vi.mock('@pagespace/db/schema/auth', () => ({
 }));
 
 vi.mock('@pagespace/db/schema/storage', () => ({
-  pendingUploads: { id: 'id', userId: 'userId', fileSize: 'fileSize', expiresAt: 'expiresAt' },
+  pendingUploads: { id: 'id', userId: 'userId', fileSize: 'fileSize', expiresAt: 'expiresAt', status: 'status', target: 'target' },
 }));
 
 import { pendingUploadsRepository, reserveUploadSlot } from '../pending-uploads';

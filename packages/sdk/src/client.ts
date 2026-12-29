@@ -118,7 +118,16 @@ import {
 } from './operations/tasks.js';
 import { describeSelfKey, listMcpTokens, revokeMcpToken } from './operations/mcp-tokens.js';
 import { globSearch, multiDriveSearch, regexSearch } from './operations/search.js';
-import { cancelUpload, completeUpload, presignUpload } from './operations/uploads.js';
+import {
+  cancelMultipartUpload,
+  cancelUpload,
+  completeUpload,
+  finishMultipartUpload,
+  getMultipartUploadStatus,
+  presignUpload,
+  signUploadParts,
+  startMultipartUpload,
+} from './operations/uploads.js';
 import { createWorkflow, deleteWorkflow, listWorkflows, updateWorkflow } from './operations/workflows.js';
 import { execInWorkspace, listWorkspaces } from './operations/workspaces.js';
 import { getAlwaysOwnCredits, getConversationSpendSource, getDriveSpendSource, getDriveWallet, listMyWallets } from './operations/wallets.js';
@@ -329,6 +338,11 @@ const DEFAULT_OPERATIONS_MAP = {
     presign: presignUpload,
     complete: completeUpload,
     cancel: cancelUpload,
+    startMultipart: startMultipartUpload,
+    signParts: signUploadParts,
+    finishMultipart: finishMultipartUpload,
+    multipartStatus: getMultipartUploadStatus,
+    cancelMultipart: cancelMultipartUpload,
   },
   /** Agent workspaces as a shell target: find one, then run commands in its sandbox. */
   workspaces: {

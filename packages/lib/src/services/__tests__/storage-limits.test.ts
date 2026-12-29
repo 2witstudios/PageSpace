@@ -28,6 +28,8 @@ vi.mock('../pending-uploads', () => ({
   sweepExpiredPendingUploads: vi.fn(),
 }));
 
+vi.mock('../multipart-uploads', () => ({ reservedUploadBytes: vi.fn().mockResolvedValue(0) }));
+
 // Simulates real Postgres session-advisory-lock semantics with a single
 // shared in-memory flag: exactly one connection can hold it at a time.
 // Mirrors the fake pool in storage-drift.test.ts's reconcileAllStorageUsageSerialized suite.

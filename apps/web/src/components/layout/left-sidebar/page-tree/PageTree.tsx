@@ -63,7 +63,7 @@ export default function PageTree({
   });
 
   // File upload handling
-  const { isUploading, uploadProgress, handleFileDrop } = useFileDrop({
+  const { handleFileDrop } = useFileDrop({
     driveId,
     parentId: null,
     onUploadComplete: () => mutate(),
@@ -384,19 +384,6 @@ export default function PageTree({
               <div className="flex items-center px-3 py-2 bg-white dark:bg-gray-800 rounded-lg shadow-lg border border-gray-200 dark:border-gray-700 opacity-90">
                 <FileIcon className="h-4 w-4 text-gray-500 mr-2" />
                 <span className="text-sm font-medium">Upload files</span>
-              </div>
-            </div>
-          )}
-
-          {/* Upload progress indicator */}
-          {isUploading && (
-            <div className="absolute bottom-4 right-4 bg-background border rounded-lg p-3 shadow-lg z-50">
-              <p className="text-sm font-medium mb-2">Uploading files...</p>
-              <div className="w-full h-2 bg-secondary rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-primary transition-all duration-300"
-                  style={{ width: `${uploadProgress}%` }}
-                />
               </div>
             </div>
           )}

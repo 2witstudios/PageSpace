@@ -1,0 +1,271 @@
+/**
+ * Database side of multipart uploads. A `pending_uploads` row with a `target` is
+ * the whole state of one: no process holds any of it, so a deploy mid-upload
+ * loses nothing. See multipart-upload-core for the rules.
+ */
+
+import { db } from '@pagespace/db/db';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { drives } from '@pagespace/db/schema/core';
+import { files, pendingUploads, type PendingUploadTarget } from '@pagespace/db/schema/storage';
+import type { BillingPayer } from '../billing/sandbox-payer';
+import {
+  MULTIPART_OUTCOME_MS,
+  MULTIPART_VERIFY_MS,
+  fitsBesideReservations,
+  multipartExpiresAt,
+} from './multipart-upload-core';
+import { canStartUpload } from './pending-uploads-core';
+import type { DrizzleTx } from './storage-repository';
+
+type PendingUploadRow = typeof pendingUploads.$inferSelect;
+/** A row whose `target` is set: a multipart upload rather than a single PUT. */
+export type MultipartUpload = PendingUploadRow & { target: PendingUploadTarget };
+
+const asMultipart = (row: PendingUploadRow | undefined): MultipartUpload | null =>
+  row?.target ? { ...row, target: row.target } : null;
+
+/** The drive an upload's bytes go to; null for a DM attachment. */
+export const uploadDriveId = (target: PendingUploadTarget): string | null =>
+  target.type === 'conversation' ? null : target.driveId;
+
+const billsPayer = (payer: BillingPayer) =>
+  payer.kind === 'org' ? eq(pendingUploads.payerOrgId, payer.orgId) : eq(pendingUploads.payerUserId, payer.userId);
+
+type Executor = DrizzleTx | typeof db;
+
+/** Bytes that live multipart uploads will add to a payer's storage. */
+export async function reservedUploadBytes(payer: BillingPayer, now: Date = new Date(), executor: Executor = db): Promise<number> {
+  const [row] = await executor
+    .select({ total: sql<string | number | null>`COALESCE(SUM(${pendingUploads.fileSize}), 0)` })
+    .from(pendingUploads)
+    .where(and(
+      billsPayer(payer),
+      inArray(pendingUploads.status, ['uploading', 'verifying']),
+      gt(pendingUploads.expiresAt, now),
+    ));
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * Holds the payer until the transaction ends, so two uploads can't both take its last space. An org is held by an
+ * advisory lock: its usage is a sum, not a column, and only organizations/ touches its row.
+ */
+async function lockPayer(tx: DrizzleTx, payer: BillingPayer): Promise<void> {
+  if (payer.kind === 'org') {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`org-upload-space:${payer.orgId}`}, 0))`);
+  } else {
+    await tx.execute(sql`SELECT 1 FROM ${users} WHERE ${users.id} = ${payer.userId} FOR UPDATE`);
+  }
+}
+
+/** The payer's stored bytes, read under its lock. */
+async function usedBytesInTx(tx: DrizzleTx, payer: BillingPayer): Promise<number> {
+  if (payer.kind === 'user') {
+    const [row] = await tx.select({ used: users.storageUsedBytes }).from(users).where(eq(users.id, payer.userId));
+    return Number(row?.used ?? 0);
+  }
+  const [row] = await tx
+    .select({ total: sql<string | number | null>`COALESCE(SUM(${files.sizeBytes}), 0)` })
+    .from(files)
+    .innerJoin(drives, eq(drives.id, files.driveId))
+    .where(eq(drives.orgId, payer.orgId));
+  return Number(row?.total ?? 0);
+}
+
+/**
+ * Whether `addedBytes` already written in this transaction leave the payer over
+ * its quota, asked under the payer's lock. An org's usage is a sum of its `files`
+ * rows, so it already includes the new one; a person's counter does not yet.
+ */
+export async function overQuotaInTx(
+  tx: DrizzleTx,
+  input: { payer: BillingPayer; quotaBytes: number; addedBytes: number },
+): Promise<boolean> {
+  await lockPayer(tx, input.payer);
+  const used = await usedBytesInTx(tx, input.payer);
+  const total = input.payer.kind === 'org' ? used : used + input.addedBytes;
+  return total > input.quotaBytes;
+}
+
+export type ReserveMultipartResult = { ok: true; upload: MultipartUpload } | { ok: false; reason: 'too_many_uploads' | 'no_space' };
+
+/**
+ * Reserve a multipart upload: the uploader's concurrency slot and the payer's
+ * bytes, checked and taken in one transaction. Rows are locked uploader first,
+ * then payer when it is someone else.
+ */
+export async function reserveMultipartUpload(input: {
+  id: string;
+  userId: string;
+  fileSize: number;
+  filename: string;
+  mimeType: string;
+  target: PendingUploadTarget;
+  scopedTokenId: string | null;
+  payer: BillingPayer;
+  quotaBytes: number;
+  maxConcurrentUploads: number;
+  now?: Date;
+}): Promise<ReserveMultipartResult> {
+  const now = input.now ?? new Date();
+  const { payer } = input;
+  return db.transaction(async (tx): Promise<ReserveMultipartResult> => {
+    // Personal rows in id order, so two people uploading into each other's drives can't deadlock.
+    const userIds = [...new Set([input.userId, ...(payer.kind === 'user' ? [payer.userId] : [])])].sort();
+    for (const userId of userIds) await lockPayer(tx, { kind: 'user', userId });
+    if (payer.kind === 'org') await lockPayer(tx, payer);
+
+    const [live] = await tx
+      .select({ count: sql<number>`COUNT(*)` })
+      .from(pendingUploads)
+      .where(and(eq(pendingUploads.userId, input.userId), eq(pendingUploads.status, 'uploading'), gt(pendingUploads.expiresAt, now)));
+    if (!canStartUpload(Number(live?.count ?? 0), input.maxConcurrentUploads)) return { ok: false, reason: 'too_many_uploads' };
+
+    const fits = fitsBesideReservations({
+      quotaBytes: input.quotaBytes,
+      usedBytes: await usedBytesInTx(tx, payer),
+      reservedBytes: await reservedUploadBytes(payer, now, tx),
+      fileSize: input.fileSize,
+    });
+    if (!fits) return { ok: false, reason: 'no_space' };
+
+    const [row] = await tx.insert(pendingUploads).values({
+      id: input.id,
+      userId: input.userId,
+      fileSize: input.fileSize,
+      filename: input.filename,
+      mimeType: input.mimeType,
+      target: input.target,
+      scopedTokenId: input.scopedTokenId,
+      payerUserId: payer.kind === 'user' ? payer.userId : null,
+      payerOrgId: payer.kind === 'org' ? payer.orgId : null,
+      createdAt: now,
+      expiresAt: multipartExpiresAt(now.getTime(), now.getTime()),
+    }).returning();
+    const upload = asMultipart(row);
+    if (!upload) throw new Error('A multipart reservation was stored without its target');
+    return { ok: true, upload };
+  });
+}
+
+/** An unexpired multipart upload. With `userId`, only that user's. */
+export async function findMultipartUpload(id: string, userId?: string, now: Date = new Date()): Promise<MultipartUpload | null> {
+  const [row] = await db.select().from(pendingUploads).where(and(
+    eq(pendingUploads.id, id),
+    ...(userId === undefined ? [] : [eq(pendingUploads.userId, userId)]),
+    gt(pendingUploads.expiresAt, now),
+  )).limit(1);
+  return asMultipart(row);
+}
+
+/** The same, locked until the transaction ends. */
+export async function lockMultipartUpload(tx: DrizzleTx, id: string): Promise<MultipartUpload | null> {
+  const [row] = await tx.select().from(pendingUploads).where(eq(pendingUploads.id, id)).for('update');
+  return asMultipart(row);
+}
+
+export async function setStorageUploadId(id: string, storageUploadId: string): Promise<void> {
+  await db.update(pendingUploads).set({ storageUploadId }).where(eq(pendingUploads.id, id));
+}
+
+/** The client is still sending: move the expiry on. False once it is no longer uploading. */
+export async function touchMultipartUpload(upload: MultipartUpload, now: Date = new Date()): Promise<boolean> {
+  const moved = await db.update(pendingUploads)
+    .set({ expiresAt: multipartExpiresAt(upload.createdAt.getTime(), now.getTime()) })
+    .where(and(eq(pendingUploads.id, upload.id), eq(pendingUploads.status, 'uploading')));
+  return (moved.rowCount ?? 0) > 0;
+}
+
+/** uploading → verifying. False when it was cancelled, or had already moved on. */
+export async function markMultipartVerifying(id: string, now: Date = new Date()): Promise<boolean> {
+  const moved = await db.update(pendingUploads)
+    .set({ status: 'verifying', heartbeatAt: now, expiresAt: new Date(now.getTime() + MULTIPART_VERIFY_MS) })
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'uploading')));
+  return (moved.rowCount ?? 0) > 0;
+}
+
+/** Remember what one read of the file told, so a retry doesn't read it again. */
+export async function recordVerifiedContent(id: string, content: { contentHash: string; detectedMimeType: string }): Promise<void> {
+  await db.update(pendingUploads).set(content).where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+}
+
+export async function beatMultipartVerification(id: string, now: Date = new Date()): Promise<void> {
+  await db.update(pendingUploads).set({ heartbeatAt: now }).where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+}
+
+/** verifying → failed, with what to tell the uploader. */
+export async function failMultipartUpload(id: string, error: string, now: Date = new Date()): Promise<void> {
+  await db.update(pendingUploads)
+    .set({ status: 'failed', error, expiresAt: new Date(now.getTime() + MULTIPART_OUTCOME_MS) })
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+}
+
+/** verifying → done, in the transaction that creates the result. */
+export async function completeMultipartUploadInTx(tx: DrizzleTx, id: string, resultId: string, now: Date = new Date()): Promise<void> {
+  await tx.update(pendingUploads)
+    .set({ status: 'done', resultId, expiresAt: new Date(now.getTime() + MULTIPART_OUTCOME_MS) })
+    .where(eq(pendingUploads.id, id));
+}
+
+/**
+ * Take an upload out of use before its bytes are removed. The row stays, expired,
+ * so the sweep finishes the removal if this process doesn't. Waits for a
+ * finalization in progress, and returns what the upload had become when it was
+ * too late to cancel.
+ */
+export async function cancelMultipartUpload(id: string, userId: string, now: Date = new Date()): Promise<
+  { cancelled: true; upload: MultipartUpload } | { cancelled: false; upload: MultipartUpload | null }
+> {
+  return db.transaction(async (tx) => {
+    const upload = await lockMultipartUpload(tx, id);
+    if (!upload || upload.userId !== userId) return { cancelled: false, upload: null };
+    if (upload.status === 'done') return { cancelled: false, upload };
+    await tx.update(pendingUploads).set({ status: 'failed', error: 'Upload cancelled', expiresAt: now }).where(eq(pendingUploads.id, id));
+    return { cancelled: true, upload };
+  });
+}
+
+/** Expired multipart uploads: their bytes have to go before their rows. */
+export async function listExpiredMultipartUploads(now: Date, limit: number): Promise<MultipartUpload[]> {
+  const rows = await db.select().from(pendingUploads)
+    .where(and(isNotNull(pendingUploads.target), lt(pendingUploads.expiresAt, now)))
+    .orderBy(pendingUploads.expiresAt)
+    .limit(limit);
+  return rows.flatMap((row) => asMultipart(row) ?? []);
+}
+
+/** Remove an expired row, unless it came back to life since it was read. */
+export async function deleteExpiredMultipartUpload(id: string, now: Date): Promise<boolean> {
+  const removed = await db.delete(pendingUploads).where(and(eq(pendingUploads.id, id), or(lt(pendingUploads.expiresAt, now), eq(pendingUploads.expiresAt, now))));
+  return (removed.rowCount ?? 0) > 0;
+}
+
+export async function deleteMultipartUpload(id: string): Promise<void> {
+  await db.delete(pendingUploads).where(eq(pendingUploads.id, id));
+}
+
+/** Which of these upload ids still have an unexpired row. */
+export async function liveUploadIds(ids: readonly string[], now: Date = new Date()): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await db.select({ id: pendingUploads.id }).from(pendingUploads)
+    .where(and(inArray(pendingUploads.id, [...ids]), gt(pendingUploads.expiresAt, now)));
+  return new Set(rows.map((row) => row.id));
+}
+
+/**
+ * Verifying uploads no queue or worker has been heard from about since
+ * `silentSince`, claimed by moving their heartbeat so each is taken once.
+ */
+export async function claimSilentVerifications(silentSince: Date, now: Date = new Date()): Promise<string[]> {
+  const claimed = await db.update(pendingUploads)
+    .set({ heartbeatAt: now })
+    .where(and(
+      eq(pendingUploads.status, 'verifying'),
+      gt(pendingUploads.expiresAt, now),
+      or(isNull(pendingUploads.heartbeatAt), lt(pendingUploads.heartbeatAt, silentSince)),
+    ))
+    .returning({ id: pendingUploads.id });
+  return claimed.map((row) => row.id);
+}

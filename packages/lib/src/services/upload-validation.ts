@@ -126,7 +126,11 @@ export function canClaimExistingObject(args: {
  *  - `ownedByCaller` — an existing `files` row was created by this caller (e.g. a
  *    re-link of their own file after the page was deleted but before reap); OR
  *  - `callerAlreadyReferences` — a page in the caller's drive already points at
- *    the hash (legitimate dedup).
+ *    the hash (legitimate dedup); OR
+ *  - `serverHashedCallersBytes` — the caller really sent these bytes: the server
+ *    read them from this upload's own staging object and computed the hash
+ *    itself. A hash alone never gets here. Set ONLY by the multipart
+ *    verification job's finalizer, never from anything a client claims.
  *
  * Any other case is a caller trying to link bytes they never uploaded and is
  * rejected (the transaction rolls back). This replaces the earlier
@@ -136,8 +140,9 @@ export function canLinkExistingFileRow(args: {
   fileWasInserted: boolean;
   ownedByCaller: boolean;
   callerAlreadyReferences: boolean;
+  serverHashedCallersBytes?: boolean;
 }): boolean {
-  return args.fileWasInserted || args.ownedByCaller || args.callerAlreadyReferences;
+  return args.fileWasInserted || args.ownedByCaller || args.callerAlreadyReferences || args.serverHashedCallersBytes === true;
 }
 
 export function buildPresignParams(

@@ -1,0 +1,203 @@
+/**
+ * Multipart upload rows against a real Postgres: what only the database can show, which is that
+ * two uploads started at once can't both take the last slot or the last space, and that each
+ * step moves a row on once.
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createId } from '@paralleldrive/cuid2';
+import { db } from '@pagespace/db/db';
+import { eq, inArray } from '@pagespace/db/operators';
+import { users } from '@pagespace/db/schema/auth';
+import { organizations } from '@pagespace/db/schema/organizations';
+import { pendingUploads } from '@pagespace/db/schema/storage';
+import { factories } from '@pagespace/db/test/factories';
+import {
+  cancelMultipartUpload,
+  claimSilentVerifications,
+  completeMultipartUploadInTx,
+  deleteExpiredMultipartUpload,
+  failMultipartUpload,
+  findMultipartUpload,
+  listExpiredMultipartUploads,
+  liveUploadIds,
+  markMultipartVerifying,
+  recordVerifiedContent,
+  reserveMultipartUpload,
+  reservedUploadBytes,
+  touchMultipartUpload,
+} from '../multipart-uploads';
+import { pendingUploadsRepository } from '../pending-uploads';
+
+const HOUR = 60 * 60 * 1000;
+let userIds: string[] = [];
+let userId: string;
+
+beforeEach(async () => {
+  userId = (await factories.createUser()).id;
+  userIds = [userId];
+});
+afterEach(async () => {
+  await db.delete(users).where(inArray(users.id, userIds));
+});
+
+const reserve = (over: Partial<Parameters<typeof reserveMultipartUpload>[0]> = {}) => reserveMultipartUpload({
+  id: createId(),
+  userId,
+  fileSize: 100,
+  filename: 'video.mp4',
+  mimeType: 'video/mp4',
+  target: { type: 'conversation', conversationId: 'c1' },
+  scopedTokenId: null,
+  payer: { kind: 'user', userId: over.userId ?? userId },
+  quotaBytes: 1000,
+  maxConcurrentUploads: 3,
+  ...over,
+});
+
+async function started(over: Parameters<typeof reserve>[0] = {}) {
+  const reserved = await reserve(over);
+  if (!reserved.ok) throw new Error(reserved.reason);
+  return reserved.upload;
+}
+
+const row = async (id: string) => (await db.select().from(pendingUploads).where(eq(pendingUploads.id, id)))[0];
+
+describe('reserving', () => {
+  it('of many uploads started at once, starts only as many as there are slots', async () => {
+    const results = await Promise.all(Array.from({ length: 8 }, () => reserve()));
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.filter((r) => !r.ok && r.reason === 'too_many_uploads')).toHaveLength(5);
+  });
+
+  it('of many uploads started at once, starts only as many as there is space for', async () => {
+    const results = await Promise.all(Array.from({ length: 6 }, () => reserve({ fileSize: 400, maxConcurrentUploads: 50 })));
+    expect(results.filter((r) => r.ok)).toHaveLength(2);
+    expect(results.filter((r) => !r.ok && r.reason === 'no_space')).toHaveLength(4);
+  });
+
+  it('counts what is stored, and takes the payer\'s space when someone else uploads', async () => {
+    const payer = (await factories.createUser({ storageUsedBytes: 700 })).id;
+    userIds.push(payer);
+    const paidByOther = { payer: { kind: 'user', userId: payer } as const };
+
+    expect((await reserve({ ...paidByOther, fileSize: 301 })).ok).toBe(false);
+    expect((await reserve({ ...paidByOther, fileSize: 300 })).ok).toBe(true);
+    expect(await reservedUploadBytes({ kind: 'user', userId: payer })).toBe(300);
+    expect(await reservedUploadBytes({ kind: 'user', userId })).toBe(0);
+  });
+
+  it('members uploading into an org at once share its space', async () => {
+    const [org] = await db.insert(organizations).values({ name: 'Northwind', slug: `northwind-${createId()}`, ownerId: userId }).returning();
+    try {
+      const payer = { kind: 'org', orgId: org.id } as const;
+      const other = (await factories.createUser()).id;
+      userIds.push(other);
+      const results = await Promise.all(Array.from({ length: 6 }, (_, i) =>
+        reserve({ payer, userId: i % 2 ? other : userId, fileSize: 400, maxConcurrentUploads: 50 })));
+      expect(results.filter((r) => r.ok)).toHaveLength(2);
+      expect(await reservedUploadBytes(payer)).toBe(800);
+    } finally {
+      await db.delete(organizations).where(eq(organizations.id, org.id));
+    }
+  });
+
+  it('two people uploading into each other\'s drives at once do not lock each other out', async () => {
+    const other = (await factories.createUser()).id;
+    userIds.push(other);
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) =>
+      i % 2 ? reserve({ maxConcurrentUploads: 50, fileSize: 1, payer: { kind: 'user', userId: other } })
+        : reserve({ userId: other, maxConcurrentUploads: 50, fileSize: 1, payer: { kind: 'user', userId } })));
+    expect(results.every((r) => r.ok)).toBe(true);
+  });
+
+  it('a file being checked keeps its space but frees its slot, for small uploads too', async () => {
+    const upload = await started({ maxConcurrentUploads: 1 });
+    expect((await reserve({ maxConcurrentUploads: 1 })).ok).toBe(false);
+    await markMultipartVerifying(upload.id);
+
+    expect(await reservedUploadBytes({ kind: 'user', userId })).toBe(100);
+    expect(await pendingUploadsRepository.reserveIfUnderLimit({ id: createId(), userId, fileSize: 1, maxConcurrentUploads: 1, now: new Date() })).toBe(true);
+  });
+
+  it('an expired upload holds neither', async () => {
+    await started({ now: new Date(Date.now() - 25 * HOUR), fileSize: 1000 });
+    expect((await reserve({ fileSize: 1000, maxConcurrentUploads: 1 })).ok).toBe(true);
+  });
+});
+
+describe('the steps', () => {
+  it('is found only by its owner, and not once expired', async () => {
+    const upload = await started();
+    expect((await findMultipartUpload(upload.id, userId))?.id).toBe(upload.id);
+    expect(await findMultipartUpload(upload.id, 'someone-else')).toBeNull();
+    expect(await findMultipartUpload(upload.id, userId, new Date(Date.now() + 25 * HOUR))).toBeNull();
+  });
+
+  it('activity moves the expiry on, until the week is over', async () => {
+    const upload = await started();
+    const at = (hours: number) => new Date(upload.createdAt.getTime() + hours * HOUR);
+    await touchMultipartUpload(upload, at(20));
+    expect((await row(upload.id)).expiresAt).toEqual(at(44));
+    await touchMultipartUpload(upload, at(160));
+    expect((await row(upload.id)).expiresAt).toEqual(at(168));
+  });
+
+  it('only the first of two finishes moves it on, and no part can be added after', async () => {
+    const upload = await started();
+    expect((await Promise.all([markMultipartVerifying(upload.id), markMultipartVerifying(upload.id)])).sort()).toEqual([false, true]);
+    expect(await touchMultipartUpload(upload)).toBe(false);
+  });
+
+  it('keeps its first outcome', async () => {
+    const upload = await started();
+    await markMultipartVerifying(upload.id);
+    await recordVerifiedContent(upload.id, { contentHash: 'a'.repeat(64), detectedMimeType: 'video/mp4' });
+    await db.transaction((tx) => completeMultipartUploadInTx(tx, upload.id, 'page-1'));
+
+    await failMultipartUpload(upload.id, 'too late');
+    expect(await cancelMultipartUpload(upload.id, userId)).toMatchObject({ cancelled: false, upload: { status: 'done' } });
+    expect(await row(upload.id)).toMatchObject({ status: 'done', resultId: 'page-1', error: null });
+  });
+
+  it('a cancel is the owner\'s alone, and leaves an expired row for the sweep', async () => {
+    const upload = await started();
+    expect(await cancelMultipartUpload(upload.id, 'someone-else')).toEqual({ cancelled: false, upload: null });
+    expect((await row(upload.id)).status).toBe('uploading');
+
+    expect((await cancelMultipartUpload(upload.id, userId)).cancelled).toBe(true);
+    expect(await findMultipartUpload(upload.id)).toBeNull();
+    expect(await markMultipartVerifying(upload.id)).toBe(false);
+    expect(await reservedUploadBytes({ kind: 'user', userId })).toBe(0);
+    expect((await listExpiredMultipartUploads(new Date(Date.now() + 1), 1000)).map((u) => u.id)).toContain(upload.id);
+  });
+});
+
+describe('looking after them', () => {
+  it('a check nobody works on is claimed by one process only', async () => {
+    const upload = await started();
+    await markMultipartVerifying(upload.id, new Date(Date.now() - HOUR));
+    const claims = await Promise.all(Array.from({ length: 4 }, () => claimSilentVerifications(new Date(Date.now() - HOUR / 2))));
+    expect(claims.flat().filter((id) => id === upload.id)).toHaveLength(1);
+  });
+
+  it('a check with a recent heartbeat is left alone', async () => {
+    const upload = await started();
+    await markMultipartVerifying(upload.id);
+    expect(await claimSilentVerifications(new Date(Date.now() - HOUR))).not.toContain(upload.id);
+  });
+
+  it('the small-upload reaper leaves its row, whose parts have to go first', async () => {
+    const upload = await started({ now: new Date(Date.now() - 48 * HOUR) });
+    await pendingUploadsRepository.deleteExpired(new Date());
+    expect(await row(upload.id)).toBeDefined();
+
+    expect(await deleteExpiredMultipartUpload(upload.id, new Date())).toBe(true);
+    expect(await row(upload.id)).toBeUndefined();
+  });
+
+  it('a live row is neither deleted as expired nor called dead', async () => {
+    const upload = await started();
+    expect(await deleteExpiredMultipartUpload(upload.id, new Date())).toBe(false);
+    expect(await liveUploadIds([upload.id, 'unknown'])).toEqual(new Set([upload.id]));
+  });
+});

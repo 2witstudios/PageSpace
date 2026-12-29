@@ -82,7 +82,8 @@
     "apps/processor": {
       "entry": [
         "src/server.ts",
-        "src/services/*-{reader,renderer}-child.ts"
+        "src/services/*-{reader,renderer}-child.ts",
+        "src/__tests__/large-files/measure.ts"
       ],
       "project": [
         "src/**/*.ts"

@@ -1,6 +1,9 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { usesMultipart } from '@pagespace/lib/services/multipart-upload-core';
 import { computeContentHash } from './content-hash';
+import { refusalStatus, uploadInParts } from './multipart-client';
 import { uploadToTigris } from './orchestrator';
+import { isUploadCancelled, withUploadToast, type UploadOptions } from './upload-progress';
 
 /**
  * Client-side per-file orchestration for direct-to-S3 attachment uploads:
@@ -19,7 +22,7 @@ export interface UploadedAttachment {
 
 export type UploadAttachmentResult =
   | { ok: true; attachment: UploadedAttachment }
-  | { ok: false; errorMessage: string };
+  | { ok: false; errorMessage: string; cancelled?: true };
 
 /** Pure: map an upload endpoint's HTTP status (+ server error) to a toast string. */
 export function attachmentUploadErrorMessage(status: number, error?: string): string {
@@ -48,9 +51,40 @@ async function cancel(baseUrl: string, jobId: string): Promise<void> {
   }
 }
 
-export async function uploadAttachment(baseUrl: string, file: File): Promise<UploadAttachmentResult> {
-  const mimeType = file.type || 'application/octet-stream';
+/** Upload one attachment, with a toast that shows its progress and can cancel it. */
+export function uploadAttachment(baseUrl: string, file: File): Promise<UploadAttachmentResult> {
   const filename = file.name || 'Untitled';
+  return withUploadToast(filename, (options) =>
+    usesMultipart(file.size) ? uploadLargeAttachment(baseUrl, file, filename, options) : uploadSmallAttachment(baseUrl, file, filename, options),
+  );
+}
+
+const CANCELLED: UploadAttachmentResult = { ok: false, errorMessage: 'Upload cancelled', cancelled: true };
+
+async function uploadLargeAttachment(baseUrl: string, file: File, filename: string, options: UploadOptions): Promise<UploadAttachmentResult> {
+  try {
+    const result = await uploadInParts({
+      startUrl: `${baseUrl}/multipart/start`,
+      filename,
+      mimeType: file.type || 'application/octet-stream',
+      file,
+    }, options);
+    return { ok: true, attachment: result.file as UploadedAttachment };
+  } catch (err) {
+    if (isUploadCancelled(err)) return CANCELLED;
+    const message = err instanceof Error && err.message ? err.message : 'Upload failed';
+    const status = refusalStatus(err);
+    return { ok: false, errorMessage: status === null ? message : attachmentUploadErrorMessage(status, message) };
+  }
+}
+
+async function uploadSmallAttachment(
+  baseUrl: string,
+  file: File,
+  filename: string,
+  { onProgress, signal }: UploadOptions,
+): Promise<UploadAttachmentResult> {
+  const mimeType = file.type || 'application/octet-stream';
   const fileSize = file.size;
 
   // Hash the bytes before any slot is reserved. A WebCrypto failure here must NOT
@@ -87,7 +121,7 @@ export async function uploadAttachment(baseUrl: string, file: File): Promise<Upl
   try {
     if (!presign.alreadyExists) {
       if (!presign.url) throw new Error('Presign response missing upload URL');
-      await uploadToTigris(presign.url, file);
+      await uploadToTigris(presign.url, file, (percent) => onProgress?.({ phase: 'uploading', percent }), signal);
     }
 
     const completeRes = await fetchWithAuth(`${baseUrl}/complete`, {
@@ -109,6 +143,7 @@ export async function uploadAttachment(baseUrl: string, file: File): Promise<Upl
     return { ok: true, attachment: completed.file };
   } catch (err) {
     await cancel(baseUrl, jobId);
+    if (isUploadCancelled(err)) return CANCELLED;
     // Surface the real cause (e.g. uploadToTigris's "Upload failed with status 403"
     // on an expired presigned URL) instead of a blanket message.
     return { ok: false, errorMessage: err instanceof Error && err.message ? err.message : 'Upload failed' };

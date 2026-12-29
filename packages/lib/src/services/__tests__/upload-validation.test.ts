@@ -238,6 +238,11 @@ describe('canClaimExistingObject (H3 — presign dedup fast-path gate)', () => {
 
   it('decision is independent of the hash value (a known hash is never sufficient on its own)', () => {
     expect(canClaimExistingObject({ contentHash: 'f'.repeat(64), callerAlreadyReferences: false })).toBe(false);
+    expect(canLinkExistingFileRow({ fileWasInserted: false, ownedByCaller: false, callerAlreadyReferences: false, serverHashedCallersBytes: false })).toBe(false);
+  });
+
+  it('allows a file another tenant stored first once the server has hashed this caller\'s own copy of it', () => {
+    expect(canLinkExistingFileRow({ fileWasInserted: false, ownedByCaller: false, callerAlreadyReferences: false, serverHashedCallersBytes: true })).toBe(true);
   });
 });
 
@@ -256,5 +261,10 @@ describe('canLinkExistingFileRow (H3 — atomic /complete link gate)', () => {
 
   it('denies linking a files row owned by another tenant the caller does not reference (the claim / TOCTOU)', () => {
     expect(canLinkExistingFileRow({ fileWasInserted: false, ownedByCaller: false, callerAlreadyReferences: false })).toBe(false);
+    expect(canLinkExistingFileRow({ fileWasInserted: false, ownedByCaller: false, callerAlreadyReferences: false, serverHashedCallersBytes: false })).toBe(false);
+  });
+
+  it('allows a file another tenant stored first once the server has hashed this caller\'s own copy of it', () => {
+    expect(canLinkExistingFileRow({ fileWasInserted: false, ownedByCaller: false, callerAlreadyReferences: false, serverHashedCallersBytes: true })).toBe(true);
   });
 });

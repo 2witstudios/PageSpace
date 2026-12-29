@@ -16,7 +16,8 @@ export type { FileRecordInput };
 
 // The transaction executor type (also satisfied by `db`), so the link helper can
 // run on the same transactional client as the file-row insert.
-type Executor = Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db;
+type DrizzleTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Executor = DrizzleTx | typeof db;
 
 async function linkOnExecutor(
   tx: Executor,
@@ -66,27 +67,31 @@ export interface SaveFileRecordAndLinkInput {
  * skipped by a transient linkage failure that left an orphaned, uncharged row.
  */
 async function saveFileRecordAndLink(input: SaveFileRecordAndLinkInput): Promise<{ inserted: boolean }> {
+  return db.transaction((tx) => saveFileRecordAndLinkInTx(tx, input));
+}
+
+/** The same, in the caller's transaction. */
+async function saveFileRecordAndLinkInTx(tx: DrizzleTx, input: SaveFileRecordAndLinkInput): Promise<{ inserted: boolean }> {
   const { fileRecord, target, userId } = input;
-  return db.transaction(async (tx) => {
-    const insertedRows = await tx
-      .insert(files)
-      .values(fileRecord)
-      .onConflictDoNothing()
-      .returning({ id: files.id });
+  const insertedRows = await tx
+    .insert(files)
+    .values(fileRecord)
+    .onConflictDoNothing()
+    .returning({ id: files.id });
 
-    const inserted = insertedRows.length > 0;
-    if (!inserted) {
-      const existing = await tx.query.files.findFirst({ where: eq(files.id, fileRecord.id) });
-      if (!existing) {
-        throw new Error('Failed to load existing file metadata');
-      }
+  const inserted = insertedRows.length > 0;
+  if (!inserted) {
+    const existing = await tx.query.files.findFirst({ where: eq(files.id, fileRecord.id) });
+    if (!existing) {
+      throw new Error('Failed to load existing file metadata');
     }
+  }
 
-    await linkOnExecutor(tx, target, fileRecord.id, userId);
-    return { inserted };
-  });
+  await linkOnExecutor(tx, target, fileRecord.id, userId);
+  return { inserted };
 }
 
 export const attachmentUploadRepository = {
   saveFileRecordAndLink,
+  saveFileRecordAndLinkInTx,
 };

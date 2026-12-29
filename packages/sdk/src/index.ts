@@ -292,7 +292,17 @@ export {
 export type { CallSpendDecision, ConsumerWalletView, MyWallets } from './operations/wallets.js';
 
 // Uploads — the two API legs of a direct-to-storage upload, plus the slot release.
-export { cancelUpload, completeUpload, needsUpload, presignUpload } from './operations/uploads.js';
+export {
+  cancelMultipartUpload,
+  cancelUpload,
+  completeUpload,
+  finishMultipartUpload,
+  getMultipartUploadStatus,
+  needsUpload,
+  presignUpload,
+  signUploadParts,
+  startMultipartUpload,
+} from './operations/uploads.js';
 export type { PresignFastPath, PresignPutTarget, PresignResult, UploadedFilePage } from './operations/uploads.js';
 
 // `uploadFile` composes presign -> PUT -> complete, including the binary leg
@@ -313,6 +323,8 @@ export type {
   UploadFileOptions,
   UploadFileResult,
 } from './uploads/upload-file.js';
+export { LargeUploadError, MULTIPART_THRESHOLD_BYTES } from './uploads/upload-large-file.js';
+export type { UploadProgress } from './uploads/upload-large-file.js';
 
 
 // Transport primitive types needed to declare custom operations. buildRequest/

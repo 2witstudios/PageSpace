@@ -6,6 +6,9 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **`files upload` handles large files.** It reads the file from disk as it sends it, sends files
+  above 64 MB in parts, retries a part that fails, and prints how far it is.
+
 - **`pages read-details` no longer prints a message count.** A page response no longer carries its
   chat history.
 

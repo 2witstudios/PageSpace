@@ -2,6 +2,7 @@ import { toPersonalSubscriptionTier } from '../billing/subscription-tiers';
 import { getStorageConfigFromSubscription, STORAGE_TIERS, type SubscriptionTier } from './subscription-utils';
 import { storageRepository, type DrizzleTx } from './storage-repository';
 import { reserveUploadSlot } from './pending-uploads';
+import { reservedUploadBytes } from './multipart-uploads';
 import { getAdvisoryLockPool } from '@pagespace/db/db';
 import { throwIfLockLost, withAdvisoryLock, type AdvisoryLockPool } from '@pagespace/db/advisory-lock';
 import { payerForDrive, type BillingPayer, type DriveBillingFacts } from '../billing/sandbox-payer';
@@ -245,14 +246,17 @@ export async function resolveUploadQuotaTarget(
 
 /**
  * The upload quota check against an already-resolved target: the tier's per-file limit, the
- * bytes left, then the payer's file count. Re-reads neither the payer nor the usage.
+ * bytes left beside what the payer's large uploads in progress will take, then its file count.
+ * Re-reads neither the payer nor the usage.
  */
 export async function checkUploadQuotaTarget(
   target: UploadQuotaTarget | null,
   fileSize: number,
 ): Promise<StorageCheckResult<AnyStorageQuota>> {
   if (!target) return { allowed: false, reason: 'User not found' };
-  const { payer, quota } = target;
+  const { payer } = target;
+  const reserved = await reservedUploadBytes(payer);
+  const quota = reserved > 0 ? { ...target.quota, availableBytes: Math.max(0, target.quota.availableBytes - reserved) } : target.quota;
   const bytes = decideStorageBytes({ quota, fileSize });
   if (!bytes.allowed) return bytes;
 
@@ -285,10 +289,12 @@ export async function chargeStorageForStore(
   driveId: string | null | undefined,
   deltaBytes: number,
   context: { pageId?: string; eventType?: 'upload' | 'delete' | 'update' | 'reconcile' },
+  /** Charges in the caller's transaction, so the store and its charge land together. */
+  existingTx?: DrizzleTx,
 ): Promise<BillingPayer | null> {
   const payer = await resolveUploadPayer(userId, driveId);
   if (payer?.kind === 'user') {
-    await updateStorageUsage(payer.userId, deltaBytes, { ...context, driveId: driveId ?? undefined });
+    await updateStorageUsage(payer.userId, deltaBytes, { ...context, driveId: driveId ?? undefined }, existingTx);
   }
   return payer;
 }

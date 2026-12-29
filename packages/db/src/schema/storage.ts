@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, bigint, integer, index, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, bigint, integer, index, jsonb, primaryKey } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { drives, pages } from './core';
 import { users } from './auth';
@@ -58,6 +58,27 @@ export const fileConversations = pgTable('file_conversations', {
   conversationIdx: index('file_conversations_conversation_id_idx').on(table.conversationId),
 }));
 
+/** What a multipart upload becomes once its bytes are checked. */
+export type PendingUploadTarget =
+  | {
+      type: 'drive';
+      driveId: string;
+      title: string;
+      parentId: string | null;
+      position: 'before' | 'after' | null;
+      afterNodeId: string | null;
+    }
+  /** A channel attachment. */
+  | { type: 'page'; pageId: string; driveId: string }
+  /** A DM attachment. */
+  | { type: 'conversation'; conversationId: string };
+
+/**
+ * uploading: the client is sending parts. verifying: every part is in storage and
+ * the processor is checking the file. The other two are final.
+ */
+export type PendingUploadStatus = 'uploading' | 'verifying' | 'done' | 'failed';
+
 /**
  * One row per presign-reserved in-flight upload (#2154). Replaces the old
  * users.activeUploads counter: the per-user concurrent-upload limit is derived
@@ -65,6 +86,12 @@ export const fileConversations = pgTable('file_conversations', {
  * between presign and complete can never leak a permanent +1 — an orphaned row
  * simply expires. Rows are deleted at complete/cancel/stale-sweep; expired
  * leftovers are reaped by the sweep-expired cron.
+ *
+ * A multipart upload (a large file) also keeps ALL its state here, so it survives
+ * a web restart: `target` is set on those rows and null on single-PUT ones. Its
+ * row outlives the upload for a day, for the client to read the outcome, and is
+ * only removed once its parts are gone from storage: the row holds the upload ID
+ * they can be removed by.
  */
 export const pendingUploads = pgTable('pending_uploads', {
   /** The semaphore slot id (jobId) issued at presign. */
@@ -75,11 +102,34 @@ export const pendingUploads = pgTable('pending_uploads', {
   fileSize: bigint('fileSize', { mode: 'number' }).notNull(),
   createdAt: timestamp('createdAt', { mode: 'date' }).defaultNow().notNull(),
   expiresAt: timestamp('expiresAt', { mode: 'date' }).notNull(),
+  status: text('status').$type<PendingUploadStatus>().default('uploading').notNull(),
+  target: jsonb('target').$type<PendingUploadTarget>(),
+  /** Storage's ID for the multipart upload; null until storage has issued it. */
+  storageUploadId: text('storageUploadId'),
+  filename: text('filename'),
+  mimeType: text('mimeType'),
+  /** The drive-scoped token that started the upload: its own role is checked again, not only its owner's. */
+  scopedTokenId: text('scopedTokenId'),
+  /** Who the bytes will bill, so live reservations can be summed per payer. Exactly one is set. */
+  payerUserId: text('payerUserId'),
+  payerOrgId: text('payerOrgId'),
+  /** Set by the processor once it has read the file through, so a retry doesn't read it again. */
+  contentHash: text('contentHash'),
+  detectedMimeType: text('detectedMimeType'),
+  /** While verifying: last sign of life from the queue or the worker. */
+  heartbeatAt: timestamp('heartbeatAt', { mode: 'date' }),
+  /** done: the page created, or the file attached. */
+  resultId: text('resultId'),
+  /** failed: a message for the uploader. */
+  error: text('error'),
 }, (table) => ({
   // Live-count query: WHERE userId = ? AND expiresAt > now()
   userExpiryIdx: index('pending_uploads_user_expires_idx').on(table.userId, table.expiresAt),
   // TTL sweep: DELETE WHERE expiresAt < now()
   expiryIdx: index('pending_uploads_expires_idx').on(table.expiresAt),
+  // Reserved bytes per payer: WHERE payerX = ? AND expiresAt > now()
+  payerUserIdx: index('pending_uploads_payer_user_idx').on(table.payerUserId),
+  payerOrgIdx: index('pending_uploads_payer_org_idx').on(table.payerOrgId),
 }));
 
 export const pendingUploadsRelations = relations(pendingUploads, ({ one }) => ({

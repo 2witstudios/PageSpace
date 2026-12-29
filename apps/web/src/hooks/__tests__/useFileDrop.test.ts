@@ -105,7 +105,6 @@ describe('useFileDrop', () => {
 
       expect(result.current.isDraggingFiles).toBe(false);
       expect(result.current.isUploading).toBe(false);
-      expect(result.current.uploadProgress).toBe(0);
     });
   });
 
@@ -371,8 +370,8 @@ describe('useFileDrop', () => {
     });
   });
 
-  describe('upload progress tracking', () => {
-    it('given multiple file upload, should reset progress when finished', async () => {
+  describe('uploading state', () => {
+    it('given multiple file upload, should stop uploading when finished', async () => {
       const files = [
         createMockFile('file1.txt', 100),
         createMockFile('file2.txt', 100),
@@ -385,8 +384,6 @@ describe('useFileDrop', () => {
         await result.current.handleFileDrop(event);
       });
 
-      // After upload completes, progress should reset to 0
-      expect(result.current.uploadProgress).toBe(0);
       expect(result.current.isUploading).toBe(false);
     });
   });

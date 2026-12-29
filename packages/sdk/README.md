@@ -163,12 +163,17 @@ const { page, deduplicated } = await uploadFile(client, {
 });
 ```
 
+Files above 64 MB go up in parts, each retried on its own. Pass a `Blob` that reads from disk
+(`await openAsBlob(path)` in Node) and no more than a few parts are in memory at once;
+`onProgress` in the third argument reports the bytes sent. The call returns once the server has
+checked the file, and throws `LargeUploadError` if it refused it.
+
 Storage is a **global content-addressed namespace**, which produces two outcomes worth
 handling explicitly:
 
 - `deduplicated: true` — the caller already references these exact bytes, so no upload was
   needed. The page was still created. This is a success.
-- A **409 from presign** — the bytes exist globally but this caller has never referenced
+- A **409 from presign** (files up to 64 MB) — the bytes exist globally but this caller has never referenced
   them. That is the cross-tenant claim guard, not deduplication; possession has to be proven
   by uploading the original file under a caller that legitimately holds it.
 

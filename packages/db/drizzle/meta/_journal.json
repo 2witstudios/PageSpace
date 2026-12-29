@@ -2752,6 +2752,13 @@
       "when": 1798491278491,
       "tag": "0423_uneven_rumiko_fujikawa",
       "breakpoints": true
+    },
+    {
+      "idx": 393,
+      "version": "7",
+      "when": 1798518188655,
+      "tag": "0424_colossal_sunfire",
+      "breakpoints": true
     }
   ]
 }

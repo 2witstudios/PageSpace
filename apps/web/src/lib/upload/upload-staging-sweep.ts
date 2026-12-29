@@ -1,5 +1,10 @@
 import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { deleteExpiredMultipartUpload, listExpiredMultipartUploads, liveUploadIds } from '@pagespace/lib/services/multipart-uploads';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
+import { abortStorageUpload, listUnfinishedStorageUploads } from './multipart-storage';
+import { deleteStoredObject } from './s3-effects';
+import { buildUploadStagingKey } from './upload-staging';
 
 /**
  * Reclaim per-job upload objects nothing will ever read: a staging PUT that was
@@ -7,7 +12,8 @@ import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
  * left by a crash mid-verify. None of them is served.
  *
  * 24 hours is far beyond the 15-minute presign TTL plus the time /complete
- * takes, so an upload in flight is never touched.
+ * takes, so a single-PUT upload in flight is never touched. A multipart upload
+ * can take a week, so one whose `pending_uploads` row is live is always skipped.
  */
 const UPLOAD_STAGING_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const PREFIXES = ['uploads/staging/', 'uploads/verifying/'] as const;
@@ -18,6 +24,61 @@ const PREFIXES = ['uploads/staging/', 'uploads/verifying/'] as const;
  * this cap (1,000 pages = 1M objects) only stops a runaway loop.
  */
 const MAX_PAGES_PER_PREFIX = 1000;
+const STAGING_PREFIX = 'uploads/staging/';
+/** Expired multipart uploads removed by one run; the next takes the rest. */
+const MAX_EXPIRED_PER_RUN = 500;
+
+/** The upload a staging or holding key belongs to: `uploads/staging/<id>`, `uploads/verifying/<id>/<attempt>`. */
+const uploadIdOf = (key: string): string => key.split('/')[2] ?? '';
+
+/**
+ * Drop multipart uploads nobody finished, and rows whose outcome has been
+ * readable for a day. Storage bills the parts of an unfinished upload until it is
+ * aborted, and only the row knows its ID, so the row goes last.
+ *
+ * Then the leftovers no row knows of (their user was deleted, or a crash fell
+ * between storage and the database), where storage can list them.
+ */
+export async function sweepAbandonedMultipartUploads(now: Date = new Date()): Promise<number> {
+  let removed = 0;
+  let failed = 0;
+  const attempt = async (work: () => Promise<boolean>) => {
+    try {
+      if (await work()) removed += 1;
+    } catch (error) {
+      failed += 1;
+      loggers.system.warn('Could not remove an abandoned upload', { error: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
+  for (const upload of await listExpiredMultipartUploads(now, MAX_EXPIRED_PER_RUN)) {
+    await attempt(async () => {
+      const key = buildUploadStagingKey(upload.id);
+      if (upload.storageUploadId) await abortStorageUpload(key, upload.storageUploadId);
+      await deleteStoredObject(key);
+      return deleteExpiredMultipartUpload(upload.id, now);
+    });
+  }
+
+  let after: { key: string; storageUploadId: string } | undefined;
+  for (let page = 0; page < MAX_PAGES_PER_PREFIX; page++) {
+    const { uploads, next } = await listUnfinishedStorageUploads(STAGING_PREFIX, after);
+    const old = uploads.filter((upload) => upload.initiatedAt.getTime() < now.getTime() - UPLOAD_STAGING_MAX_AGE_MS);
+    const live = await liveUploadIds(old.map((upload) => uploadIdOf(upload.key)), now);
+    for (const upload of old) {
+      if (live.has(uploadIdOf(upload.key))) continue;
+      await attempt(async () => {
+        await abortStorageUpload(upload.key, upload.storageUploadId);
+        return true;
+      });
+    }
+    if (!next) break;
+    after = next;
+  }
+
+  if (failed > 0) throw new Error(`${failed} abandoned uploads were not removed (${removed} were)`);
+  return removed;
+}
 
 /**
  * Number of objects deleted. `DeleteObjects` reports per-object failures inside
@@ -36,9 +97,11 @@ export async function sweepStaleUploadStaging(now: Date = new Date()): Promise<n
     let continuationToken: string | undefined;
     for (let page = 0; page < MAX_PAGES_PER_PREFIX; page++) {
       const listed = await client.send(new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken }));
-      const stale = (listed.Contents ?? [])
+      const old = (listed.Contents ?? [])
         .filter((object) => object.Key?.startsWith(prefix) && object.LastModified && object.LastModified.getTime() < cutoff)
-        .map((object) => ({ Key: object.Key as string }));
+        .map((object) => object.Key as string);
+      const live = await liveUploadIds(old.map(uploadIdOf), now);
+      const stale = old.filter((key) => !live.has(uploadIdOf(key))).map((Key) => ({ Key }));
       if (stale.length > 0) {
         const result = await client.send(new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: stale, Quiet: true } }));
         const failed = result.Errors ?? [];

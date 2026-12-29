@@ -165,3 +165,97 @@ export const cancelUpload = defineOperation({
   requiredScope: 'drive',
   description: 'Release an upload slot reserved by a presign whose upload will not complete.',
 });
+
+/**
+ * Large files go up in parts instead, straight to storage:
+ *
+ *   uploads.startMultipart -> PUT each part -> uploads.finishMultipart -> poll uploads.multipartStatus
+ *
+ * No content hash is asked for: the server computes it from the bytes that
+ * arrived, and the page exists once `multipartStatus` says `done`. State is
+ * kept in the server's database, so any replica can serve any step.
+ */
+export const startMultipartUpload = defineOperation({
+  name: 'uploads.startMultipart',
+  method: 'POST',
+  path: '/api/upload/multipart/start',
+  inputSchema: z.strictObject({
+    driveId: z.string(),
+    filename: z.string(),
+    mimeType: z.string(),
+    fileSize: z.number(),
+    title: z.string().optional(),
+    parentId: z.string().nullish(),
+    position: z.enum(['before', 'after']).nullish(),
+    afterNodeId: z.string().nullish(),
+  }),
+  outputSchema: z.object({
+    jobId: z.string(),
+    /** Every part has this many bytes but the last, which has the rest. */
+    partSize: z.number(),
+    partCount: z.number(),
+    expiresAt: z.string(),
+  }),
+  requiredScope: 'drive',
+  description: 'Start uploading a large file into a drive in parts.',
+});
+
+/** Signed PUT targets for up to 100 parts, numbered from 1. The signature covers the part's exact length. */
+export const signUploadParts = defineOperation({
+  name: 'uploads.signParts',
+  method: 'POST',
+  path: '/api/upload/multipart/parts',
+  inputSchema: z.strictObject({
+    jobId: z.string(),
+    partNumbers: z.array(z.number()),
+    /** Also answer which parts storage already holds. */
+    includeReceived: z.boolean().optional(),
+  }),
+  outputSchema: z.object({
+    parts: z.array(z.object({ partNumber: z.number(), size: z.number(), url: z.string() })),
+    expiresAt: z.string(),
+    received: z.array(z.number()).optional(),
+  }),
+  requiredScope: 'drive',
+  description: 'Get signed PUT targets for parts of a large upload, and optionally which parts have arrived.',
+});
+
+const multipartStatusSchema = z.object({
+  status: z.enum(['uploading', 'verifying', 'done', 'failed']),
+  page: uploadedFilePageSchema.optional(),
+  contentHash: z.string().nullish(),
+  /** Why it failed. */
+  error: z.string().optional(),
+});
+
+/** Join the parts and have the file checked. A 409 means some parts have not arrived. Safe to repeat. */
+export const finishMultipartUpload = defineOperation({
+  name: 'uploads.finishMultipart',
+  method: 'POST',
+  path: '/api/upload/multipart/finish',
+  inputSchema: z.strictObject({ jobId: z.string() }),
+  outputSchema: multipartStatusSchema,
+  requiredScope: 'drive',
+  description: 'Finish a large upload once every part is sent. The page appears when the file has been checked.',
+});
+
+export const getMultipartUploadStatus = defineOperation({
+  name: 'uploads.multipartStatus',
+  method: 'GET',
+  path: '/api/upload/multipart/status',
+  inputSchema: z.strictObject({ jobId: z.string() }),
+  outputSchema: multipartStatusSchema,
+  requiredScope: 'drive',
+  description: 'How a large upload is doing, with its page once it is done.',
+});
+
+/** Drop a large upload and the parts it sent. */
+export const cancelMultipartUpload = defineOperation({
+  name: 'uploads.cancelMultipart',
+  method: 'POST',
+  path: '/api/upload/multipart/cancel',
+  inputSchema: z.strictObject({ jobId: z.string() }),
+  outputSchema: z.object({ success: z.literal(true) }),
+  requiredScope: 'drive',
+  description: 'Cancel a large upload that is not finished and remove the parts it sent.',
+});

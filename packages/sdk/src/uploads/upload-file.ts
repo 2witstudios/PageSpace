@@ -21,9 +21,12 @@
  *  - **A reserved slot must be released.** Every path that fails after presign
  *    calls `uploads.cancel`, or the slot counts against the caller's
  *    concurrent-upload limit until the server's stale-slot sweep.
+ *
+ * Files above 64 MB go up in parts instead (upload-large-file.ts), read a part
+ * at a time, so a `Blob` backed by a file on disk is never held in memory.
  */
 import type { z } from 'zod';
-import { isPermissionDeniedError } from '../errors.js';
+import { isNotFoundError, isPermissionDeniedError } from '../errors.js';
 import type { Operation } from '../registry/define.js';
 import {
   cancelUpload,
@@ -32,6 +35,7 @@ import {
   presignUpload,
   type UploadedFilePage,
 } from '../operations/uploads.js';
+import { MULTIPART_THRESHOLD_BYTES, startLargeUpload, uploadLargeFile, type UploadProgress } from './upload-large-file.js';
 
 /**
  * The single client capability this needs. Structural rather than the whole
@@ -89,6 +93,8 @@ export interface UploadFileOptions {
    * should be explicit rather than defaulted.
    */
   readonly allowInsecureStorageUrl?: boolean;
+  /** Called as parts of a large file arrive, and once when the server starts checking it. */
+  readonly onProgress?: (progress: UploadProgress) => void;
 }
 
 export interface UploadFileResult {
@@ -217,14 +223,15 @@ export async function computeContentHash(input: UploadBytes): Promise<string> {
 async function uploadBytes(
   url: string,
   bytes: Uint8Array,
-  mimeType: string,
+  /** Null for a part of a large file: its signature covers no type, and none may be sent. */
+  mimeType: string | null,
   doFetch: typeof fetch,
   allowInsecure: boolean,
 ): Promise<void> {
   assertSecureStorageUrl(url, allowInsecure);
   const response = await doFetch(url, {
     method: 'PUT',
-    headers: { 'Content-Type': mimeType },
+    headers: mimeType === null ? {} : { 'Content-Type': mimeType },
     body: bytes as unknown as BodyInit,
     // A presigned PUT is a single terminal request. A redirect would forward
     // the file bytes — and the signed headers — to a host the signature was
@@ -253,6 +260,20 @@ export async function uploadFile(
   options: UploadFileOptions = {},
 ): Promise<UploadFileResult> {
   const doFetch = options.fetch ?? fetch.bind(globalThis);
+  const size = input.bytes instanceof Blob ? input.bytes.size : input.bytes.byteLength;
+  if (size > MULTIPART_THRESHOLD_BYTES) {
+    const started = await startLargeUpload(client, input, size).catch((error: unknown) => {
+      // A server from before uploads in parts. If it is the drive that wasn't found, presign says so again.
+      if (isNotFoundError(error)) return null;
+      throw error;
+    });
+    if (started) {
+      return uploadLargeFile(client, input.bytes, size, started, {
+        put: (url, part) => uploadBytes(url, part, null, doFetch, options.allowInsecureStorageUrl ?? false),
+        onProgress: options.onProgress,
+      });
+    }
+  }
   const bytes = await toBytes(input.bytes);
   const contentHash = await computeContentHash(bytes);
 

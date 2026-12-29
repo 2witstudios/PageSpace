@@ -1,43 +1,24 @@
 import { NextResponse } from 'next/server';
-import { createId } from '@paralleldrive/cuid2';
-import { and, eq, isNull } from '@pagespace/db/operators';
+import { eq } from '@pagespace/db/operators';
 import { authenticateRequestWithOptions, isAuthError, checkMCPCreateScope, isScopedMCPAuth } from '@/lib/auth';
 import { db } from '@pagespace/db/db';
 import { pages } from '@pagespace/db/schema/core';
-import { files, filePages } from '@pagespace/db/schema/storage';
-import { PageType } from '@pagespace/lib/utils/enums';
 import { getUserDrivePermissions } from '@pagespace/lib/permissions/permissions';
 import { getAppDriveAccessLevel } from '@pagespace/lib/permissions/app-permissions';
 import { chargeStorageForStore, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
-import { buildS3Key, canLinkExistingFileRow } from '@pagespace/lib/services/upload-validation';
-import { auditRequest } from '@pagespace/lib/audit/audit-log';
+import { buildS3Key } from '@pagespace/lib/services/upload-validation';
 import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { contentBlockedResponse } from '@/lib/upload/content-blocked-response';
-import { getActorInfo, logFileActivity } from '@pagespace/lib/monitoring/activity-logger';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { enqueueProcessorJob } from '@/lib/upload/processor-effects';
+import { CrossTenantClaimError, createUploadedPageInTx, recordPageUpload } from '@/lib/upload/finalize-page-upload';
 import { digestStoredObject } from '@/lib/upload/s3-effects';
 import { promoteStagedUpload } from '@/lib/upload/promote-staged-upload';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
-
-// Thrown inside the completion transaction to roll it back when the caller is
-// trying to link a content-addressed blob they neither uploaded nor reference
-// (H3 cross-tenant claim). Caught by the route and mapped to a 409.
-class CrossTenantClaimError extends Error {
-  constructor() {
-    super('Cross-tenant file claim rejected');
-    this.name = 'CrossTenantClaimError';
-  }
-}
-
-// The transaction executor passed to db.transaction's callback — also satisfied
-// by `db` itself. resolveUploadPosition takes this so the sibling reads run on
-// the same transactional client as the insert.
-type Executor = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 interface CompleteRequestBody {
   jobId: string;
@@ -48,123 +29,6 @@ interface CompleteRequestBody {
   afterNodeId?: string | null;
   // contentHash / driveId / mimeType / fileSize are intentionally NOT read from
   // the body — they are taken from the presign-reserved slot (see getSlotMetadata).
-}
-
-/**
- * Resolve the fractional `position` for a newly uploaded page among its
- * siblings. Ported from the legacy multipart route so drop-between-nodes
- * ordering in the page tree survives the direct-to-S3 cutover. An unknown
- * afterNodeId or no position falls back to appending at the end of the list.
- *
- * Runs on the caller's transaction executor so the read and the subsequent
- * insert share one transaction (a stricter isolation level then serializes
- * concurrent inserts into the same sibling list; under READ COMMITTED two
- * simultaneous appends can still tie, which fractional ordering tolerates).
- */
-async function resolveUploadPosition(
-  tx: Executor,
-  parentId: string | null,
-  position: 'before' | 'after' | null | undefined,
-  afterNodeId: string | null | undefined,
-): Promise<number> {
-  const parentWhere = parentId ? eq(pages.parentId, parentId) : isNull(pages.parentId);
-  // Match the page tree, which only renders non-trashed siblings, so the
-  // fractional math is computed against the same set the user sees.
-  const siblingWhere = and(parentWhere, eq(pages.isTrashed, false));
-
-  // Common case (plain append): a single indexed lookup of the last sibling.
-  const appendToEnd = async (): Promise<number> => {
-    const lastPage = await tx.query.pages.findFirst({
-      where: siblingWhere,
-      orderBy: (p, { desc }) => [desc(p.position)],
-    });
-    return lastPage ? lastPage.position + 1 : 0;
-  };
-
-  if ((position !== 'before' && position !== 'after') || !afterNodeId) {
-    return appendToEnd();
-  }
-
-  // Resolve the target from the sibling set itself, so an afterNodeId that
-  // belongs to a different parent (or doesn't exist) falls back to appending
-  // rather than landing at an arbitrary position.
-  // eslint-disable-next-line no-restricted-syntax -- pre-existing unbounded findMany, not fixed by Phase 8 (PageSpace epic j44e35jwzlhr54fbmruk3k4i follow-up)
-  const siblings = await tx.query.pages.findMany({
-    where: siblingWhere,
-    orderBy: (p, { asc }) => [asc(p.position)],
-  });
-  const targetIndex = siblings.findIndex((s) => s.id === afterNodeId);
-  if (targetIndex === -1) return appendToEnd();
-
-  const target = siblings[targetIndex];
-
-  if (position === 'before') {
-    // Anchor below the target when it's the first sibling, so we don't collide
-    // with a first sibling sitting at position 0 ((0 + 0) / 2 === 0).
-    const prevPos = targetIndex > 0 ? siblings[targetIndex - 1].position : target.position - 1;
-    return (prevPos + target.position) / 2;
-  }
-
-  const nextSibling = siblings[targetIndex + 1];
-  const nextPos = nextSibling ? nextSibling.position : target.position + 2;
-  return (target.position + nextPos) / 2;
-}
-
-interface NewPageRecord {
-  id: string;
-  title: string;
-  type: (typeof PageType)[keyof typeof PageType];
-  content: string;
-  processingStatus: string;
-  position: number;
-  driveId: string;
-  parentId: string | null;
-  fileSize: number;
-  mimeType: string;
-  originalFileName: string;
-  filePath: string;
-  contentHash: string;
-  fileMetadata: Record<string, string | number | boolean | undefined>;
-  createdAt: Date;
-  updatedAt: Date;
-}
-
-function buildPageRecord(params: {
-  contentHash: string;
-  driveId: string;
-  title: string;
-  mimeType: string;
-  fileSize: number;
-  userId: string;
-  parentId?: string | null;
-  position: number;
-}): NewPageRecord {
-  return {
-    id: createId(),
-    title: params.title,
-    type: PageType.FILE,
-    content: '',
-    processingStatus: 'pending',
-    position: params.position,
-    driveId: params.driveId,
-    parentId: params.parentId ?? null,
-    fileSize: params.fileSize,
-    mimeType: params.mimeType,
-    originalFileName: params.title,
-    // Store the raw content hash — the processor reads filePath directly as the
-    // content hash (SELECT "filePath" as "contentHash"). The S3 key is derived
-    // from the hash at read time via buildS3Key / generatePresignedUrl.
-    filePath: params.contentHash,
-    contentHash: params.contentHash,
-    fileMetadata: {
-      uploadedAt: new Date().toISOString(),
-      uploadedBy: params.userId,
-      originalName: params.title,
-      contentHash: params.contentHash,
-    },
-    createdAt: new Date(),
-    updatedAt: new Date(),
-  };
 }
 
 export async function POST(request: Request) {
@@ -295,56 +159,20 @@ export async function POST(request: Request) {
   // dedup completes don't N-charge while the reaper only ever credits once.
   let fileWasInserted = false;
   try {
-    const result = await db.transaction(async (tx) => {
-      // H3 (race-proof): claim the content-addressed `files` row FIRST. The first
-      // completion to insert it owns the blob (createdBy). If a row already exists,
-      // linking is allowed only when the caller owns it or already references the
-      // hash — otherwise this is a cross-tenant claim (incl. a presign→complete
-      // race where another tenant created the object) and we roll back.
-      const insertedFiles = await tx
-        .insert(files)
-        .values({
-          id: contentHash,
-          driveId,
-          sizeBytes: fileSize,
-          mimeType,
-          storagePath: contentHash,
-          createdBy: userId,
-        })
-        .onConflictDoNothing()
-        .returning({ id: files.id });
-      const fileWasInsertedInTx = insertedFiles.length > 0;
-
-      let ownedByCaller = false;
-      if (!fileWasInsertedInTx) {
-        const existing = await tx.query.files.findFirst({
-          where: eq(files.id, contentHash),
-          columns: { createdBy: true },
-        });
-        ownedByCaller = existing?.createdBy === userId;
-      }
-
-      if (!canLinkExistingFileRow({ fileWasInserted: fileWasInsertedInTx, ownedByCaller, callerAlreadyReferences })) {
-        throw new CrossTenantClaimError();
-      }
-
-      // Compute position inside the transaction so the sibling read and the
-      // insert share one transactional snapshot.
-      const calculatedPosition = await resolveUploadPosition(tx, resolvedParentId, position, afterNodeId);
-      const record = buildPageRecord({ contentHash, driveId, title, mimeType, fileSize, userId, parentId: resolvedParentId, position: calculatedPosition });
-      const [createdPage] = await tx.insert(pages).values(record).returning();
-
-      await tx
-        .insert(filePages)
-        .values({ fileId: contentHash, pageId: createdPage.id, linkedBy: userId, linkSource: 'presigned-upload' })
-        .onConflictDoUpdate({
-          target: [filePages.fileId, filePages.pageId],
-          set: { linkedBy: userId, linkedAt: new Date(), linkSource: 'presigned-upload' },
-        });
-
-      return { createdPage, fileWasInserted: fileWasInsertedInTx };
-    });
-    newPage = result.createdPage;
+    const result = await db.transaction((tx) => createUploadedPageInTx(tx, {
+      contentHash,
+      driveId,
+      title,
+      originalName: title,
+      mimeType,
+      fileSize,
+      userId,
+      parentId: resolvedParentId,
+      position,
+      afterNodeId,
+      callerAlreadyReferences,
+    }));
+    newPage = result.page;
     fileWasInserted = result.fileWasInserted;
   } catch (err) {
     uploadSemaphore.releaseUploadSlot(jobId);
@@ -394,16 +222,7 @@ export async function POST(request: Request) {
       await chargeStorageForStore(userId, driveId, fileSize, { pageId: newPage.id, eventType: 'upload' });
     }
 
-    auditRequest(request, {
-      eventType: 'data.write',
-      userId,
-      resourceType: 'file',
-      resourceId: contentHash,
-      details: { driveId, pageId: newPage.id },
-    });
-
-    const actorInfo = await getActorInfo(userId);
-    logFileActivity(userId, 'upload', { fileId: contentHash, fileName: title, fileType: mimeType, fileSize, driveId, pageId: newPage.id }, actorInfo);
+    await recordPageUpload({ request, userId, driveId, pageId: newPage.id, contentHash, fileName: title, mimeType, fileSize });
   } catch (err) {
     console.error('Post-commit bookkeeping failed for upload:', err);
   }
