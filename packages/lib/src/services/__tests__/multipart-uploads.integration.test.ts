@@ -10,6 +10,7 @@ import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { organizations } from '@pagespace/db/schema/organizations';
 import { files, pendingUploads } from '@pagespace/db/schema/storage';
+import { driveBackupFiles, driveBackups } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
 import {
   beatMultipartVerification,
@@ -273,6 +274,31 @@ describe('a copy that nothing owns', () => {
     expect((await row(after)).unownedCopy).toBe(false);
     await failMultipartUpload(after, 'no');
     await removeUnownedCopy(after, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a page by its hash', (driveId: string) => factories.createPage(driveId, { type: 'FILE', contentHash: hash })],
+    ['a page by its path', (driveId: string) => factories.createPage(driveId, { type: 'FILE', filePath: hash })],
+    ['a page by its older path', (driveId: string) => factories.createPage(driveId, { type: 'FILE', filePath: `files/${hash}/original` })],
+    ['a file record of another name', (driveId: string) => db.insert(files).values({ id: `file-${hash}`, driveId, sizeBytes: 1, storagePath: hash })],
+    ['a backup', async (driveId: string) => {
+      const [backup] = await db.insert(driveBackups).values({ driveId, createdBy: userId }).returning();
+      await db.insert(driveBackupFiles).values({ backupId: backup.id, fileId: hash, storagePath: hash });
+    }],
+  ])('stays when only %s needs the bytes, before or by now', async (_what, need) => {
+    const [early, id] = [await checking(), await checking()];
+    await markUnownedCopy(early, hash);
+    await failMultipartUpload(early, 'no');
+    await need((await factories.createDrive(userId)).id);
+
+    await markUnownedCopy(id, hash);
+    expect((await row(id)).unownedCopy).toBe(false);
+    await failMultipartUpload(id, 'no');
+    const remove = vi.fn();
+    await removeUnownedCopy(early, hash, remove);
+    await removeUnownedCopy(id, hash, remove);
+    await removeUnownedCopy('gone', hash, remove);
     expect(remove).not.toHaveBeenCalled();
   });
 

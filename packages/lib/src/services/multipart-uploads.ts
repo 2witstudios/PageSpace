@@ -7,8 +7,9 @@
 import { db } from '@pagespace/db/db';
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
-import { drives } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
 import { files, pendingUploads, type PendingUploadTarget } from '@pagespace/db/schema/storage';
+import { driveBackupFiles } from '@pagespace/db/schema/versioning';
 import type { BillingPayer } from '../billing/sandbox-payer';
 import {
   MULTIPART_OUTCOME_MS,
@@ -18,6 +19,7 @@ import {
 } from './multipart-upload-core';
 import { canStartUpload } from './pending-uploads-core';
 import type { DrizzleTx } from './storage-repository';
+import { buildS3Key } from './upload-validation';
 
 type PendingUploadRow = typeof pendingUploads.$inferSelect;
 /** A row whose `target` is set: a multipart upload rather than a single PUT. */
@@ -190,6 +192,21 @@ export async function markMultipartVerifying(id: string, proof: string, now: Dat
 const lockContent = (tx: DrizzleTx, contentHash: string) =>
   tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unowned-copy:${contentHash}`}, 0))`);
 
+/**
+ * Whether anything refers to the bytes stored for a hash. A `files` row alone
+ * can't tell: it goes with the drive that stored the file first, while pages in
+ * other drives, and backups, keep using the bytes. Paths come in two forms, the
+ * bare hash and the older storage key.
+ */
+function bytesAreNeeded(contentHash: string) {
+  const paths = sql`(${contentHash}, ${buildS3Key(contentHash)})`;
+  return sql`(
+    EXISTS (SELECT 1 FROM ${files} WHERE ${files.id} = ${contentHash} OR ${files.storagePath} IN ${paths})
+    OR EXISTS (SELECT 1 FROM ${pages} WHERE ${pages.contentHash} = ${contentHash} OR ${pages.filePath} IN ${paths})
+    OR EXISTS (SELECT 1 FROM ${driveBackupFiles} WHERE ${driveBackupFiles.fileId} = ${contentHash} OR ${driveBackupFiles.storagePath} IN ${paths})
+  )`;
+}
+
 /** Remember what one read of the file told, so a retry doesn't read it again. */
 export async function recordVerifiedContent(id: string, content: { contentHash: string; detectedMimeType: string }): Promise<void> {
   await db.transaction(async (tx) => {
@@ -200,17 +217,17 @@ export async function recordVerifiedContent(id: string, content: { contentHash: 
 
 /**
  * Before putting an upload's bytes in their served place: note whether anything
- * owns them there. False when the upload was cancelled, and they must not go there.
+ * needs them there already. False when the upload was cancelled, and they must not go there.
  */
 export async function markUnownedCopy(id: string, contentHash: string): Promise<boolean> {
   const marked = await db.update(pendingUploads)
-    .set({ unownedCopy: sql`NOT EXISTS (SELECT 1 FROM ${files} WHERE ${files.id} = ${contentHash})` })
+    .set({ unownedCopy: sql`NOT ${bytesAreNeeded(contentHash)}` })
     .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
   return (marked.rowCount ?? 0) > 0;
 }
 
 /**
- * Remove the copy an upload made that came to nothing, unless a `files` row owns
+ * Remove the copy an upload made that came to nothing, unless something needs
  * the bytes by now, or another upload of the same file is being checked: that
  * one takes over the duty. Throws, leaving the mark, when `remove` fails. The
  * row may be gone with its user; then only what else needs the bytes counts.
@@ -232,8 +249,8 @@ export async function removeUnownedCopy(
       eq(pendingUploads.status, 'verifying'),
       gt(pendingUploads.expiresAt, now),
     ));
-    const [owned] = await tx.select({ id: files.id }).from(files).where(eq(files.id, contentHash)).limit(1);
-    if (!others.rowCount && !owned) await remove();
+    const { rows: [bytes] } = await tx.execute<{ needed: boolean }>(sql`SELECT ${bytesAreNeeded(contentHash)} AS needed`);
+    if (!others.rowCount && !bytes?.needed) await remove();
     await tx.update(pendingUploads).set({ unownedCopy: false }).where(eq(pendingUploads.id, id));
   });
 }
