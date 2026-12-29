@@ -288,13 +288,14 @@ test.describe.serial('Large uploads', () => {
   test('two people uploading the same file each get it, stored and charged once', async ({ browser, baseURL }) => {
     const first = await personInTheirDrive(browser, baseURL);
     const second = await personInTheirDrive(browser, baseURL);
+    // The test above stored it already, unless it was skipped.
+    const stored = await db.select().from(files).where(eq(files.id, hash));
     await Promise.all([pick(first.page), pick(second.page)]);
     await Promise.all([expectStored(first.page, first.driveId), expectStored(second.page, second.driveId)]);
 
     expect(await db.select().from(files).where(eq(files.id, hash))).toHaveLength(1);
     const charged = (await readStorageUsedBytes(first.userId)) + (await readStorageUsedBytes(second.userId));
-    // Nothing when the test above stored it already.
-    expect([0, SIZE]).toContain(charged);
+    expect(charged).toBe(stored.length > 0 ? 0 : SIZE);
     await first.context.close();
     await second.context.close();
   });

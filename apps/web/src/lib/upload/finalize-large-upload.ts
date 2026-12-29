@@ -11,6 +11,7 @@ import {
   failMultipartUpload,
   findMultipartUpload,
   lockMultipartUpload,
+  lockUploadParties,
   overQuotaInTx,
   uploadDriveId,
   type MultipartUpload,
@@ -82,6 +83,10 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
       const locked = await lockMultipartUpload(tx, uploadId);
       if (!locked || locked.status === 'failed') return { outcome: { outcome: 'gone' } as const };
       if (locked.status === 'done') return { outcome: done(locked) };
+      // Expired since it was read: its bytes are the sweep's to remove.
+      if (locked.expiresAt.getTime() <= Date.now()) return { outcome: { outcome: 'gone' } as const };
+      // Before the `files` row, whose reference to its creator would share the lock overQuotaInTx needs alone.
+      await lockUploadParties(tx, userId, quotaTarget.payer);
 
       let resultId: string;
       let fileWasInserted: boolean;

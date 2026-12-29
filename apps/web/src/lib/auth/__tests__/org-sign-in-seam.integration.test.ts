@@ -35,6 +35,7 @@ import type { ToolExecutionContext } from '@/lib/ai/core/types';
 vi.mock('@/lib/presigned-url', () => ({
   generatePresignedUrl: vi.fn(async () => 'https://storage.test/presigned'),
   getPresignedUrlTtl: vi.fn(() => 60),
+  getDownloadUrlTtl: vi.fn(() => 60),
 }));
 
 import { GET as getPage } from '@/app/api/pages/[pageId]/route';

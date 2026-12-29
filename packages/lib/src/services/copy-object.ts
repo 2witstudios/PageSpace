@@ -9,6 +9,8 @@ import {
 
 const GIB = 1024 * 1024 * 1024;
 const COPIES_AT_ONCE = 4;
+/** For requests that only name things. */
+const CONTROL_TIMEOUT_MS = 60 * 1000;
 /** Copying happens inside storage; one request taking longer than this is stuck. */
 const COPY_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -40,7 +42,7 @@ export async function copyObject({ client, from, to, size, limits = COPY_LIMITS 
     return;
   }
 
-  const { UploadId } = await client.send(new CreateMultipartUploadCommand(target));
+  const { UploadId } = await client.send(new CreateMultipartUploadCommand(target), { abortSignal: AbortSignal.timeout(CONTROL_TIMEOUT_MS) });
   if (!UploadId) throw new Error('Storage returned no upload ID');
   try {
     const partCount = Math.ceil(size / limits.copyPartBytes);
@@ -67,9 +69,9 @@ export async function copyObject({ client, from, to, size, limits = COPY_LIMITS 
       ...target,
       UploadId,
       MultipartUpload: { Parts: etags.map((ETag, i) => ({ ETag, PartNumber: i + 1 })) },
-    }));
+    }), { abortSignal: AbortSignal.timeout(COPY_TIMEOUT_MS) });
   } catch (err) {
-    await client.send(new AbortMultipartUploadCommand({ ...target, UploadId })).catch(() => undefined);
+    await client.send(new AbortMultipartUploadCommand({ ...target, UploadId }), { abortSignal: AbortSignal.timeout(CONTROL_TIMEOUT_MS) }).catch(() => undefined);
     throw err;
   }
 }

@@ -19,6 +19,7 @@ vi.mock('@/lib/presigned-url', () => ({
 
 const rows = vi.hoisted(() => ({
   listExpiredMultipartUploads: vi.fn(),
+  claimExpiredMultipartUpload: vi.fn(),
   deleteExpiredMultipartUpload: vi.fn(),
   liveUploadIds: vi.fn(),
 }));
@@ -43,6 +44,7 @@ const sent = (): Sent[] => mockSend.mock.calls.map((c) => c[0] as Sent);
 beforeEach(() => {
   vi.clearAllMocks();
   rows.listExpiredMultipartUploads.mockResolvedValue([]);
+  rows.claimExpiredMultipartUpload.mockResolvedValue(true);
   rows.deleteExpiredMultipartUpload.mockResolvedValue(true);
   rows.liveUploadIds.mockResolvedValue(new Set());
   storage.abortStorageUpload.mockResolvedValue(undefined);
@@ -141,6 +143,14 @@ describe('sweepAbandonedMultipartUploads', () => {
 
     expect(order).toEqual(['abort', 'object', 'row']);
     expect(storage.abortStorageUpload).toHaveBeenCalledWith('uploads/staging/gone', 's3-1');
+  });
+
+  it('touches nothing of an upload that came back to life first', async () => {
+    rows.listExpiredMultipartUploads.mockResolvedValue([{ id: 'back', storageUploadId: 's3-1' }]);
+    rows.claimExpiredMultipartUpload.mockResolvedValue(false);
+    expect(await sweepAbandonedMultipartUploads(NOW)).toBe(0);
+    expect(storage.abortStorageUpload).not.toHaveBeenCalled();
+    expect(deleteStoredObject).not.toHaveBeenCalled();
   });
 
   it('keeps the row when storage could not drop the parts, goes on with the others, and says so', async () => {

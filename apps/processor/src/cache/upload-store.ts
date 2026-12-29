@@ -7,6 +7,7 @@ import { HeadTailSample } from '../services/head-tail-sample';
 
 /** A download that sends nothing for this long is not coming back. */
 const STALLED_MS = 60 * 1000;
+const DELETE_TIMEOUT_MS = 60 * 1000;
 
 export interface InspectedUpload {
   contentHash: string;
@@ -111,6 +112,6 @@ export class UploadStore {
   }
 
   async discard(uploadId: string): Promise<void> {
-    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: buildUploadStagingKey(uploadId) }));
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: buildUploadStagingKey(uploadId) }), { abortSignal: AbortSignal.timeout(DELETE_TIMEOUT_MS) });
   }
 }

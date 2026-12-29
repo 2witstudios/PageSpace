@@ -28,7 +28,7 @@ describe('copyObject', () => {
     const parts = sent().filter((c) => c.constructor.name === 'UploadPartCopyCommand');
     expect(parts).toHaveLength(6);
     expect(parts.every((c) => c.input.Bucket === 'evidence' && c.input.CopySource === 'uploads/files/h/original')).toBe(true);
-    expect(parts.at(-1)?.input.CopySourceRange).toBe(`bytes=${5 * 1024 ** 3}-${5 * 1024 ** 3}`);
-    expect(sent().at(-1)?.constructor.name).toBe('CompleteMultipartUploadCommand');
+    expect(parts[parts.length - 1].input.CopySourceRange).toBe(`bytes=${5 * 1024 ** 3}-${5 * 1024 ** 3}`);
+    expect(sent()[sent().length - 1].constructor.name).toBe('CompleteMultipartUploadCommand');
   });
 });

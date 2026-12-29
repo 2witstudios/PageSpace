@@ -1,7 +1,7 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { MAX_PARTS_PER_REQUEST, planParts } from '@pagespace/lib/services/multipart-upload-core';
 import { computeContentHash } from './content-hash';
-import { UploadCancelledError, type UploadOptions } from './upload-progress';
+import { UploadCancelledError, throwIfAborted, type UploadOptions } from './upload-progress';
 
 /**
  * Upload a large file in parts, straight to storage, holding only the parts on
@@ -23,6 +23,8 @@ const STALLED_MS = 60_000;
 const URL_MARGIN_MS = 5 * 60_000;
 const POLL_MS = 2_000;
 const MAX_POLL_MS = 10_000;
+/** Dropping a failed upload is best-effort: the sweep does it otherwise. */
+const CANCEL_TIMEOUT_MS = 15_000;
 
 /** An answer that trying again won't change. */
 class RefusedError extends Error {
@@ -38,10 +40,6 @@ export const refusalStatus = (error: unknown): number | null => (error instanceo
 const isTransient = (status: number): boolean => status === 408 || status === 425 || status >= 500;
 
 const backoffMs = (attempt: number): number => Math.min(MAX_DELAY_MS, 1_000 * 2 ** (attempt - 1)) * (0.75 + Math.random() / 2);
-
-function throwIfAborted(signal?: AbortSignal): void {
-  if (signal?.aborted) throw new UploadCancelledError();
-}
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -72,11 +70,12 @@ async function withRetries<T>(work: () => Promise<T>, signal?: AbortSignal): Pro
   }
 }
 
-async function api(url: string, body?: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const response = await fetchWithAuth(url, body === undefined ? undefined : {
+async function api(url: string, body?: Record<string, unknown>, signal?: AbortSignal): Promise<Record<string, unknown>> {
+  const response = await fetchWithAuth(url, body === undefined ? { signal } : {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
+    signal,
   });
   const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (response.ok) return answer;
@@ -93,6 +92,7 @@ interface PartTarget {
 /** Send one part. Any failure is worth another try, with a new URL when storage refused this one. */
 function sendPart({ url, headers }: PartTarget, part: Blob, onSent: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(new UploadCancelledError());
     const xhr = new XMLHttpRequest();
     let stalled: ReturnType<typeof setTimeout>;
     const watch = () => {
@@ -135,12 +135,19 @@ async function sendParts(jobId: string, file: File, digests: Map<number, string>
     onProgress?.({ phase: 'uploading', percent: Math.min(100, Math.floor((total / file.size) * 100)) });
   };
 
+  // The first part to give up stops the others.
+  const stop = new AbortController();
+  const cancel = () => stop.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener('abort', cancel, { once: true });
+
   const urls = new Map<number, PartTarget & { expiresAt: number }>();
   let signing: Promise<void> | null = null;
   const signAhead = async (from: number): Promise<void> => {
-    const at = partNumbers.indexOf(from);
+    // Hashed at once, neighbours get here in any order: include those just before.
+    const at = Math.max(0, partNumbers.indexOf(from) - PARTS_AT_ONCE + 1);
     const wanted = partNumbers.slice(at, at + Math.min(MAX_PARTS_PER_REQUEST, PARTS_AT_ONCE * 4)).filter((n) => !urls.has(n));
-    const answer = await api(`${STEPS_URL}/parts`, { jobId, partNumbers: wanted });
+    const answer = await api(`${STEPS_URL}/parts`, { jobId, partNumbers: wanted }, stop.signal);
     const expiresAt = Date.parse(String(answer.expiresAt));
     const headers = answer.headers as Record<string, string>;
     for (const part of (answer.parts ?? []) as Array<{ partNumber: number; url: string }>) urls.set(part.partNumber, { url: part.url, headers, expiresAt });
@@ -157,10 +164,6 @@ async function sendParts(jobId: string, file: File, digests: Map<number, string>
     }
   };
 
-  // The first part to give up stops the others.
-  const stop = new AbortController();
-  const cancel = () => stop.abort();
-  signal?.addEventListener('abort', cancel, { once: true });
   let next = 0;
   const work = async (): Promise<void> => {
     for (let i = next++; i < partNumbers.length; i = next++) {
@@ -198,7 +201,7 @@ async function finish(jobId: string, file: File, digests: Map<number, string>, o
   const proof = await computeContentHash(new Blob(inOrder));
   for (let round = 1; ; round++) {
     try {
-      await withRetries(() => api(`${STEPS_URL}/finish`, { jobId, proof }), options.signal);
+      await withRetries(() => api(`${STEPS_URL}/finish`, { jobId, proof }, options.signal), options.signal);
       return;
     } catch (error) {
       const missing = error instanceof RefusedError ? error.body.missingParts : undefined;
@@ -211,7 +214,7 @@ async function finish(jobId: string, file: File, digests: Map<number, string>, o
 async function waitForResult(jobId: string, signal?: AbortSignal): Promise<Record<string, unknown>> {
   let delay = POLL_MS;
   for (;;) {
-    const answer = await withRetries(() => api(`${STEPS_URL}/status?jobId=${encodeURIComponent(jobId)}`), signal);
+    const answer = await withRetries(() => api(`${STEPS_URL}/status?jobId=${encodeURIComponent(jobId)}`, undefined, signal), signal);
     if (answer.status === 'done') return answer;
     if (answer.status === 'failed') throw new Error(typeof answer.error === 'string' ? answer.error : 'Upload failed');
     await sleep(delay, signal);
@@ -236,11 +239,13 @@ export async function uploadInParts(input: {
   const { file } = input;
   const { signal } = options;
   throwIfAborted(signal);
+  // Not cut off by a cancel: the answer names what there is to drop.
   const { jobId } = await api(input.startUrl, { ...input.target, filename: input.filename, mimeType: input.mimeType, fileSize: file.size });
   if (typeof jobId !== 'string') throw new Error('Upload failed');
 
   let checking = false;
   try {
+    throwIfAborted(signal);
     const { partCount } = planParts(file.size);
     const digests = new Map<number, string>();
     await sendParts(jobId, file, digests, Array.from({ length: partCount }, (_, i) => i + 1), options);
@@ -249,7 +254,7 @@ export async function uploadInParts(input: {
     options.onProgress?.({ phase: 'checking' });
     return await waitForResult(jobId, signal);
   } catch (error) {
-    if (!checking || signal?.aborted) await api(`${STEPS_URL}/cancel`, { jobId }).catch(() => undefined);
+    if (!checking || signal?.aborted) await api(`${STEPS_URL}/cancel`, { jobId }, AbortSignal.timeout(CANCEL_TIMEOUT_MS)).catch(() => undefined);
     throw signal?.aborted ? new UploadCancelledError() : error;
   }
 }

@@ -10,11 +10,12 @@ import {
   markUnownedCopy,
   recordVerifiedContent,
   removeUnownedCopy,
+  type MultipartUpload,
 } from '@pagespace/lib/services/multipart-uploads';
 import { UploadStore } from '../cache/upload-store';
 import { createS3Client, getS3Bucket } from '../s3-client';
 import { detectContentType, isAllowedContentType } from '../services/processing-pipeline';
-import { deleteOriginalUnlessHeld } from '../services/takedown-guard';
+import { deleteOriginalUnlessHeld, isHeldForTakedown } from '../services/takedown-guard';
 import { requestFinalize } from '../services/upload-finalize-client';
 import type { PullVerifyJobData, VerifyLargeUploadJobData } from '../types';
 
@@ -42,6 +43,11 @@ export async function verifyLargeUpload(
   enqueueProcessing: (data: PullVerifyJobData) => Promise<unknown>,
 ): Promise<void> {
   const upload = await findMultipartUpload(uploadId);
+  if (upload?.status === 'done') {
+    // Finalized by an attempt that then lost the answer, or could not queue the page's processing.
+    await discardStaged(uploadId);
+    return await processPage(upload, enqueueProcessing);
+  }
   if (upload?.status !== 'verifying') return;
 
   await beatMultipartVerification(uploadId);
@@ -82,17 +88,22 @@ export async function verifyLargeUpload(
     if (answer.outcome !== 'done') await dropCopy(uploadId, contentHash);
     await discardStaged(uploadId);
 
-    if (answer.outcome === 'done' && answer.pageId) {
-      // Already read through, so the page's processing need not do it again.
-      await enqueueProcessing({
-        pageId: answer.pageId,
-        contentHash,
-        verified: { size: upload.fileSize, mimeType: detectedMimeType },
-      });
+    if (answer.outcome === 'done') {
+      await processPage({ ...upload, resultId: answer.pageId, contentHash, detectedMimeType }, enqueueProcessing);
     }
   } finally {
     clearInterval(heartbeat);
   }
+}
+
+/** Queue the processing of the page an upload became. An attachment has none. */
+async function processPage(
+  { target, resultId, contentHash, detectedMimeType, fileSize }: MultipartUpload,
+  enqueueProcessing: (data: PullVerifyJobData) => Promise<unknown>,
+): Promise<void> {
+  if (target.type !== 'drive' || !resultId || !contentHash || !detectedMimeType) return;
+  // Already read through, so the page's processing need not do it again.
+  await enqueueProcessing({ pageId: resultId, contentHash, verified: { size: fileSize, mimeType: detectedMimeType } });
 }
 
 async function refuse(uploadId: string, message: string): Promise<void> {
@@ -115,7 +126,11 @@ async function discardStaged(uploadId: string): Promise<void> {
 
 /** Bytes published for an upload that was then refused, unless something else needs them by now. */
 const dropCopy = (uploadId: string, contentHash: string): Promise<void> =>
-  removeUnownedCopy(uploadId, contentHash, () => deleteOriginalUnlessHeld(contentHash));
+  removeUnownedCopy(uploadId, contentHash, async () => {
+    // A takedown keeps the bytes and removes them itself.
+    if (await isHeldForTakedown(contentHash)) return;
+    if (!(await deleteOriginalUnlessHeld(contentHash))) throw new Error('Storage did not remove the copy');
+  });
 
 /**
  * Remove what uploads published before they were refused, cancelled or expired,

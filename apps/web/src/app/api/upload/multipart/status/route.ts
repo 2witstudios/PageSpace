@@ -11,5 +11,5 @@ export async function GET(request: Request) {
   if (!jobId) return NextResponse.json({ error: 'Missing jobId' }, { status: 400 });
   const owned = await loadOwnUpload(auth, jobId);
   if (!owned.ok) return owned.response;
-  return respond(await describeMultipartUpload(owned.upload));
+  return respond(await describeMultipartUpload(owned.upload, auth));
 }

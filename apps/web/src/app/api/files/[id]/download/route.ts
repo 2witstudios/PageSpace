@@ -10,7 +10,7 @@ import { isFilePage } from '@pagespace/lib/content/page-types.config'
 import { canUserAccessFile } from '@pagespace/lib/permissions/file-access';
 import { sanitizeFilenameForHeader } from '@pagespace/lib/utils/file-security';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
-import { generatePresignedUrl, getPresignedUrlTtl } from '@/lib/presigned-url';
+import { generatePresignedUrl, getDownloadUrlTtl } from '@/lib/presigned-url';
 import { actorFromVerifiedUser, deniedResponse } from '@/lib/auth/request-actor';
 import { refuseRemovedContent } from '@/lib/content-safety/removed-response';
 
@@ -68,7 +68,7 @@ export async function GET(
       const filename = sanitizeFilenameForHeader(page.originalFileName || page.title);
       const asciiFilename = filename.replace(/[^\x20-\x7E]/g, '_');
       const disposition = `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-      const ttl = getPresignedUrlTtl(mimeType);
+      const ttl = getDownloadUrlTtl(mimeType, page.fileSize);
       const presignedUrl = await generatePresignedUrl(contentHash, 'original', ttl, disposition);
 
       auditRequest(request, { eventType: 'data.read', userId: user.id, resourceType: 'file', resourceId: page.id, details: { source: 'download', mimeType } });
@@ -99,7 +99,7 @@ export async function GET(
     const filename = sanitizeFilenameForHeader(filenameParam || contentHash);
     const asciiFilename = filename.replace(/[^\x20-\x7E]/g, '_');
     const disposition = `attachment; filename="${asciiFilename}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
-    const ttl = getPresignedUrlTtl(mimeType);
+    const ttl = getDownloadUrlTtl(mimeType, file.sizeBytes);
     const presignedUrl = await generatePresignedUrl(contentHash, 'original', ttl, disposition);
 
     auditRequest(request, { eventType: 'data.read', userId: user.id, resourceType: 'file', resourceId: file.id, details: { source: 'download', mimeType } });
