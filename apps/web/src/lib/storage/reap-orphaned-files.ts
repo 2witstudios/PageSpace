@@ -1,4 +1,4 @@
-import { findOrphanedFileRecords, deleteFileRecords } from '@pagespace/lib/compliance/file-cleanup/orphan-detector';
+import { findOrphanedFileRecords, removeOrphanedFile } from '@pagespace/lib/compliance/file-cleanup/orphan-detector';
 import { createSystemFileDeleteToken } from '@pagespace/lib/services/validated-service-token';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
 import { updateStorageUsage, computeStorageCreditOnUnlink, findDriveBillingFactsMap } from '@pagespace/lib/services/storage-limits';
@@ -30,25 +30,37 @@ export interface ReapOptions {
 }
 
 /**
- * Detect orphaned file records and reclaim them: delete the physical blob,
- * hard-delete the DB row, and credit the uploader's storage quota.
+ * What asks the processor to delete a file's bytes and cache. Bytes that are gone
+ * already count as deleted. The token is made first: that takes a connection,
+ * which must not be waited for while the removal holds one.
+ */
+async function storedFileDeletion(contentHash: string): Promise<() => Promise<boolean>> {
+  const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '2m' });
+  return async () => {
+    const response = await fetch(`${PROCESSOR_URL}/api/files/${contentHash}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) console.warn(`[ReapOrphans] Failed to delete physical file ${contentHash}: ${response.status}`);
+    return response.ok;
+  };
+}
+
+/**
+ * Detect orphaned file records and reclaim them: delete the stored bytes, delete
+ * the record, and give the space back to whoever it was billed to.
  *
- * Shared by the weekly cron (global sweep) AND the synchronous delete paths
- * (permanent delete from trash, 30-day purge) so a user who deletes files frees
- * their cap immediately instead of waiting up to a week for the next cron tick.
- * User-facing callers pass `fileIds` to bound the work to their own subtree.
+ * Shared by the weekly cron and the daily trash purge (global sweep) AND a
+ * permanent delete from the trash, so a user who deletes files frees their cap
+ * immediately. User-facing callers pass `fileIds` to bound the work to their own
+ * subtree.
  *
- * For each orphan:
- *   1. null storagePath (DB stub, no blob ever persisted) → hard-delete the
- *      row only, no storage credit (the bytes were never on disk).
- *   2. otherwise mint a system file-bound delete token and ask the processor
- *      to delete the blob + cache. The processor re-verifies orphan status,
- *      so a re-link between scan and delete is safe.
- *   3. On a successful physical delete, hard-delete the row and credit the
- *      original uploader by exactly -sizeBytes. Crediting is gated on the row
- *      actually being deleted by THIS call (deleteFileRecords returns the IDs
- *      it removed), so two concurrent reaps can't double-credit the same blob.
- *      On failure the row is left for the next run and the quota is unchanged.
+ * Each file is asked about again and removed under locks (removeOrphanedFile).
+ * The space is given back together with the record that THIS call removes, so two
+ * runs at once can't do it twice; a file that could not be removed keeps its record and
+ * its space for the next run. A record without a storagePath never had bytes, so
+ * nothing is given back for it.
  */
 export async function reapOrphanedFiles(database: Database, options?: ReapOptions): Promise<ReapResult> {
   const orphans = await findOrphanedFileRecords(
@@ -61,9 +73,8 @@ export async function reapOrphanedFiles(database: Database, options?: ReapOption
   }
 
   let physicalFilesDeleted = 0;
+  let dbRecordsDeleted = 0;
   const failedPhysicalDeletes: string[] = [];
-  const reapedOrphans: typeof orphans = [];
-  const dbOnlyOrphans: typeof orphans = [];
 
   // A hash on the content blocklist belongs to its takedown: only the takedown
   // deletes its objects, after preserving a copy (it may still be waiting to).
@@ -71,110 +82,63 @@ export async function reapOrphanedFiles(database: Database, options?: ReapOption
   // ordinary orphan and is still reaped, so the uploader's quota is released.
   const heldHashes = await findBlockedHashes(orphans.flatMap((orphan) => hashOfStoragePath(orphan.storagePath) ?? []));
 
+  // WAL-9, O-9: an org drive's bytes never charged a person, so they are never credited
+  // back to one either. Read once for every orphan's drive.
+  const driveFacts = await findDriveBillingFactsMap(orphans.flatMap((o) => (o.driveId ? [o.driveId] : [])));
+
+  // One at a time, each finished before the next: whatever stops a run, the files
+  // before it are gone and paid back, and the next run finds the rest.
   for (const orphan of orphans) {
-    // No physical blob to delete — just hard-delete the DB row. Skip the
-    // storage credit because the row claims sizeBytes but the bytes were
-    // never persisted (e.g. an aborted upload left a stub).
-    if (!orphan.storagePath) {
-      dbOnlyOrphans.push(orphan);
-      continue;
-    }
-
-    const contentHash = hashOfStoragePath(orphan.storagePath);
-
-    if (!contentHash) {
+    const contentHash = hashOfStoragePath(orphan.storagePath)?.toLowerCase();
+    if (orphan.storagePath && !contentHash) {
       console.warn(`[ReapOrphans] Orphan ${orphan.id} has malformed storagePath (no valid content hash): ${orphan.storagePath}`);
       failedPhysicalDeletes.push(orphan.id);
       continue;
     }
 
-    if (heldHashes.has(contentHash.toLowerCase())) {
-      reapedOrphans.push(orphan);
-      continue;
-    }
-
-    try {
-      const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '30s' });
-
-      const response = await fetch(`${PROCESSOR_URL}/api/files/${contentHash}`, {
-        method: 'DELETE',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-        },
-        signal: AbortSignal.timeout(10_000),
-      });
-
-      if (response.ok) {
-        physicalFilesDeleted++;
-        reapedOrphans.push(orphan);
-      } else {
-        failedPhysicalDeletes.push(orphan.id);
-        console.warn(`[ReapOrphans] Failed to delete physical file for ${orphan.id}: ${response.status}`);
-      }
-    } catch (error) {
-      failedPhysicalDeletes.push(orphan.id);
-      console.warn(`[ReapOrphans] Error deleting physical file for ${orphan.id}:`, error);
-    }
-  }
-
-  const safeToDelete = [...reapedOrphans, ...dbOnlyOrphans].map(o => o.id);
-
-  const deletedIds = safeToDelete.length > 0
-    ? await deleteFileRecords(
-        database as Parameters<typeof deleteFileRecords>[0],
-        safeToDelete,
-      )
-    : [];
-  const deletedIdSet = new Set(deletedIds);
-
-  // A reaped orphan (physical blob already deleted above) whose row survived
-  // deleteFileRecords's recheck means either (a) another concurrent reap
-  // deleted the row first — benign, race-safe by design — or (b) the row
-  // became newly referenced between the scan and the recheck, so its blob
-  // is now gone out from under a live reference. deleteFileRecords doesn't
-  // report which case occurred, but either way this is worth surfacing:
-  // case (b) is the residual gap the #1867 lock-then-recheck fix narrows
-  // but can't fully close (the physical delete already happened by this point).
-  for (const orphan of reapedOrphans) {
-    if (!deletedIdSet.has(orphan.id)) {
-      console.warn(`[ReapOrphans] Physical blob for ${orphan.id} was deleted but its files row survived the recheck (raced with another reap or a new reference) — the row may now point at a missing blob.`);
-    }
-  }
-
-  // Credit storage quota back for every reaped orphan whose row this call
-  // actually deleted. computeStorageCreditOnUnlink (M8) centralizes the rules:
-  // attribute to the payer the bytes billed (a personal drive's owner, a
-  // drive-less attachment's uploader), skip rows another reap already removed
-  // (race-safe), skip DB-only stubs whose bytes were never persisted — and
-  // issue exactly ONE credit per blob, symmetric with the single first-store charge.
-  // WAL-9, O-9: an org drive's bytes never charged a person, so they are never credited
-  // back to one either. Read once for every reaped orphan's drive.
-  const driveFacts = await findDriveBillingFactsMap(
-    reapedOrphans.flatMap((o) => (o.driveId && deletedIdSet.has(o.id) ? [o.driveId] : [])),
-  );
-  for (const orphan of reapedOrphans) {
+    // computeStorageCreditOnUnlink (M8) centralizes the rules: credit the payer the
+    // bytes billed (a personal drive's owner, a drive-less attachment's uploader),
+    // and nobody for a record whose bytes were never stored. It is given back with
+    // the record, in one transaction: reconcile-storage counts records, and would
+    // otherwise pay back a file that is gone and not yet credited a second time.
     const credit = computeStorageCreditOnUnlink({
       createdBy: orphan.createdBy,
       drive: orphan.driveId ? (driveFacts.get(orphan.driveId) ?? null) : null,
       sizeBytes: orphan.sizeBytes,
-      deletedByThisCall: deletedIdSet.has(orphan.id),
-      hadPhysicalBlob: true,
+      deletedByThisCall: true,
+      hadPhysicalBlob: orphan.storagePath !== null,
     });
-    if (!credit) continue;
+
+    let refused = false;
     try {
-      await updateStorageUsage(credit.userId, credit.deltaBytes, {
-        driveId: orphan.driveId ?? undefined,
-        eventType: 'delete',
-      });
+      const deleteBytes = contentHash && !heldHashes.has(contentHash) ? await storedFileDeletion(contentHash) : null;
+      const gone = await removeOrphanedFile(
+        database as Parameters<typeof removeOrphanedFile>[0],
+        { id: orphan.id, contentHash: contentHash ?? null },
+        deleteBytes && (async () => {
+          refused = !(await deleteBytes());
+          return !refused;
+        }),
+        async (tx) => {
+          if (credit) await updateStorageUsage(credit.userId, credit.deltaBytes, { driveId: orphan.driveId ?? undefined, eventType: 'delete' }, tx);
+        },
+      );
+      if (gone) {
+        dbRecordsDeleted++;
+        if (deleteBytes) physicalFilesDeleted++;
+      } else if (refused) {
+        failedPhysicalDeletes.push(orphan.id);
+      }
     } catch (error) {
-      console.warn(`[ReapOrphans] Failed to credit storage for ${credit.userId} (${credit.deltaBytes}):`, error);
+      failedPhysicalDeletes.push(orphan.id);
+      console.warn(`[ReapOrphans] Error removing ${orphan.id}; the next run tries again:`, error);
     }
   }
 
   return {
     orphansFound: orphans.length,
     physicalFilesDeleted,
-    dbRecordsDeleted: deletedIds.length,
+    dbRecordsDeleted,
     failedPhysicalDeletes,
   };
 }
