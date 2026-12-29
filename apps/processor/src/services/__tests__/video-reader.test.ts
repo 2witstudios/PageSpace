@@ -1,6 +1,7 @@
 import { execFileSync } from 'child_process';
 import fs from 'fs/promises';
 import http from 'http';
+import https from 'https';
 import type { AddressInfo } from 'net';
 import os from 'os';
 import path from 'path';
@@ -107,6 +108,23 @@ describe.skipIf(!hasFfmpeg)('with the real ffmpeg', () => {
   beforeEach(() => {
     requested.length = 0;
     sent = 0;
+  });
+
+  it('sends no signed request to a server whose certificate is not trusted', async () => {
+    const [key, cert] = [path.join(dir, 'key.pem'), path.join(dir, 'cert.pem')];
+    execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=localhost', '-keyout', key, '-out', cert], { stdio: 'ignore' });
+    const reached = vi.fn();
+    const impostor = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (_req, res) => {
+      reached();
+      res.end();
+    });
+    await new Promise<void>((resolve) => impostor.listen(0, '127.0.0.1', resolve));
+    try {
+      await expect(probeVideo(`https://localhost:${(impostor.address() as AddressInfo).port}/video.mp4?signature=x`)).rejects.toThrow();
+      expect(reached).not.toHaveBeenCalled();
+    } finally {
+      impostor.close();
+    }
   });
 
   itWithWebp.each(['video.mp4', 'video.mkv', 'video.avi'])('reads %s from a URL', async (name) => {

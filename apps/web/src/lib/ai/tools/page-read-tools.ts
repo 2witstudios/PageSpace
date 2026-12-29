@@ -1,4 +1,4 @@
-import { TOO_LARGE_TO_EXTRACT_MESSAGE, wasTooLargeToExtract } from '@/lib/files/extraction-skipped';
+import { EARLIER_TEXT_NOTE, TOO_LARGE_TO_EXTRACT_MESSAGE, wasTooLargeToExtract } from '@/lib/files/extraction-skipped';
 import { tool } from 'ai';
 import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { z } from 'zod';
@@ -519,8 +519,11 @@ export const pageReadTools = {
           // what this read can give: lines were asked for, or the model can't be
           // shown images. No text reader loses a PDF's text.
           const visualPdfWithText = isPdf && page.processingStatus === 'visual' && !!extractedText;
-          const readsTextLayer = visualPdfWithText && (lineStart !== undefined || lineEnd !== undefined || refusal !== null);
-          if (visualPdfWithText && refusal) fileNote = refusal.message;
+          // Text extracted before the file became too large to process again: there are no images to show instead.
+          const hasEarlierText = !!extractedText && page.processingStatus === 'visual' && wasTooLargeToExtract(page.extractionMetadata);
+          const readsTextLayer = hasEarlierText || (visualPdfWithText && (lineStart !== undefined || lineEnd !== undefined || refusal !== null));
+          if (hasEarlierText) fileNote = EARLIER_TEXT_NOTE;
+          else if (visualPdfWithText && refusal) fileNote = refusal.message;
           // A text PDF can have rendered pages too (its scans, figures, blanks):
           // a vision model gets them when it asks with `pages`, and is told so.
           const textPdfImagePages = isPdf && page.processingStatus === 'completed' && !!extractedText

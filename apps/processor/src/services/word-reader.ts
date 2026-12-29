@@ -1,4 +1,3 @@
-import { documentLine } from './document-line';
 import { fileChildPath, valueFromFileChild, type FileChildOverrides } from './file-child';
 import type { WordText } from './word-reader-child';
 
@@ -10,12 +9,8 @@ import type { WordText } from './word-reader-child';
  */
 export const WORD_TIME_LIMIT_MS = 2 * 60 * 1000;
 
-/** Read a Word document's text in a process of its own (see runFileChild). */
+/** Read a Word document's text in a process of its own (see runFileChild). Load it and call this in turn (document-line). */
 export function readWordInChild(bytes: Buffer, options: FileChildOverrides = {}): Promise<WordText> {
   const { timeLimitMs = WORD_TIME_LIMIT_MS, childPath = fileChildPath('word-reader-child') } = options;
   return valueFromFileChild<WordText>({ file: 'Word document', verb: 'read', childPath, args: [], bytes, timeLimitMs });
 }
-
-/** The same, when no other document is being worked on. */
-export const readWordDocument = (bytes: Buffer, options?: FileChildOverrides): Promise<WordText> =>
-  documentLine.run(() => readWordInChild(bytes, options));

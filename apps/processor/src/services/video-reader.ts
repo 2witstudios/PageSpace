@@ -33,7 +33,9 @@ const ALLOWED_FORMATS = 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi';
 /** What ffmpeg may open: this one input, over the one kind of connection it needs. */
 function inputArgs(input: string): string[] {
   const protocols = input.startsWith('https:') ? 'https,tls,tcp' : input.startsWith('http:') ? 'http,tcp' : 'file';
-  return ['-protocol_whitelist', protocols, '-format_whitelist', ALLOWED_FORMATS, '-i', input];
+  // By default ffmpeg accepts any certificate, and so would hand the signed URL to anyone posing as storage.
+  const tls = input.startsWith('https:') ? ['-tls_verify', '1'] : [];
+  return ['-protocol_whitelist', protocols, ...tls, '-format_whitelist', ALLOWED_FORMATS, '-i', input];
 }
 
 /** Runs ffmpeg or ffprobe. Its errors quote the command line, so the presigned URL is taken out of them. */

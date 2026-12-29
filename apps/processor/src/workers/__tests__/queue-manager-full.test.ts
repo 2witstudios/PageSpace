@@ -69,6 +69,7 @@ vi.mock('../text-extractor', () => ({
 
 vi.mock('../image-processor', () => ({
   processImage: vi.fn().mockResolvedValue({ success: true, cached: false, url: '/cache/hash/preset' }),
+  requireReadableImage: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../ocr-processor', () => ({
@@ -94,7 +95,7 @@ import { FileTimeLimitError } from '../../services/file-child';
 import { QueueManager, mapJobState } from '../queue-manager';
 import { setPageProcessing, setPageCompleted, setPageFailed, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
-import { processImage } from '../image-processor';
+import { processImage, requireReadableImage } from '../image-processor';
 import { processOCR } from '../ocr-processor';
 import { processVideo } from '../video-processor';
 
@@ -697,6 +698,20 @@ describe('QueueManager', () => {
 
       await expect(ingestWorker([job])).rejects.toThrow('DB error');
       expect(setPageFailed).toHaveBeenCalledWith('page-1', 'DB error');
+    });
+
+    it('says an image is too large instead of queueing work that cannot say it', async () => {
+      (setPageProcessing as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      vi.mocked(requireReadableImage).mockRejectedValueOnce(new OriginalTooLargeError(200, 100));
+      const qm = new QueueManager();
+      await qm.initialize();
+      mockBossSend.mockClear();
+
+      await ingestWorker([{ id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'image/jpeg', originalName: 'photo.jpg' } }]);
+
+      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: 200, limitBytes: 100 }));
+      expect(setPageVisual).not.toHaveBeenCalled();
+      expect(mockBossSend).not.toHaveBeenCalled();
     });
 
     it.each(['image/jpeg', 'video/mp4'])('does not call a %s page visual when its follow-up job cannot be queued', async (mimeType) => {

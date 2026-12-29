@@ -276,6 +276,18 @@ describe('GET /files/:contentHash/original — streaming', () => {
     expect(mockClose).toHaveBeenCalled();
   });
 
+  it('does not send a file the reader already has', async () => {
+    const stream = { [Symbol.asyncIterator]: vi.fn() };
+    mockOpenOriginal.mockResolvedValue({ size: 5_000_000_000, encrypted: false, stream, close: mockClose });
+    const response = await request(createApp({ userId: 'user-1' }))
+      .get(`/files/${VALID_HASH}/original`)
+      .set('If-None-Match', `"${VALID_HASH}-original"`);
+    expect(response.status).toBe(304);
+    expect(response.headers['content-length']).toBeUndefined();
+    expect(stream[Symbol.asyncIterator]).not.toHaveBeenCalled();
+    expect(mockClose).toHaveBeenCalled();
+  });
+
   it('drops the file headers and ends the download when a lookup fails', async () => {
     mockOpenOriginal.mockResolvedValue(opened('file-data'));
     mockFilesQuery.mockRejectedValue(new Error('db down'));

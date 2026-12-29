@@ -186,6 +186,13 @@ router.get('/:contentHash/original', rateLimitRead, async (req, res) => {
       });
     }
 
+    // The reader already has this file: its ETag names the content.
+    if (req.fresh) {
+      await original.close();
+      res.removeHeader('Content-Type');
+      res.removeHeader('Content-Length');
+      return res.status(304).end();
+    }
     if (req.method === 'HEAD') {
       await original.close();
       return res.end();

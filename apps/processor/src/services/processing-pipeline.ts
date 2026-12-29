@@ -4,7 +4,7 @@ import {
   type DetectedContentType,
 } from './content-detector';
 import { renderImageInChild, type ImageVariants } from './image-renderer';
-import { readWordDocument } from './word-reader';
+import { readWordInChild } from './word-reader';
 import { IMAGE_PRESETS } from '../types';
 
 /**
@@ -64,7 +64,7 @@ export async function extractTextContent(bytes: Buffer, contentType: string): Pr
   // mammoth only reads OOXML .docx — not legacy binary .doc. .doc falls through
   // to null and is handled as a non-text (visual) file.
   if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-    return cleanText((await readWordDocument(bytes)).text);
+    return cleanText((await readWordInChild(bytes)).text);
   }
   if (TEXT_DECODE_TYPES.has(contentType)) {
     return cleanText(bytes.toString('utf-8'));
