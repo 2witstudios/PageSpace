@@ -66,13 +66,23 @@ export function missingParts(fileSize: number, received: ReadonlyArray<{ partNum
  *   digest of a part = SHA-256(upload ID + the part's bytes), in hex
  *   proof            = SHA-256(the digests of all parts, in order), in hex
  *
- * A signed part URL doesn't show it. Some stores (MinIO) accept an
- * `x-amz-copy-source` header that the signature doesn't cover, and fill the part
- * from another object: a stranger's file, needing only its key. The processor
- * works the proof out again from what was stored. The upload ID, new and random
+ * A signed part URL doesn't show it: see PART_HEADERS for what some stores let it
+ * be used for. The processor works the proof out again from what was stored. The upload ID, new and random
  * for every upload, makes digests learned anywhere else useless.
  */
 export const PROOF_PATTERN = /^[a-f0-9]{64}$/;
+
+/**
+ * Sent, and signed, with every part, so its URL can't be used to read other
+ * objects. Some stores (MinIO) accept an `x-amz-copy-source` header that the
+ * signature doesn't cover and fill the part from the object it names. The ETag
+ * they answer with is an MD5 of what was copied, and of a few bytes that gives
+ * the bytes away. No object has this ETag, so such a copy is always refused. A
+ * part sent as it should be is no copy, and the header means nothing to it.
+ *
+ * Browsers send it only if the bucket's CORS rules allow the header.
+ */
+export const PART_HEADERS: Readonly<Record<string, string>> = { 'x-amz-copy-source-if-match': '"none"' };
 
 /** Expiry after activity at `nowMs`: a day on, but never past a week from the start. */
 export function multipartExpiresAt(createdAtMs: number, nowMs: number): Date {

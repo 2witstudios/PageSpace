@@ -14,7 +14,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { fileConversations, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
-import { MIN_PART_BYTES, partLength } from '@pagespace/lib/services/multipart-upload-core';
+import { MIN_PART_BYTES, PART_HEADERS, partLength } from '@pagespace/lib/services/multipart-upload-core';
 import { markUnownedCopy, recordVerifiedContent, removeUnownedCopy } from '@pagespace/lib/services/multipart-uploads';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
@@ -132,6 +132,7 @@ describe('a large file into a drive', () => {
     const signed = await call(parts, { jobId, partNumbers: [1, 2], includeReceived: true });
     expect(signed.body.parts.map((p: { size: number }) => p.size)).toEqual([MIN_PART_BYTES, 100]);
     expect(signed.body.received).toEqual([]);
+    expect(signed.body.headers).toEqual(PART_HEADERS);
     sendAll(jobId);
 
     expect(await call(finish, { jobId, proof: PROOF })).toEqual({ status: 202, body: { status: 'verifying' } });
@@ -326,7 +327,7 @@ it('cancelled after its bytes were published, its row stays until the processor 
   const jobId = await uploaded();
   const hash = newHash();
   await recordVerifiedContent(jobId, { contentHash: hash, detectedMimeType: 'video/mp4' });
-  await markUnownedCopy(jobId);
+  await markUnownedCopy(jobId, hash);
   expect((await call(cancel, { jobId })).status).toBe(200);
   expect((await statusOf(jobId)).status).toBe(404);
 

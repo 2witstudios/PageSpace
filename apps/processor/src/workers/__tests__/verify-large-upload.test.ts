@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
     listUnownedCopies: vi.fn(),
   },
   store: { inspect: vi.fn(), publish: vi.fn(), discard: vi.fn() },
-  originalExists: vi.fn(),
   detectContentType: vi.fn(),
   isAllowedContentType: vi.fn(),
   isHashBlocked: vi.fn(),
@@ -28,7 +27,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 vi.mock('../../cache/upload-store', () => ({ UploadStore: class { constructor() { return mocks.store; } } }));
 vi.mock('../../s3-client', () => ({ createS3Client: vi.fn(), getS3Bucket: vi.fn() }));
-vi.mock('../../server', () => ({ contentStore: { originalExists: mocks.originalExists } }));
+vi.mock('../../server', () => ({}));
 vi.mock('../../services/processing-pipeline', () => ({ detectContentType: mocks.detectContentType, isAllowedContentType: mocks.isAllowedContentType }));
 vi.mock('../../services/takedown-guard', () => ({ deleteOriginalUnlessHeld: mocks.deleteOriginalUnlessHeld }));
 vi.mock('../../services/upload-finalize-client', () => ({ requestFinalize: mocks.requestFinalize }));
@@ -48,7 +47,6 @@ beforeEach(() => {
   mocks.store.inspect.mockResolvedValue({ contentHash: HASH, size: 500, proof: PROOF, sample: Buffer.from('x') });
   mocks.store.publish.mockResolvedValue(true);
   mocks.store.discard.mockResolvedValue(undefined);
-  mocks.originalExists.mockResolvedValue(false);
   mocks.detectContentType.mockResolvedValue({ label: 'mp4', mimeType: 'video/mp4' });
   mocks.isAllowedContentType.mockReturnValue(true);
   mocks.isHashBlocked.mockResolvedValue(false);
@@ -104,7 +102,7 @@ describe('verifyLargeUpload', () => {
 
   it('writes down that it is about to publish, and does not once the upload is cancelled', async () => {
     mocks.store.publish.mockImplementation(async () => {
-      expect(mocks.rows.markUnownedCopy).toHaveBeenCalledWith('up1');
+      expect(mocks.rows.markUnownedCopy).toHaveBeenCalledWith('up1', HASH);
       return true;
     });
     await verify();
@@ -133,11 +131,9 @@ describe('verifyLargeUpload', () => {
   describe('when the web app refuses the upload', () => {
     beforeEach(() => { mocks.requestFinalize.mockResolvedValue({ outcome: 'refused' }); });
 
-    it.each([[false, true], [true, false]])('drops what was published, saying whether it was this job (stored before: %s)', async (before, placed) => {
-      mocks.originalExists.mockResolvedValue(before);
+    it('drops what was published', async () => {
       await verify();
-      expect(mocks.rows.removeUnownedCopy).toHaveBeenCalledWith('up1', HASH, expect.any(Function), placed);
-      expect(mocks.rows.markUnownedCopy).toHaveBeenCalledTimes(before ? 0 : 1);
+      expect(mocks.rows.removeUnownedCopy).toHaveBeenCalledWith('up1', HASH, expect.any(Function));
       expect(enqueue).not.toHaveBeenCalled();
       await mocks.rows.removeUnownedCopy.mock.calls[0][2]();
       expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH);

@@ -20,6 +20,7 @@ import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { buildAttachmentResult } from '@pagespace/lib/services/attachment-upload-core';
 import {
   MAX_PARTS_PER_REQUEST,
+  PART_HEADERS,
   missingParts,
   partLength,
   planParts,
@@ -130,7 +131,7 @@ export async function startMultipartUpload(input: {
   return { status: 200, body: { jobId: id, ...planParts(fileSize), expiresAt: reserved.upload.expiresAt.toISOString() } };
 }
 
-/** URLs for the parts asked for, and, on request, which parts storage already holds. */
+/** URLs for the parts asked for, the headers each must be sent with, and, on request, which parts storage already holds. */
 export async function signMultipartParts(input: {
   upload: MultipartUpload;
   partNumbers: readonly number[];
@@ -151,7 +152,7 @@ export async function signMultipartParts(input: {
     size,
     url: await signPart({ key, storageUploadId, partNumber, size: size as number, ttlSeconds: PART_URL_TTL_SECONDS }),
   })));
-  const body: Record<string, unknown> = { parts, expiresAt: new Date(Date.now() + PART_URL_TTL_SECONDS * 1000).toISOString() };
+  const body: Record<string, unknown> = { parts, headers: PART_HEADERS, expiresAt: new Date(Date.now() + PART_URL_TTL_SECONDS * 1000).toISOString() };
   if (input.includeReceived) {
     const received = await listReceivedParts(key, storageUploadId);
     if (received === null) return NO_SUCH_UPLOAD;

@@ -39,7 +39,8 @@ class FakeXHR {
   status = 0;
   url = '';
   open(_method: string, url: string) { this.url = url; }
-  setRequestHeader() { throw new Error('no header is signed for a part'); }
+  headers: Record<string, string> = {};
+  setRequestHeader(name: string, value: string) { this.headers[name] = value; }
   abort() { this.onabort?.(); }
   send(body: { size: number }) {
     FakeXHR.sent.push(this.url);
@@ -71,6 +72,7 @@ beforeEach(() => {
       status: 200,
       body: {
         parts: (body.partNumbers as number[]).map((partNumber) => ({ partNumber, url: `https://storage/x?part=${partNumber}&s=${++signed}` })),
+        headers: { 'x-signed': 'yes' },
         expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       },
     }),
@@ -111,6 +113,11 @@ describe('uploadInParts', () => {
     let polls = 0;
     answers.status = () => ({ status: 202, body: { status: ++polls < 3 ? 'verifying' : 'done', page: PAGE } });
     const progress: UploadProgress[] = [];
+    put = (_url, xhr) => {
+      // What the server says was signed, and nothing else.
+      expect(xhr.headers).toEqual({ 'x-signed': 'yes' });
+      return 200;
+    };
 
     expect((await settle(upload({ onProgress: (p) => progress.push(p) }))).page).toEqual(PAGE);
 
