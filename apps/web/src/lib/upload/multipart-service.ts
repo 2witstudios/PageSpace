@@ -39,7 +39,7 @@ import { STORAGE_TIERS, checkUploadQuotaTarget, getUserStorageQuota, resolveUplo
 import { validateFileSize, validateMimeTypeDeclaration } from '@pagespace/lib/services/upload-validation';
 import { sanitizeFilenameForHeader } from '@pagespace/lib/utils/file-security';
 import { isScopedMCPAuth, type AuthResult } from '@/lib/auth';
-import { canPrincipalViewPage } from '@/lib/auth/principal-permissions';
+import { getPrincipalBatchPagePermissions } from '@/lib/auth/principal-permissions';
 import { actorFromAuth } from '@/lib/auth/request-actor';
 import {
   abortStorageUpload,
@@ -243,10 +243,13 @@ export async function describeMultipartUpload(upload: MultipartUpload, auth: Aut
       return { status: 200, body: { status: 'failed', error: upload.error ?? 'Upload failed' } };
     case 'done': {
       if (upload.target.type === 'drive') {
-        const page = upload.resultId && (await canPrincipalViewPage(auth, upload.resultId)) ? await db.query.pages.findFirst({ where: eq(pages.id, upload.resultId) }) : undefined;
-        return page
+        const page = upload.resultId ? await db.query.pages.findFirst({ where: eq(pages.id, upload.resultId) }) : undefined;
+        if (!page) return { status: 200, body: { status: 'failed', error: 'The uploaded file has since been deleted' } };
+        // A check that fails throws, so the client asks again: "no access" here is final.
+        const access = await getPrincipalBatchPagePermissions(auth, [page.id], { throwOnError: true });
+        return access.get(page.id)?.canView
           ? { status: 200, body: { status: 'done', page, contentHash: upload.contentHash } }
-          : { status: 200, body: { status: 'failed', error: 'The uploaded file was deleted, or you no longer have access to it' } };
+          : { status: 200, body: { status: 'failed', error: 'The file was uploaded, but you do not have access to open it. There is no need to upload it again.' } };
       }
       const originalName = upload.filename ?? 'file';
       const file = buildAttachmentResult({

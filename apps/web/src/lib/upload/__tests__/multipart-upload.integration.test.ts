@@ -6,11 +6,12 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
-import { eq, inArray, like } from '@pagespace/db/operators';
+import { eq, inArray, like, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { contentBlocks } from '@pagespace/db/schema/content-safety';
 import { driveMembers } from '@pagespace/db/schema/members';
-import { pages } from '@pagespace/db/schema/core';
+import { drives, pages } from '@pagespace/db/schema/core';
+import { organizations } from '@pagespace/db/schema/organizations';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { fileConversations, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
@@ -267,7 +268,7 @@ describe('who may do what', () => {
     await db.delete(driveMembers).where(eq(driveMembers.id, membership.id));
 
     for (const answer of [await statusOf(jobId), await call(finish, { jobId, proof: PROOF })]) {
-      expect(answer.body).toEqual({ status: 'failed', error: expect.stringContaining('no longer have access') });
+      expect(answer.body).toEqual({ status: 'failed', error: expect.stringContaining('do not have access') });
     }
   });
 
@@ -305,6 +306,37 @@ describe('limits', () => {
   });
 });
 
+/** Until another connection waits for a lock `tx` holds. */
+async function someoneWaitsFor(tx: Pick<typeof db, 'execute'>) {
+  for (;;) {
+    const { rows } = await tx.execute(sql`SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
+    if (rows.length > 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
+it('into a drive that moves to an organization meanwhile is counted against the organization', async () => {
+  const jobId = await uploaded();
+  await recordVerifiedContent(jobId, { contentHash: newHash(), detectedMimeType: 'video/mp4' });
+  const [org] = await db.insert(organizations).values({ name: 'Northwind', slug: `northwind-${createId()}`, ownerId: owner }).returning();
+  try {
+    let finalizing: ReturnType<typeof askToFinalize> | undefined;
+    await db.transaction(async (tx) => {
+      await tx.update(drives).set({ orgId: org.id }).where(eq(drives.id, driveId));
+      finalizing = askToFinalize(jobId);
+      await someoneWaitsFor(tx);
+    });
+    // Read with the owner's quota, so it is not charged to anyone: the processor tries again.
+    expect((await finalizing)?.status).toBe(503);
+    expect(await pagesIn(driveId)).toHaveLength(0);
+    expect((await askToFinalize(jobId)).body.outcome).toBe('done');
+    expect(await usedBytes(owner)).toBe(0);
+  } finally {
+    await db.delete(drives).where(eq(drives.id, driveId));
+    await db.delete(organizations).where(eq(organizations.id, org.id));
+  }
+});
+
 it('one that expires while it is being finalized makes no page', async () => {
   const jobId = await uploaded();
   await recordVerifiedContent(jobId, { contentHash: newHash(), detectedMimeType: 'video/mp4' });
@@ -313,7 +345,7 @@ it('one that expires while it is being finalized makes no page', async () => {
     await tx.update(pendingUploads).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(pendingUploads.id, jobId));
     // Reads the row as it was, then waits for this one.
     finalizing = askToFinalize(jobId);
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await someoneWaitsFor(tx);
   });
   expect((await finalizing)?.body.outcome).toBe('gone');
   expect(await pagesIn(driveId)).toHaveLength(0);
