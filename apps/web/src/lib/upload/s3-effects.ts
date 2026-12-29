@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { getS3Client, getS3Bucket } from '@/lib/presigned-url';
+import { getUploadSigningClient } from './upload-signing';
 
 export async function checkObjectExists(key: string): Promise<boolean> {
   try {
@@ -98,5 +99,5 @@ export async function issuePresignedPutUrl(
     ContentLength: fileSize,
   });
 
-  return getSignedUrl(getS3Client(), command, { expiresIn: ttlSeconds });
+  return getSignedUrl(getUploadSigningClient(), command, { expiresIn: ttlSeconds });
 }

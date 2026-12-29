@@ -268,12 +268,14 @@ export async function POST(request: Request) {
   };
   const VERIFY_FAILED = { error: 'Uploaded file failed integrity verification' };
   const logContext = { userId, driveId, jobId, contentHash };
+  let uploadedForThisJob = false;
   try {
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: fileSize, servedKey: s3Key });
     if (promoted.status === 'mismatch') {
       loggers.security.warn('Upload verify: staged bytes do not match the declared hash', logContext);
       return await refuse(VERIFY_FAILED, 422);
     }
+    uploadedForThisJob = promoted.status === 'promoted';
     if (promoted.status === 'no_staging') {
       const existing = await digestStoredObject(s3Key, fileSize);
       if (existing.status === 'missing') {
@@ -324,7 +326,10 @@ export async function POST(request: Request) {
         ownedByCaller = existing?.createdBy === userId;
       }
 
-      if (!canLinkExistingFileRow({ fileWasInserted: fileWasInsertedInTx, ownedByCaller, callerAlreadyReferences })) {
+      // Being first to insert the row counts only for bytes uploaded for this job:
+      // with the upload skipped, the stored object is somebody else's.
+      const firstToStore = fileWasInsertedInTx && uploadedForThisJob;
+      if (!canLinkExistingFileRow({ fileWasInserted: firstToStore, ownedByCaller, callerAlreadyReferences })) {
         throw new CrossTenantClaimError();
       }
 
