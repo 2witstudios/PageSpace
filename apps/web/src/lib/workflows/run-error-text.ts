@@ -1,6 +1,6 @@
 import { runRefusedReason } from '@pagespace/lib/billing/automation-run-record';
 import { AGENTS_AUTONOMOUS_REFUSED, MODEL_REFUSED, PROVIDER_REFUSED } from '@pagespace/lib/organizations/org-action-decisions';
-import { AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT, AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, DRIVE_TRASHED_TRIGGER_REASON, TASK_TRASHED_TRIGGER_REASON, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AGENT_DRIVE_TRASHED_TEXT, AGENT_LEFT_DRIVE_ERROR, AGENT_LEFT_DRIVE_TEXT, AUTOMATION_SKIP_ERRORS, COMPLETION_RETRY_EXPIRED_REASON, DRIVE_TRASHED_TRIGGER_REASON, DUE_DATE_PASSED_TRIGGER_REASON, DUE_DATE_CLEARED_REASON, DUE_DATE_CLEARED_TEXT, TASK_COMPLETED_EARLY_REASON, TASK_COMPLETED_EARLY_TEXT, TASK_REOPENED_REASON, TASK_REOPENED_TEXT, TASK_TRASHED_TRIGGER_REASON, TASK_UNREADABLE_REASON, TASK_UNREADABLE_TEXT, type AutomationSkipCode } from '@pagespace/lib/permissions/automation-ownership';
 import { webhookFireErrorText } from '@pagespace/lib/services/page-webhook-core';
 import { BYOK_UNAVAILABLE_MESSAGE } from '@/lib/ai/core/byok-responses';
 import { BYOK_REFUSALS } from '@/lib/ai/core/plane-inference-fetch';
@@ -55,6 +55,10 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
   ['Workflow has no agent page (step-based workflows are not supported by calendar triggers)', 'It has no agent, and a calendar event needs one.'],
   ['Workflow has no agent page (step-based workflows are not supported by Zoom triggers)', 'It has no agent, and a Zoom trigger needs one.'],
   ['Webhook page and workflow are in different drives (binding stale after a page move)', "Its webhook's page and its workflow are no longer in the same drive."],
+  [TASK_COMPLETED_EARLY_REASON, TASK_COMPLETED_EARLY_TEXT],
+  [TASK_REOPENED_REASON, TASK_REOPENED_TEXT],
+  [DUE_DATE_CLEARED_REASON, DUE_DATE_CLEARED_TEXT],
+  [TASK_UNREADABLE_REASON, TASK_UNREADABLE_TEXT],
   ...asWritten(Object.values(MODEL_ENTITLEMENT_MESSAGES)),
   ...asWritten([
     AGENTS_AUTONOMOUS_REFUSED,
@@ -65,14 +69,13 @@ const KNOWN: ReadonlyMap<string, string> = new Map([
     // Why a task's trigger was turned off or didn't run.
     TASK_TRASHED_TRIGGER_REASON,
     DRIVE_TRASHED_TRIGGER_REASON,
+    DUE_DATE_PASSED_TRIGGER_REASON,
+    COMPLETION_RETRY_EXPIRED_REASON,
     'Disabled by user',
     'Disabled by agent',
-    'Due date cleared',
     'Linked workflow not found',
-    'Task completed before due date',
     'Task deleted',
     'Task due date cleared or postponed',
-    'Task no longer completed',
     'Task not found',
     'Workflow already running',
   ]),

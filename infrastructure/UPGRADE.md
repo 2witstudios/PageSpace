@@ -128,6 +128,15 @@ docker start $(docker compose ps -aq cron web realtime processor admin)   # tena
 
 Chats that were moved already open there on the Imago page. Once the new version runs, or migration `0422` is applied, going back needs the backup.
 
+## 2026-12 — Due-date triggers on tasks now run
+
+- The cron image calls `POST /api/cron/task-triggers` every minute. Pull the new `pagespace-cron` image with the rest;
+  there is nothing to set.
+- **These runs use AI credits, or your own model.** A trigger whose due date passed more than 24 hours ago starts no
+  agent: it is switched off and says why. One that came due in the last 24 hours runs right after the upgrade.
+- If you schedule jobs yourself instead of running the `cron` service, add `POST /api/cron/task-triggers` (signed like the
+  other cron calls) once a minute.
+
 ## 2026-12 — Profile text moves into the memory pages: run the backfill once
 
 Personalization (About You, Communication, Rules) lives in pages in each person's Home drive. Text saved before those

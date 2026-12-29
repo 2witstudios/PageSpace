@@ -10,7 +10,9 @@ import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { AgentTriggerInputError, validateAgentTrigger, type AgentTriggerPayload, type CanViewPage, type IsAgentClosed } from './agent-trigger-shared';
 import { editTakesOver, lockWorkflowForEdit } from './run-definition';
 import { DEFAULT_TRIGGER_PROMPT } from './core/run-definition';
-import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { automationRunOwner, DUE_DATE_CLEARED_REASON, DUE_DATE_PASSED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { isTooLateToRun, savingArms } from './core/due-trigger';
+import { hasRested, runsOfTriggers } from './task-trigger-runs';
 import { findTaskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 export interface AgentTriggerInput extends AgentTriggerPayload {
@@ -38,6 +40,8 @@ export interface TaskTriggerWorkflowResult {
   isEnabled: boolean;
   /** Whether this edit moved the trigger from someone else to the person saving. */
   nowRunsAsSaver: boolean;
+  /** False when a due-date trigger was saved but has already started, and so does not start again (savingArms). */
+  armed: boolean;
 }
 
 const logger = loggers.api.child({ module: 'task-trigger-helpers' });
@@ -92,6 +96,8 @@ export function claimedTrigger(trigger: { id: string; lastFiredAt: Date | null }
  * orphan the previously-linked workflows row when the workflowId changes,
  * and reusing the same workflowId across upserts means the workflow update
  * targets a known id rather than a returned excluded.workflowId.
+ *
+ * A due-date trigger that already started is saved but not armed again, unless savingArms says so.
  *
  * An edit that changes what the run does also makes `userId` the person it runs as (run-definition.ts).
  */
@@ -150,17 +156,29 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         ...(ownerLeft ? {} : { isEnabled: true }),
       }).where(eq(workflows.id, workflowId));
 
-      await tx.update(taskTriggers).set({
-        nextRunAt,
-        lastFiredAt: null,
-        lastFireError: null,
-        isEnabled: true,
-      }).where(and(
-        eq(taskTriggers.taskItemId, taskId),
-        eq(taskTriggers.triggerType, triggerType),
-      ));
+      // Read under a lock: a tick that claims the trigger meanwhile must not have its claim cleared.
+      const [trigger] = await tx
+        .select({ claimedAt: taskTriggers.lastFiredAt, isEnabled: taskTriggers.isEnabled, ranFor: taskTriggers.nextRunAt })
+        .from(taskTriggers)
+        .where(eq(taskTriggers.id, existing[0].id))
+        .for('update');
+      const armed = triggerType === 'completion' || !trigger?.claimedAt
+        || savingArms(trigger, dueDate, await runsOfTriggers(tx, [existing[0].id]), new Date());
+      if (armed) {
+        await tx.update(taskTriggers).set({
+          nextRunAt,
+          lastFiredAt: null,
+          lastFireError: null,
+          isEnabled: true,
+        }).where(eq(taskTriggers.id, existing[0].id));
+      }
 
-      return { workflowId, triggerId: existing[0].id, ownerLeft, nowRunsAsSaver: takesOver && current.createdBy !== userId };
+      return {
+        workflowId, triggerId: existing[0].id, armed,
+        nextRunAt: armed ? nextRunAt : trigger.ranFor,
+        isEnabled: (armed || trigger.isEnabled) && !ownerLeft,
+        nowRunsAsSaver: takesOver && current.createdBy !== userId,
+      };
     } else {
       const [createdWorkflow] = await tx.insert(workflows).values({
         driveId,
@@ -183,19 +201,20 @@ export async function createTaskTriggerWorkflow(params: CreateTaskTriggerWorkflo
         isEnabled: true,
       }).returning({ id: taskTriggers.id });
 
-      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, ownerLeft: false, nowRunsAsSaver: false };
+      return { workflowId: createdWorkflow.id, triggerId: createdTrigger.id, armed: true, nextRunAt, isEnabled: true, nowRunsAsSaver: false };
     }
   });
 
   await recomputeTaskTriggerMetadata(database, taskId, taskMetadata);
 
-  const { ownerLeft, ...ids } = result;
-  return { ...ids, triggerType, nextRunAt, isEnabled: !ownerLeft };
+  return { ...result, triggerType };
 }
 
 /**
  * Update the nextRunAt for a task's due-date trigger when the due date changes.
- * Only affects rows that haven't fired yet (lastFiredAt IS NULL).
+ * A trigger that is waiting moves with the date. One that was closed only for its date (it had passed, or it was
+ * cleared) never ran, so a new date switches it on again. One that ran, or was switched off for any other reason,
+ * stays as it is.
  */
 export async function syncTaskDueDateTrigger(taskId: string, newDueDate: Date | null): Promise<void> {
   try {
@@ -208,10 +227,22 @@ export async function syncTaskDueDateTrigger(taskId: string, newDueDate: Date | 
           isNull(taskTriggers.lastFiredAt),
         ),
       );
+      if (isTooLateToRun(newDueDate, new Date())) return;
+      await db.update(taskTriggers).set({ nextRunAt: newDueDate, lastFiredAt: null, lastFireError: null, isEnabled: true }).where(
+        and(
+          eq(taskTriggers.taskItemId, taskId),
+          eq(taskTriggers.triggerType, 'due_date'),
+          eq(taskTriggers.isEnabled, false),
+          inArray(taskTriggers.lastFireError, [DUE_DATE_PASSED_TRIGGER_REASON, DUE_DATE_CLEARED_REASON]),
+          // A workflow switched off since (its agent left the drive, its owner left) keeps its trigger off.
+          inArray(taskTriggers.workflowId, db.select({ id: workflows.id }).from(workflows)
+            .where(and(eq(workflows.isEnabled, true), isNull(workflows.ownerLeftAt)))),
+        ),
+      );
     } else {
       await db.update(taskTriggers).set({
         isEnabled: false,
-        lastFireError: 'Due date cleared',
+        lastFireError: DUE_DATE_CLEARED_REASON,
         nextRunAt: null,
       }).where(
         and(
@@ -268,6 +299,9 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
 
     if (!completionTrigger || completionTrigger.lastFiredAt !== null) return;
 
+    // Completed while this trigger's own run is going, most likely by the agent it started: that starts nothing.
+    if ((await runsOfTriggers(db, [completionTrigger.id])).some(({ status }) => status === 'running')) return;
+
     // Trashing switches a trigger off, so this is one trashed before it did. Asked before the claim: a trash that
     // commits after this read has switched the trigger off, and the claim then matches nothing.
     const trashedReason = await findTaskTrashedReason(taskId);
@@ -290,10 +324,19 @@ export async function fireCompletionTrigger(taskId: string): Promise<void> {
         eq(taskTriggers.id, completionTrigger.id),
         eq(taskTriggers.isEnabled, true),
         isNull(taskTriggers.lastFiredAt),
+        hasRested(),
       ),
     ).returning();
 
-    if (claimed.length === 0) return;
+    if (claimed.length === 0) {
+      // Still unclaimed means it started only minutes ago: the task-triggers cron starts it when it has rested.
+      await db.update(taskTriggers).set({ nextRunAt: new Date() }).where(and(
+        eq(taskTriggers.id, completionTrigger.id),
+        eq(taskTriggers.isEnabled, true),
+        isNull(taskTriggers.lastFiredAt),
+      ));
+      return;
+    }
 
     const [workflow] = await db
       .select()

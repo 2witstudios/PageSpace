@@ -17,6 +17,7 @@ import {
   recomputeTaskTriggerMetadata,
 } from '@/lib/workflows/task-trigger-helpers';
 import { RUNS_AS_SAVER_NOTE } from '@/lib/workflows/core/run-definition';
+import { NOT_ARMED_TEXT } from '@/lib/workflows/core/due-trigger';
 import { AgentTriggerInputError } from '@/lib/workflows/agent-trigger-shared';
 import { isDriveOwnerOrAdmin, isUserDriveMember } from '@pagespace/lib/permissions/permissions';
 import { loggers } from '@pagespace/lib/logging/logger-config';
@@ -319,8 +320,9 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
       }
 
       let nowRunsAsSaver: boolean;
+      let armed: boolean;
       try {
-        ({ nowRunsAsSaver } = await createTaskTriggerWorkflow({
+        ({ nowRunsAsSaver, armed } = await createTaskTriggerWorkflow({
           database: db,
           driveId: taskListPage.driveId,
           userId,
@@ -343,7 +345,7 @@ Calling again with the same taskId + triggerType replaces the existing trigger (
         success: true,
         taskId,
         triggerType,
-        summary: (triggerType === 'due_date'
+        summary: (!armed ? NOT_ARMED_TEXT : triggerType === 'due_date'
           ? `Agent trigger set on task. The agent will run at the task's due date (${task.dueDate?.toISOString() ?? 'unknown'}).`
           : 'Agent trigger set on task. The agent will run when the task is marked complete.') + (nowRunsAsSaver ? ` ${RUNS_AS_SAVER_NOTE}` : ''),
       };

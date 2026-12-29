@@ -46,7 +46,7 @@ import { redactDbError } from '@pagespace/lib/logging/db-error-redaction';
 import { MAX_WORKFLOW_STEPS, hasAiStep, resolveSteps, stepAgentPageIds } from './core/step-plan';
 import { resolveStepArgs } from './core/resolve-step-args';
 import { applyImplicitStepArgs } from './core/implicit-step-args';
-import { frameWebhookPayloadPrompt } from '@/lib/webhooks/webhook-payload-framing';
+import { fencedData, frameWebhookPayloadPrompt } from '@/lib/webhooks/webhook-payload-framing';
 import { DETERMINISTIC_TOOL_ALLOWLIST, getDeterministicTools } from '@/lib/ai/core/deterministic-tools';
 import type { z } from 'zod';
 import { capStepToolPayloads } from '@/lib/ai/core/cap-step-tool-payloads';
@@ -54,7 +54,7 @@ import { createThinkingGuard } from '@/lib/ai/core/thinking-guard';
 import { getDrivePolicies } from '@pagespace/lib/organizations/policy-reader';
 import { agentsAutonomousDecision } from '@pagespace/lib/organizations/org-action-decisions';
 import { readWorkflowOwnership } from '@pagespace/lib/organizations/automation-ownership';
-import { AGENT_DRIVE_TRASHED_REASON, AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON } from '@pagespace/lib/permissions/automation-ownership';
+import { AGENT_DRIVE_TRASHED_REASON, AUTOMATION_UNRESERVED_ERROR, claimedRunOwner, DRIVE_TRASHED_TRIGGER_REASON, TASK_UNREADABLE_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { agentsInTrashedDrives } from '@pagespace/lib/services/trashed-drive-workflows';
 import { type AccessActor, automationActor, inDrives } from '@pagespace/lib/permissions/access-actor';
 import type { GateReason } from '@pagespace/lib/billing/credit-core';
@@ -779,12 +779,9 @@ async function runExecution(
     }
     if (loadedContextPages < new Set(configuredPageIds).size) userMessage += `\n\n${CONTEXT_PAGE_UNAVAILABLE}`;
 
-    // 4b. Inject task context when this fire was triggered by a task event
-    if (input.taskContext) {
-      const taskContext = await buildTaskContext(input.taskContext.taskItemId, input.taskContext.triggerType);
-      if (taskContext) {
-        userMessage = taskContext + '\n\n' + userMessage;
-      }
+    // 4b. The task's title, dates and assignees go into the prompt, so its page is held to the same rule as a context page.
+    if (input.taskContext && !(await canReadTask(workflowActor(input), input.taskContext.taskItemId))) {
+      return { success: false, durationMs: Date.now() - startTime, error: TASK_UNREADABLE_REASON };
     }
 
     // 4c. Load instruction page content if present
@@ -795,6 +792,12 @@ async function runExecution(
       } else if (instructions) {
         userMessage += '\n\n--- Detailed Instructions ---\n' + instructions;
       }
+    }
+
+    // 4d. The task that started this run comes last, after everything the agent is asked to do.
+    if (input.taskContext) {
+      const taskContext = await buildTaskContext(workflowActor(input), input.taskContext.taskItemId, input.taskContext.triggerType);
+      if (taskContext) userMessage += `\n\n${taskContext}`;
     }
 
     // 5. Resolve AI provider using workflow creator's keys
@@ -1241,10 +1244,14 @@ async function runExecution(
   }
 }
 
-/**
- * Build a task context block for task trigger workflows.
- */
-async function buildTaskContext(taskItemId: string, triggerType: 'due_date' | 'completion'): Promise<string | null> {
+/** Whether the actor can view the task's page. A check that fails throws, which ends the run. */
+async function canReadTask(actor: AccessActor, taskItemId: string): Promise<boolean> {
+  const [task] = await db.select({ pageId: taskItems.pageId }).from(taskItems).where(eq(taskItems.id, taskItemId));
+  return Boolean(task?.pageId) && canUserViewPage(actor, task.pageId, { throwOnError: true });
+}
+
+/** What the agent is told about the task that started it. People wrote its texts, so they are fenced as data. */
+async function buildTaskContext(actor: AccessActor, taskItemId: string, triggerType: 'due_date' | 'completion'): Promise<string | null> {
   const task = await db.query.taskItems.findFirst({
     where: eq(taskItems.id, taskItemId),
     with: {
@@ -1263,28 +1270,15 @@ async function buildTaskContext(taskItemId: string, triggerType: 'due_date' | 'c
         columns: { id: true, title: true },
       })
     : undefined;
-
-  const parts: string[] = ['<task-context>'];
-  parts.push(`Title: ${task.page?.title ?? ''}`);
-  parts.push(`Status: ${task.status}`);
-  parts.push(`Priority: ${task.priority}`);
-  if (task.dueDate) parts.push(`Due Date: ${task.dueDate.toISOString()}`);
-  if (task.completedAt) parts.push(`Completed At: ${task.completedAt.toISOString()}`);
-
-  // Status group context
-  if (taskList) {
-    parts.push(`Task List: ${taskList.title}`);
-    const statusConfig = await db.query.taskStatusConfigs.findFirst({
-      where: and(
-        eq(taskStatusConfigs.taskListId, taskList.id),
-        eq(taskStatusConfigs.slug, task.status),
-      ),
-      columns: { group: true, name: true },
-    });
-    if (statusConfig) {
-      parts.push(`Status Label: ${statusConfig.name} (${statusConfig.group})`);
-    }
-  }
+  const statusConfig = taskList && await db.query.taskStatusConfigs.findFirst({
+    where: and(
+      eq(taskStatusConfigs.taskListId, taskList.id),
+      eq(taskStatusConfigs.slug, task.status),
+    ),
+    columns: { group: true, name: true },
+  });
+  // A task can be shared without its list.
+  const listReadable = taskList && taskListPageId ? await canUserViewPage(actor, taskListPageId, { throwOnError: true }) : false;
 
   // Assignees (avoid email PII — use names/titles only)
   const assignees = await db
@@ -1296,23 +1290,22 @@ async function buildTaskContext(taskItemId: string, triggerType: 'due_date' | 'c
     .leftJoin(users, eq(taskAssignees.userId, users.id))
     .leftJoin(pages, eq(taskAssignees.agentPageId, pages.id))
     .where(eq(taskAssignees.taskId, taskItemId));
+  // Decrypt PII at the edge (GDPR #965) so assignee names in the prompt are plaintext.
+  const names = await Promise.all(
+    assignees.map(async a => (await decryptField(a.userName)) || a.agentTitle || 'Unknown assignee'),
+  );
 
-  if (assignees.length > 0) {
-    // Decrypt PII at the edge (GDPR #965) so assignee names in the prompt are plaintext.
-    const names = await Promise.all(
-      assignees.map(async a => (await decryptField(a.userName)) || a.agentTitle || 'Unknown assignee'),
-    );
-    parts.push(`Assignees: ${names.join(', ')}`);
-  }
-
-  if (triggerType === 'due_date') {
-    parts.push('Trigger: This task\'s due date has arrived.');
-  } else if (triggerType === 'completion') {
-    parts.push('Trigger: This task was just completed.');
-  }
-
-  parts.push('</task-context>');
-  return parts.join('\n');
+  const happened = triggerType === 'due_date' ? "A task's due date has arrived." : 'A task was just completed.';
+  return `${happened}${fencedData('task-context', 'the task, in the words of the people who wrote it', {
+    title: task.page?.title ?? '',
+    status: task.status,
+    ...(statusConfig ? { statusLabel: `${statusConfig.name} (${statusConfig.group})` } : {}),
+    priority: task.priority,
+    ...(task.dueDate ? { dueDate: task.dueDate.toISOString() } : {}),
+    ...(task.completedAt ? { completedAt: task.completedAt.toISOString() } : {}),
+    ...(listReadable ? { taskList: taskList?.title } : {}),
+    ...(names.length > 0 ? { assignees: names } : {}),
+  })}`;
 }
 
 /** Said in a run's prompt, and so in its saved conversation, when a page it was given is gone or its actor can't view it. */

@@ -1,0 +1,5 @@
+- **Due-date triggers on tasks now run.** An agent set to run when a task is due now starts within about a minute of the due date. Before, the trigger could be saved but never started.
+  - **Old ones stay quiet.** A trigger whose due date passed more than 24 hours ago doesn't start an agent. It is switched off and says "The due date had passed before this could run". Give the task a new due date and it is on again.
+  - **Moving a due date moves its trigger.** Each trigger runs once per due date. If you save one that has already started, it runs again only after you give the task a later due date and save it again. No trigger starts more than once in 5 minutes.
+  - **The drive's wallet pays.** As with other automations, the drive needs a wallet with credits. Without one the trigger is switched off and its dialog says why.
+  - **It needs a task its person can open.** An agent started by a task no longer runs if the person it runs as can't open that task any more.

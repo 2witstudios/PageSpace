@@ -8,11 +8,14 @@ import { taskItems } from '@pagespace/db/schema/tasks';
 import { validateSignedCronRequest } from '@/lib/auth/cron-auth';
 import { executeWorkflow, type WorkflowExecutionInput, type WorkflowExecutionResult } from '@/lib/workflows/workflow-executor';
 import { claimedTrigger } from '@/lib/workflows/task-trigger-helpers';
+import { isTooLateToRun } from '@/lib/workflows/core/due-trigger';
+import { recoverInterruptedTriggers } from '@/lib/workflows/interrupted-task-triggers';
+import { hasRested } from '@/lib/workflows/task-trigger-runs';
 import { creditAdmission } from '@/lib/workflows/workflow-credit-gate';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { errorLogFields } from '@pagespace/lib/logging/error-cause';
 import { audit } from '@pagespace/lib/audit/audit-log';
-import { automationRunOwner } from '@pagespace/lib/permissions/automation-ownership';
+import { automationRunOwner, COMPLETION_RETRY_EXPIRED_REASON, DUE_DATE_CLEARED_REASON, DUE_DATE_PASSED_TRIGGER_REASON, TASK_COMPLETED_EARLY_REASON, TASK_REOPENED_REASON } from '@pagespace/lib/permissions/automation-ownership';
 import { taskTrashedReason } from '@pagespace/lib/services/trashed-task-triggers';
 
 const MAX_CONCURRENT_TRIGGERS = 5;
@@ -27,7 +30,10 @@ const logger = loggers.api.child({ module: 'cron-task-triggers' });
  * lastFiredAt IS NULL. Atomically claims by setting lastFiredAt = NOW()
  * with a returning() clause so concurrent invocations cannot double-fire,
  * then loads the linked workflow and pre-checks the underlying task before
- * executing.
+ * executing. One that is more than 24 hours late is closed with a reason and
+ * starts no agent. Claims a restart left behind are settled first. Ticks may
+ * overlap: one waiting for a slow agent holds nothing back, since the next tick
+ * claims what is left. A trigger starts at most once every 5 minutes.
  */
 export async function POST(req: Request) {
   const authError = validateSignedCronRequest(req);
@@ -35,6 +41,7 @@ export async function POST(req: Request) {
 
   try {
     const now = new Date();
+    await recoverInterruptedTriggers(now);
 
     const dueTriggers = await db
       .select()
@@ -44,6 +51,7 @@ export async function POST(req: Request) {
           eq(taskTriggers.isEnabled, true),
           lte(taskTriggers.nextRunAt, now),
           isNull(taskTriggers.lastFiredAt),
+          hasRested(),
         ),
       )
       .orderBy(asc(taskTriggers.nextRunAt))
@@ -66,16 +74,20 @@ export async function POST(req: Request) {
       const batch = dueTriggers.slice(i, i + MAX_CONCURRENT_TRIGGERS);
       const batchIds = batch.map(t => t.id);
 
+      // Read per batch: earlier batches wait for their agents, so the tick's own start can be long ago.
+      const claimedAt = new Date();
+
       // Atomically claim: lastFiredAt IS NULL guard prevents double-fire
       const claimed = await db
         .update(taskTriggers)
-        .set({ lastFiredAt: now })
+        .set({ lastFiredAt: claimedAt })
         .where(
           and(
             inArray(taskTriggers.id, batchIds),
             eq(taskTriggers.isEnabled, true),
             isNull(taskTriggers.lastFiredAt),
-            lte(taskTriggers.nextRunAt, now),
+            lte(taskTriggers.nextRunAt, claimedAt),
+            hasRested(),
           ),
         )
         .returning();
@@ -119,7 +131,9 @@ export async function POST(req: Request) {
           // "on completion" workflow no longer applies.
           if (trigger.triggerType === 'completion') {
             const task = taskMap.get(trigger.taskItemId);
-            const skipReason = !task ? 'Task not found' : taskTrashedReason(task) ?? (!task.completedAt ? 'Task no longer completed' : null);
+            const skipReason = !task ? 'Task not found' : taskTrashedReason(task) ?? (!task.completedAt
+              ? TASK_REOPENED_REASON
+              : trigger.nextRunAt && isTooLateToRun(trigger.nextRunAt, claimedAt) ? COMPLETION_RETRY_EXPIRED_REASON : null);
             if (skipReason) {
               await db.update(taskTriggers).set({
                 isEnabled: false,
@@ -136,10 +150,10 @@ export async function POST(req: Request) {
             const skipReason = !task
               ? 'Task not found'
               : taskTrashedReason(task) ?? (task.completedAt
-                ? 'Task completed before due date'
-                : (!task.dueDate || task.dueDate.getTime() > now.getTime())
-                  ? 'Task due date cleared or postponed'
-                  : null);
+                ? TASK_COMPLETED_EARLY_REASON
+                : !task.dueDate
+                  ? DUE_DATE_CLEARED_REASON
+                  : isTooLateToRun(task.dueDate, claimedAt) ? DUE_DATE_PASSED_TRIGGER_REASON : null);
 
             if (skipReason) {
               await db.update(taskTriggers).set({
@@ -148,6 +162,16 @@ export async function POST(req: Request) {
               }).where(claimedTrigger(trigger));
               const skippedResult: WorkflowExecutionResult = { success: false, durationMs: 0, error: skipReason };
               return { trigger, result: skippedResult };
+            }
+
+            // Postponed after this tick read the trigger as due, before the new date reached it: it waits for that date.
+            if (task?.dueDate && task.dueDate > claimedAt) {
+              await db.update(taskTriggers).set({
+                nextRunAt: task.dueDate,
+                lastFiredAt: null,
+              }).where(claimedTrigger(trigger));
+              const postponed: WorkflowExecutionResult = { success: false, skipped: true, durationMs: 0, error: 'Task due date postponed' };
+              return { trigger, result: postponed };
             }
           }
 
@@ -189,11 +213,13 @@ export async function POST(req: Request) {
             admit: creditAdmission(input, trigger.triggerType === 'due_date' ? 'scheduled' : 'user-paced'),
           });
 
+          // The trigger was edited while its workflow is still on an earlier run: nothing started, so try next tick.
+          if (result.claimConflict) result.retryable = true;
+
           if (result.retryable) {
-            // A retryable unstarted run (transient refusal, or the gate threw)
-            // wrote no run: release this tick's claim
-            // so the next tick fires the trigger again (bounded to 24h by the
-            // executor), and show why it is waiting.
+            // Nothing started (a transient refusal, a gate that threw, or the
+            // conflict above): release this tick's claim so the next tick fires
+            // the trigger again, for 24h, and show why it is waiting.
             await db.update(taskTriggers).set({
               lastFiredAt: null,
               lastFireError: result.error ?? null,

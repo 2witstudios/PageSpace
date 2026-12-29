@@ -62,6 +62,26 @@ export const AGENT_LEFT_DRIVE_TEXT = 'Its agent and its workflow are no longer i
 export const TASK_TRASHED_TRIGGER_REASON = 'Task moved to trash';
 export const DRIVE_TRASHED_TRIGGER_REASON = 'Drive moved to trash';
 
+/** What a task's trigger stores, and people read, when its due date is too long ago to start an agent now. */
+export const DUE_DATE_PASSED_TRIGGER_REASON = 'The due date had passed before this could run';
+
+/** The same for a completion trigger that was waiting to be tried again. */
+export const COMPLETION_RETRY_EXPIRED_REASON = 'The task was completed too long ago to run this now';
+
+/** What a run stores when the person it runs as can no longer open the task that started it. */
+export const TASK_UNREADABLE_REASON = 'The person this runs as can no longer open the task';
+
+/** What a task's trigger stores when its task's state ruled it out before it could run. */
+export const TASK_COMPLETED_EARLY_REASON = 'Task completed before due date';
+export const TASK_REOPENED_REASON = 'Task no longer completed';
+export const DUE_DATE_CLEARED_REASON = 'Due date cleared';
+
+/** The sentences people read for them, and for a task the trigger's person can't open. */
+export const TASK_COMPLETED_EARLY_TEXT = 'The task was completed before its due date, so this did not run.';
+export const TASK_REOPENED_TEXT = 'The task was reopened before this could run.';
+export const DUE_DATE_CLEARED_TEXT = "The task's due date was removed, so this did not run.";
+export const TASK_UNREADABLE_TEXT = "The person this runs as can't open the task any more.";
+
 /** What a run stores when its own drive is not in the trash, but that of an agent it uses is. */
 export const AGENT_DRIVE_TRASHED_REASON = "Agent's drive moved to trash";
 

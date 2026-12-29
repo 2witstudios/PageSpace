@@ -17,6 +17,7 @@ vi.mock('@/lib/auth/auth-fetch', () => ({
   del: vi.fn(),
 }));
 
+import { toast } from 'sonner';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { TaskAgentTriggersDialog, statusToneClass } from '@/components/layout/middle-content/page-views/task-list/TaskAgentTriggersDialog';
 
@@ -165,9 +166,10 @@ describe('TaskAgentTriggersDialog — who it runs as after saving', () => {
 });
 
 describe('TaskAgentTriggersDialog — a trigger that was switched off', () => {
-  test('says why when its task or drive went to the trash', async () => {
+  test('says why, for every reason that is not a failed run', async () => {
     const shown: boolean[] = [];
-    for (const reason of ['Task moved to trash', 'Drive moved to trash']) {
+    for (const reason of ['Task moved to trash', 'Drive moved to trash', 'The due date had passed before this could run', 'The task was completed too long ago to run this now',
+      'The task was completed before its due date, so this did not run.', 'The task was reopened before this could run.', "The task's due date was removed, so this did not run.", "The person this runs as can't open the task any more."]) {
       vi.clearAllMocks();
       useEditingStore.getState().clearAllSessions();
       cannedFetch({ isEnabled: false, lastFireError: reason });
@@ -176,10 +178,50 @@ describe('TaskAgentTriggersDialog — a trigger that was switched off', () => {
       unmount();
     }
     assert({
-      given: 'a restored task whose trigger was switched off by the trash',
+      given: 'a trigger that was switched off without anyone doing so',
       should: 'show the reason',
       actual: shown,
-      expected: [true, true],
+      expected: Array(8).fill(true),
+    });
+  });
+});
+
+describe('TaskAgentTriggersDialog — saving a trigger that already started', () => {
+  const TEXT = /^Saved, but it has already started for this due date/;
+  const shownAfterSave = async (lastFiredAt: string | null) => {
+    vi.clearAllMocks();
+    useEditingStore.getState().clearAllSessions();
+    cannedFetch({ lastFiredAt });
+    const { unmount } = renderDialog();
+    await userEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    await waitFor(() => { if (vi.mocked(toast.success).mock.calls.length === 0) throw new Error('not saved yet'); });
+    const shown = screen.queryByText(TEXT) !== null;
+    unmount();
+    return shown;
+  };
+
+  test('says that it needs a later due date to run again, and only then', async () => {
+    assert({
+      given: 'a due-date trigger that had started when it was saved, and one that had not',
+      should: 'say so for the first',
+      actual: [await shownAfterSave('2026-12-28T00:00:00Z'), await shownAfterSave(null)],
+      expected: [true, false],
+    });
+  });
+});
+
+describe('TaskAgentTriggersDialog — a trigger nothing could pay for', () => {
+  test('says so while it is off, without switching it on first', async () => {
+    vi.clearAllMocks();
+    useEditingStore.getState().clearAllSessions();
+    cannedFetch({ isEnabled: false, lastFiredAt: '2026-12-28T00:00:00Z', lastFireError: 'AI credit gate denied: source_refused (no_drive_wallet)' });
+    renderDialog();
+    const note = await waitFor(() => screen.getByTestId('automation-skip-note'));
+    assert({
+      given: 'a trigger switched off because its drive has no wallet',
+      should: 'show why',
+      actual: note.textContent,
+      expected: 'Skipped: this drive has no wallet to run automations from.',
     });
   });
 });
