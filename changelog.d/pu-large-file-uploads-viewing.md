@@ -1,0 +1,6 @@
+- **Large files open and download properly.** They no longer have to fit in the browser's memory.
+  - **PDFs open right away.** Only the pages you look at are loaded.
+  - **Downloads use your browser's own download**, with its progress and pause.
+  - **Long videos keep playing** past an hour, and you can skip through them.
+  - **A video your browser can't play, such as MKV or AVI, says so** and offers a download.
+  - **Very large text files and Word documents offer a download** where showing them would freeze the page.

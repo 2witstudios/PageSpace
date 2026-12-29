@@ -1,5 +1,6 @@
 import {
   pgTable,
+  bigint,
   text,
   timestamp,
   integer,
@@ -282,7 +283,7 @@ export const driveBackupFiles = pgTable('drive_backup_files', {
     .references(() => driveBackups.id, { onDelete: 'cascade' }),
   fileId: text('fileId').notNull(),
   storagePath: text('storagePath'),
-  sizeBytes: integer('sizeBytes'),
+  sizeBytes: bigint('sizeBytes', { mode: 'number' }),
   mimeType: text('mimeType'),
   checksumVersion: integer('checksumVersion'),
 }, (table) => ({

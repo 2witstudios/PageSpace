@@ -31,6 +31,12 @@ export function getPresignedUrlTtl(mimeType: string): number {
   return 900;
 }
 
+/** A download that is paused or cut off goes on with the same URL, so a large one gets time to finish at 1 MB/s. */
+export function getDownloadUrlTtl(mimeType: string, bytes: number | null | undefined): number {
+  const seconds = Math.ceil((bytes ?? 0) / (1024 * 1024));
+  return Math.max(getPresignedUrlTtl(mimeType), Math.min(seconds, 6 * 3600));
+}
+
 /** Extract a bare SHA-256 hash from legacy storagePath values like 'files/{hash}/original'. */
 export function toContentHash(storagePath: string): string {
   const m = storagePath.match(/^files\/([a-f0-9]{64})\/original$/i);

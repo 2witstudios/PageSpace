@@ -4,11 +4,22 @@ import { TreePage } from '@/hooks/usePageTree';
 
 // Import specialized viewers
 import PDFViewer from './viewers/PDFViewer';
+import { DownloadButton } from '@/components/shared/DownloadButton';
 import ImageViewer from '@/components/layout/middle-content/page-views/file/viewers/ImageViewer';
 import CodeViewer from './viewers/CodeViewer';
 import DocxViewer from './viewers/DocxViewer';
 import GenericFileViewer from '@/components/layout/middle-content/page-views/file/viewers/GenericFileViewer';
+import { formatBytes } from '@/lib/utils/utils';
 import VideoViewer from '@/components/layout/middle-content/page-views/file/viewers/VideoViewer';
+
+/**
+ * These two put the whole file in the page, as text or as a document. Past this
+ * the tab stops answering, so the file is offered as a download instead.
+ */
+const LARGEST_PREVIEW_BYTES: Record<string, number> = {
+  code: 25 * 1024 * 1024,
+  docx: 50 * 1024 * 1024,
+};
 
 interface FileViewerProps {
   page: TreePage;
@@ -64,6 +75,17 @@ function isOfficeDocument(mimeType: string): boolean {
 
 export default function FileViewer({ page }: FileViewerProps) {
   const fileType = getFileType(page.mimeType, page.originalFileName);
+
+  if (page.fileSize && page.fileSize > (LARGEST_PREVIEW_BYTES[fileType] ?? Infinity)) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 h-full p-8">
+        <p className="text-muted-foreground text-center">
+          This file is too large to show here ({formatBytes(page.fileSize)}). Download it to open it.
+        </p>
+        <DownloadButton fileId={page.id} />
+      </div>
+    );
+  }
 
   // Render appropriate viewer based on file type
   const renderViewer = () => {

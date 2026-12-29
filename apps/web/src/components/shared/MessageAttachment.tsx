@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
+import { VideoPlayer } from './VideoPlayer';
 import {
   type MessageWithAttachment,
   isImageAttachment,
@@ -250,14 +251,12 @@ export function MessageAttachment({ message }: MessageAttachmentProps) {
     );
   }
 
-  if (isVideoAttachment(message)) {
+  if (fileId && isVideoAttachment(message)) {
     return (
       <div className="mt-2">
-        {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-        <video
-          src={`/api/files/${fileId}/view`}
-          controls
-          preload="metadata"
+        <VideoPlayer
+          fileId={fileId}
+          name={name}
           className="rounded-lg max-h-72 max-w-sm w-full border border-border/50 bg-black/5"
         />
         <p className="text-xs text-muted-foreground mt-1 truncate max-w-sm">{name}</p>

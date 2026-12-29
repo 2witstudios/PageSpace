@@ -56,7 +56,7 @@ vi.mock('@pagespace/lib/audit/audit-log', () => ({
 const mockGeneratePresignedUrl = vi.fn().mockResolvedValue('https://fly.storage.tigris.dev/presigned-download');
 vi.mock('@/lib/presigned-url', () => ({
   generatePresignedUrl: (...args: unknown[]) => mockGeneratePresignedUrl(...args),
-  getPresignedUrlTtl: vi.fn().mockReturnValue(3600),
+  getDownloadUrlTtl: vi.fn().mockReturnValue(3600),
 }));
 
 const mockIsHashBlocked = vi.fn().mockResolvedValue(false);
