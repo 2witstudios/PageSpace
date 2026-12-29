@@ -197,6 +197,17 @@ describe('/api/admin/users/[userId]/suspend', () => {
         );
       });
 
+      it('does not call a wait that ran out a refusal: the sites may still be being parked', async () => {
+        callWebTakedownMock.mockResolvedValue({ ok: false, ran: 'unknown', status: 504, error: 'This is taking longer than three minutes.' });
+        const body = await (await POST(request('POST', { reason: 'abuse', parkSites: true }), ctx())).json();
+
+        expect(body.message).toContain('not known to be parked yet');
+        expect(auditRequest).toHaveBeenCalledWith(
+          expect.any(Request),
+          expect.objectContaining({ eventType: 'content.takedown.sites_parked', details: expect.objectContaining({ outcome: 'timed_out' }) }),
+        );
+      });
+
       it('stores a code in the audit log, never the raw error with its hostnames and storage text', async () => {
         callWebTakedownMock.mockResolvedValue({
           ok: true,
@@ -328,6 +339,9 @@ describe('/api/admin/users/[userId]/suspend', () => {
 
       expect(res.status).toBe(200);
       expect(body.message).toContain('could not be restored');
+
+      callWebTakedownMock.mockResolvedValue({ ok: false, ran: 'unknown', status: 504, error: 'This is taking longer than three minutes.' });
+      expect((await (await DELETE(request('DELETE'), ctx())).json()).message).toContain('not known to be restored yet');
     });
   });
 });
