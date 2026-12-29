@@ -227,7 +227,7 @@ describe('a copy that nothing owns', () => {
     ['expires', (id: string) => db.update(pendingUploads).set({ expiresAt: new Date(Date.now() - HOUR) }).where(eq(pendingUploads.id, id))],
   ])('is found and removed when its upload %s, and only then can the row go', async (_how, end) => {
     const id = await checking();
-    expect(await markUnownedCopy(id)).toBe(true);
+    expect(await markUnownedCopy(id, hash)).toBe(true);
     expect(await waiting()).not.toContain(id);
     await end(id);
     expect(await waiting()).toContain(id);
@@ -248,7 +248,7 @@ describe('a copy that nothing owns', () => {
 
   it('is left to its job while that is still at work', async () => {
     const id = await checking();
-    await markUnownedCopy(id);
+    await markUnownedCopy(id, hash);
     await cancelMultipartUpload(id, userId);
     await beatMultipartVerification(id);
     expect(await waiting()).not.toContain(id);
@@ -257,26 +257,35 @@ describe('a copy that nothing owns', () => {
   it('is not made for an upload that was cancelled', async () => {
     const id = await checking();
     await cancelMultipartUpload(id, userId);
-    expect(await markUnownedCopy(id)).toBe(false);
+    expect(await markUnownedCopy(id, hash)).toBe(false);
   });
 
-  it('stays when bytes were stored before, or a file owns them by now', async () => {
+  it('stays when a file owned the bytes before, or does by now', async () => {
     const remove = vi.fn();
-    const before = await checking();
-    await failMultipartUpload(before, 'no');
-    await removeUnownedCopy(before, hash, remove);
-
     const id = await checking();
-    await markUnownedCopy(id);
+    await markUnownedCopy(id, hash);
     await failMultipartUpload(id, 'no');
     await db.insert(files).values({ id: hash, sizeBytes: 1, createdBy: userId });
     await removeUnownedCopy(id, hash, remove);
+
+    const after = await checking();
+    expect(await markUnownedCopy(after, hash)).toBe(true);
+    expect((await row(after)).unownedCopy).toBe(false);
+    await failMultipartUpload(after, 'no');
+    await removeUnownedCopy(after, hash, remove);
     expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('is noted by the second of two uploads too, though the first had put it there', async () => {
+    const [first, second] = [await checking(), await checking()];
+    await markUnownedCopy(first, hash);
+    await markUnownedCopy(second, hash);
+    expect((await row(second)).unownedCopy).toBe(true);
   });
 
   it('passes to another upload of the same file, which removes it if it fails too', async () => {
     const [first, second] = [await checking(), await checking()];
-    await markUnownedCopy(first);
+    await markUnownedCopy(first, hash);
     await cancelMultipartUpload(first, userId);
     const remove = vi.fn();
     await removeUnownedCopy(first, hash, remove);
@@ -287,17 +296,19 @@ describe('a copy that nothing owns', () => {
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
-  it('of an upload whose row is gone is removed by the job that made it', async () => {
+  it('of an upload whose row is gone is removed by its job, unless something else needs it', async () => {
     const remove = vi.fn();
+    const other = await checking();
     await removeUnownedCopy('gone', hash, remove);
     expect(remove).not.toHaveBeenCalled();
-    await removeUnownedCopy('gone', hash, remove, true);
+    await failMultipartUpload(other, 'no');
+    await removeUnownedCopy('gone', hash, remove);
     expect(remove).toHaveBeenCalledTimes(1);
   });
 
   it('is owned once its upload is done', async () => {
     const id = await checking();
-    await markUnownedCopy(id);
+    await markUnownedCopy(id, hash);
     await db.transaction((tx) => completeMultipartUploadInTx(tx, id, 'page-1'));
     expect((await row(id)).unownedCopy).toBe(false);
   });

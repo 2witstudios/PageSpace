@@ -80,7 +80,7 @@ async function readSlice(bytes: UploadBytes, start: number, end: number): Promis
 
 interface LargeUploadEffects {
   /** Sends one part to storage. Throws on any refusal. */
-  readonly put: (url: string, part: Uint8Array) => Promise<void>;
+  readonly put: (url: string, part: Uint8Array, headers: Record<string, string>) => Promise<void>;
   readonly onProgress?: (progress: UploadProgress) => void;
 }
 
@@ -101,10 +101,12 @@ export async function uploadLargeFile(
     let failed = false;
     const sendBatch = async (batch: readonly number[]): Promise<void> => {
       const urls = new Map<number, string>();
+      let headers: Record<string, string> = {};
       let expiresAt = 0;
       const sign = async (): Promise<void> => {
         const signed = await withRetries(() => client.invoke(signUploadParts, { jobId, partNumbers: [...batch] }), isWorthRetrying);
         for (const part of signed.parts) urls.set(part.partNumber, part.url);
+        headers = signed.headers;
         expiresAt = Date.parse(signed.expiresAt);
       };
       await sign();
@@ -119,7 +121,7 @@ export async function uploadLargeFile(
             if (!url) throw new LargeUploadError(`The server signed no target for part ${partNumber}`);
             const part = await readSlice(bytes, startOf(partNumber), endOf(partNumber));
             digests[partNumber - 1] ??= await computeContentHash(new Blob([jobId, part as unknown as BlobPart]));
-            await put(url, part).catch((error: unknown) => {
+            await put(url, part, headers).catch((error: unknown) => {
               // Storage may have refused the URL itself, so the next attempt gets a new one.
               expiresAt = 0;
               throw error;

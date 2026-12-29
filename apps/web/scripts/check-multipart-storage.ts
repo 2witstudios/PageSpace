@@ -25,6 +25,7 @@ import {
   UploadPartCopyCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { PART_HEADERS } from '@pagespace/lib/services/multipart-upload-core';
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -67,14 +68,21 @@ async function finish(Key: string, UploadId: string, etags: string[]): Promise<v
   uploads.delete(UploadId);
 }
 
-const signPart = (Key: string, UploadId: string, PartNumber: number, ContentLength: number) =>
-  getSignedUrl(s3, new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, ContentLength }), {
-    expiresIn: 300,
-    signableHeaders: new Set(['host', 'content-length']),
-  });
+const signPart = (Key: string, UploadId: string, PartNumber: number, ContentLength: number) => {
+  const command = new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, ContentLength });
+  command.middlewareStack.add(
+    (next) => (args) => {
+      Object.assign((args.request as { headers: Record<string, string> }).headers, PART_HEADERS);
+      return next(args);
+    },
+    { step: 'build', name: 'partHeaders' },
+  );
+  const names = new Set(Object.keys(PART_HEADERS));
+  return getSignedUrl(s3, command, { expiresIn: 300, signableHeaders: new Set(['host', 'content-length', ...names]), unhoistableHeaders: names });
+};
 
-const put = async (url: string, body: Buffer) => {
-  const res = await fetch(url, { method: 'PUT', body: new Uint8Array(body) });
+const put = async (url: string, body: Buffer, headers: Record<string, string> = PART_HEADERS) => {
+  const res = await fetch(url, { method: 'PUT', body: new Uint8Array(body), headers });
   await res.arrayBuffer();
   return res;
 };
@@ -120,18 +128,26 @@ async function uploading(): Promise<void> {
   check('a part URL is dead once the upload is finished', !late.ok && sha(after) === sha(stored), String(late.status));
 }
 
-/** Not relied on: an upload has to prove its bytes (PROOF_PATTERN). It tells whether that proof is what stops this. */
+/** See PART_HEADERS. A store that fails this lets anyone who may upload read other people's files. */
 async function copyingWithAPartUrl(): Promise<void> {
   const Key = key('filled-by-copy');
   const UploadId = await start(Key);
-  const { ContentLength: size } = await s3.send(new HeadObjectCommand({ Bucket, Key: `${prefix}/object` }));
+  const source = `${prefix}/object`;
+  const { ContentLength: size } = await s3.send(new HeadObjectCommand({ Bucket, Key: source }));
   const url = await signPart(Key, UploadId, 1, size!);
-  const header = { 'x-amz-copy-source': `${Bucket}/${prefix}/object` };
-  for (const [name, body] of [['with a body of the signed length', Buffer.alloc(size!)], ['with no body', Buffer.alloc(0)]] as const) {
-    const res = await fetch(url, { method: 'PUT', headers: header, body: new Uint8Array(body) });
-    const copied = res.ok && (await res.text()).includes('CopyPartResult');
-    console.log(`info  a part URL can be made to copy another object, ${name}: ${copied ? 'yes' : 'no'} (${res.status})`);
+  const copy = { 'x-amz-copy-source': `${Bucket}/${source}` };
+  const attempts: Array<[string, Record<string, string>]> = [
+    ['whole', { ...PART_HEADERS, ...copy }],
+    ['a few bytes', { ...PART_HEADERS, ...copy, 'x-amz-copy-source-range': 'bytes=0-2' }],
+    ['without the signed header', copy],
+    ['with another value for it', { ...copy, 'x-amz-copy-source-if-match': '*' }],
+  ];
+  const statuses: number[] = [];
+  for (const [, headers] of attempts) {
+    for (const body of [Buffer.alloc(size!), Buffer.alloc(0)]) statuses.push((await put(url, body, headers)).status);
   }
+  const { Parts } = await s3.send(new ListPartsCommand({ Bucket, Key, UploadId }));
+  check('a part URL cannot be made to copy another object', statuses.every((status) => status >= 400) && !Parts?.length, statuses.join());
 }
 
 async function aborting(): Promise<void> {

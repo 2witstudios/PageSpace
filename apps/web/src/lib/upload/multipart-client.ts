@@ -85,8 +85,13 @@ async function api(url: string, body?: Record<string, unknown>): Promise<Record<
   throw new RefusedError(message, response.status, answer);
 }
 
+interface PartTarget {
+  url: string;
+  headers: Record<string, string>;
+}
+
 /** Send one part. Any failure is worth another try, with a new URL when storage refused this one. */
-function sendPart(url: string, part: Blob, onSent: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
+function sendPart({ url, headers }: PartTarget, part: Blob, onSent: (bytes: number) => void, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     let stalled: ReturnType<typeof setTimeout>;
@@ -101,6 +106,7 @@ function sendPart(url: string, part: Blob, onSent: (bytes: number) => void, sign
       finish();
     };
     xhr.open('PUT', url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => {
       watch();
       onSent(event.loaded);
@@ -129,19 +135,20 @@ async function sendParts(jobId: string, file: File, digests: Map<number, string>
     onProgress?.({ phase: 'uploading', percent: Math.min(100, Math.floor((total / file.size) * 100)) });
   };
 
-  const urls = new Map<number, { url: string; expiresAt: number }>();
+  const urls = new Map<number, PartTarget & { expiresAt: number }>();
   let signing: Promise<void> | null = null;
   const signAhead = async (from: number): Promise<void> => {
     const at = partNumbers.indexOf(from);
     const wanted = partNumbers.slice(at, at + Math.min(MAX_PARTS_PER_REQUEST, PARTS_AT_ONCE * 4)).filter((n) => !urls.has(n));
     const answer = await api(`${STEPS_URL}/parts`, { jobId, partNumbers: wanted });
     const expiresAt = Date.parse(String(answer.expiresAt));
-    for (const part of (answer.parts ?? []) as Array<{ partNumber: number; url: string }>) urls.set(part.partNumber, { url: part.url, expiresAt });
+    const headers = answer.headers as Record<string, string>;
+    for (const part of (answer.parts ?? []) as Array<{ partNumber: number; url: string }>) urls.set(part.partNumber, { url: part.url, headers, expiresAt });
   };
-  const urlFor = async (partNumber: number): Promise<string> => {
+  const urlFor = async (partNumber: number): Promise<PartTarget> => {
     for (;;) {
       const known = urls.get(partNumber);
-      if (known && known.expiresAt - Date.now() > URL_MARGIN_MS) return known.url;
+      if (known && known.expiresAt - Date.now() > URL_MARGIN_MS) return known;
       urls.delete(partNumber);
       // One request at a time: the workers want neighbouring parts, and one answer covers them all.
       if (!signing) signing = signAhead(partNumber).finally(() => { signing = null; });
