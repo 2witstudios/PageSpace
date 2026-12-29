@@ -34,6 +34,9 @@ class RefusedError extends Error {
   }
 }
 
+/** The finish got no answer. It may have arrived: then the upload is being checked, and must be left to that. */
+class UnansweredFinishError extends Error {}
+
 /** The status an upload endpoint refused with, for callers that word it themselves. */
 export const refusalStatus = (error: unknown): number | null => (error instanceof RefusedError ? error.status : null);
 
@@ -204,7 +207,8 @@ async function finish(jobId: string, file: File, digests: Map<number, string>, o
       await withRetries(() => api(`${STEPS_URL}/finish`, { jobId, proof }, options.signal), options.signal);
       return;
     } catch (error) {
-      const missing = error instanceof RefusedError ? error.body.missingParts : undefined;
+      if (!(error instanceof RefusedError)) throw new UnansweredFinishError(error instanceof Error ? error.message : 'Upload failed');
+      const missing = error.body.missingParts;
       if (!Array.isArray(missing) || round >= 3) throw error;
       await sendParts(jobId, file, digests, missing as number[], options);
     }
@@ -244,20 +248,17 @@ export async function uploadInParts(input: {
   if (typeof jobId !== 'string') throw new Error('Upload failed');
 
   let checking = false;
-  let finishing = false;
   try {
     throwIfAborted(signal);
     const { partCount } = planParts(file.size);
     const digests = new Map<number, string>();
     await sendParts(jobId, file, digests, Array.from({ length: partCount }, (_, i) => i + 1), options);
-    finishing = true;
     await finish(jobId, file, digests, options);
     checking = true;
     options.onProgress?.({ phase: 'checking' });
     return await waitForResult(jobId, signal);
   } catch (error) {
-    // No answer to a finish may mean it arrived: then the upload is being checked, and must be left to it.
-    const mayBeChecking = checking || (finishing && !(error instanceof RefusedError));
+    const mayBeChecking = checking || error instanceof UnansweredFinishError;
     if (!mayBeChecking || signal?.aborted) await api(`${STEPS_URL}/cancel`, { jobId }, AbortSignal.timeout(CANCEL_TIMEOUT_MS)).catch(() => undefined);
     throw signal?.aborted ? new UploadCancelledError() : error;
   }

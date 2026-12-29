@@ -186,6 +186,15 @@ describe('uploadInParts', () => {
     expect(proofs).toEqual([proofs[0], proofs[0]]);
   });
 
+  it('drops the upload when a part the server missed cannot be sent again', async () => {
+    answers.finish = () => {
+      put = () => 'network';
+      return { status: 409, body: { error: 'missing', missingParts: [2] } };
+    };
+    await expect(settle(upload())).rejects.toThrow('The connection was lost');
+    expect(steps().at(-1)).toBe('cancel');
+  });
+
   it('gives up on a part that never goes through, stops the others and drops the upload', async () => {
     put = (url) => (partOf(url) === 2 ? 'network' : 200);
     await expect(settle(upload())).rejects.toThrow('The connection was lost');
