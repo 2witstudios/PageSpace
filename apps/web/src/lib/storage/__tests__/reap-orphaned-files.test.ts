@@ -2,21 +2,21 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const {
   mockFindOrphans,
-  mockDeleteRecords,
+  mockRemove,
   mockCreateSystemFileDeleteToken,
   mockUpdateStorageUsage,
   mockFindDriveBillingFactsMap,
 } = vi.hoisted(() => ({
   mockFindDriveBillingFactsMap: vi.fn(),
   mockFindOrphans: vi.fn(),
-  mockDeleteRecords: vi.fn(),
+  mockRemove: vi.fn(),
   mockCreateSystemFileDeleteToken: vi.fn(),
   mockUpdateStorageUsage: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/compliance/file-cleanup/orphan-detector', () => ({
   findOrphanedFileRecords: mockFindOrphans,
-  deleteFileRecords: mockDeleteRecords,
+  removeOrphanedFile: mockRemove,
 }));
 
 vi.mock('@pagespace/lib/services/validated-service-token', () => ({
@@ -65,7 +65,8 @@ describe('reapOrphanedFiles', () => {
     mockFindBlockedHashes.mockResolvedValue(new Set());
     vi.clearAllMocks();
     mockFindOrphans.mockResolvedValue([]);
-    mockDeleteRecords.mockResolvedValue([]);
+    // The real one asks again under its locks, then removes the bytes and the row.
+    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null) => (removeBytes ? removeBytes() : true));
     mockCreateSystemFileDeleteToken.mockResolvedValue({ token: 'sys-tok' });
     mockUpdateStorageUsage.mockResolvedValue(undefined);
     mockFindDriveBillingFactsMap.mockResolvedValue(new Map([['d1', { ownerId: 'u1', orgId: null }]]));
@@ -89,7 +90,7 @@ describe('reapOrphanedFiles', () => {
 
     expect(result).toEqual({ orphansFound: 0, physicalFilesDeleted: 0, dbRecordsDeleted: 0, failedPhysicalDeletes: [] });
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(mockDeleteRecords).not.toHaveBeenCalled();
+    expect(mockRemove).not.toHaveBeenCalled();
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
 
     vi.unstubAllGlobals();
@@ -101,7 +102,6 @@ describe('reapOrphanedFiles', () => {
     const hash = 'b'.repeat(64);
     mockFindOrphans.mockResolvedValue([orphan({ id: hash, storagePath: hash, sizeBytes: 4096, createdBy: 'u1' })]);
     mockFindBlockedHashes.mockResolvedValue(new Set([hash]));
-    mockDeleteRecords.mockResolvedValue([hash]);
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -120,7 +120,6 @@ describe('reapOrphanedFiles', () => {
     const hash = 'd'.repeat(64);
     mockFindOrphans.mockResolvedValue([orphan({ id: 'legacy', storagePath: `files/${hash}/original` })]);
     mockFindBlockedHashes.mockResolvedValue(new Set([hash]));
-    mockDeleteRecords.mockResolvedValue(['legacy']);
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -135,7 +134,6 @@ describe('reapOrphanedFiles', () => {
   it('reaps a row whose blob is already gone: the processor answers 200 for the missing objects', async () => {
     const hash = 'e'.repeat(64);
     mockFindOrphans.mockResolvedValue([orphan({ id: hash, storagePath: hash, sizeBytes: 4096, createdBy: 'u1' })]);
-    mockDeleteRecords.mockResolvedValue([hash]);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ success: true, contentHash: hash, originalDeleted: true, cacheDeleted: true }), { status: 200 }),
     );
@@ -157,7 +155,6 @@ describe('reapOrphanedFiles', () => {
     const result = await reapOrphanedFiles(db, { fileIds: [hash] });
 
     expect(result).toEqual({ orphansFound: 1, physicalFilesDeleted: 0, dbRecordsDeleted: 0, failedPhysicalDeletes: [hash] });
-    expect(mockDeleteRecords).not.toHaveBeenCalled();
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
 
     vi.unstubAllGlobals();
@@ -165,7 +162,6 @@ describe('reapOrphanedFiles', () => {
 
   it('credits the uploader only for rows this call actually deleted (race-safe)', async () => {
     mockFindOrphans.mockResolvedValue([orphan({ id: 'f1', sizeBytes: 2048, createdBy: 'u1' })]);
-    mockDeleteRecords.mockResolvedValue(['f1']);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
 
     const result = await reapOrphanedFiles(db, { fileIds: ['f1'] });
@@ -179,7 +175,6 @@ describe('reapOrphanedFiles', () => {
 
   it('WAL-9 (partial) does NOT credit the uploader for a reaped file in an org drive: the org was billed, not them', async () => {
     mockFindOrphans.mockResolvedValue([orphan({ id: 'f1', driveId: 'org-drive', sizeBytes: 2048, createdBy: 'u1' })]);
-    mockDeleteRecords.mockResolvedValue(['f1']);
     mockFindDriveBillingFactsMap.mockResolvedValue(new Map([['org-drive', { ownerId: 'lead-1', orgId: 'org-northwind' }]]));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
 
@@ -192,11 +187,10 @@ describe('reapOrphanedFiles', () => {
     vi.unstubAllGlobals();
   });
 
-  it('does NOT credit when the row was deleted by a racing reap (not in this call\'s deleted set)', async () => {
+  it('does NOT credit when the row was deleted by a racing reap (not removed by this call)', async () => {
     mockFindOrphans.mockResolvedValue([orphan({ id: 'f1' })]);
-    // Physical delete succeeded, but another reap already removed the DB row,
-    // so deleteFileRecords returns it as NOT deleted by this call.
-    mockDeleteRecords.mockResolvedValue([]);
+    // Another reap had the row first, or something refers to the file by now.
+    mockRemove.mockResolvedValue(false);
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
 
     await reapOrphanedFiles(db, { fileIds: ['f1'] });
@@ -213,8 +207,21 @@ describe('reapOrphanedFiles', () => {
     const result = await reapOrphanedFiles(db);
 
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    expect(mockDeleteRecords).not.toHaveBeenCalled();
     expect(result.failedPhysicalDeletes).toEqual(['f1']);
+
+    vi.unstubAllGlobals();
+  });
+
+  it('goes on with the other files when one fails, and pays back only what went', async () => {
+    mockFindOrphans.mockResolvedValue([orphan({ id: 'f1', sizeBytes: 1 }), orphan({ id: 'f2', sizeBytes: 2 })]);
+    mockRemove.mockRejectedValueOnce(new Error('lock timeout'));
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 200 })));
+
+    const result = await reapOrphanedFiles(db);
+
+    expect(result).toEqual({ orphansFound: 2, physicalFilesDeleted: 1, dbRecordsDeleted: 1, failedPhysicalDeletes: ['f1'] });
+    expect(mockUpdateStorageUsage).toHaveBeenCalledTimes(1);
+    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -2, expect.anything());
 
     vi.unstubAllGlobals();
   });

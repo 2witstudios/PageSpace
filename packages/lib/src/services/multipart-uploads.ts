@@ -200,7 +200,7 @@ export async function markMultipartVerifying(id: string, proof: string, now: Dat
 }
 
 /** Holds a hash until the transaction ends, so its bytes aren't removed while another upload starts to rely on them. */
-const lockContent = (tx: DrizzleTx, contentHash: string) =>
+export const lockContent = (tx: DrizzleTx, contentHash: string) =>
   tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unowned-copy:${contentHash}`}, 0))`);
 
 /**
@@ -216,6 +216,16 @@ function bytesAreNeeded(contentHash: string) {
     OR EXISTS (SELECT 1 FROM ${pages} WHERE ${pages.contentHash} = ${contentHash} OR ${pages.filePath} IN ${paths})
     OR EXISTS (SELECT 1 FROM ${driveBackupFiles} WHERE ${driveBackupFiles.fileId} = ${contentHash} OR ${driveBackupFiles.storagePath} IN ${paths})
   )`;
+}
+
+/** Whether an upload is putting these bytes in storage now. Only certain while holding `lockContent`. */
+export async function isContentBeingStored(tx: DrizzleTx, contentHash: string, now: Date = new Date()): Promise<boolean> {
+  const rows = await tx.select({ id: pendingUploads.id }).from(pendingUploads).where(and(
+    eq(pendingUploads.contentHash, contentHash),
+    gt(pendingUploads.expiresAt, now),
+    or(isNull(pendingUploads.target), eq(pendingUploads.status, 'verifying')),
+  )).limit(1);
+  return rows.length > 0;
 }
 
 /** Remember what one read of the file told, so a retry doesn't read it again. */

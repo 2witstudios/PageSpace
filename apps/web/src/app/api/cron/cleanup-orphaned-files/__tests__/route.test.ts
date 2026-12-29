@@ -18,13 +18,13 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 
 const {
   mockFindOrphans,
-  mockDeleteRecords,
+  mockRemove,
   mockAudit,
   mockCreateSystemFileDeleteToken,
   mockUpdateStorageUsage,
 } = vi.hoisted(() => ({
   mockFindOrphans: vi.fn(),
-  mockDeleteRecords: vi.fn(),
+  mockRemove: vi.fn(),
   mockAudit: vi.fn(),
   mockCreateSystemFileDeleteToken: vi.fn(),
   mockUpdateStorageUsage: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('@/lib/auth/cron-auth', () => ({
 
 vi.mock('@pagespace/lib/compliance/file-cleanup/orphan-detector', () => ({
   findOrphanedFileRecords: mockFindOrphans,
-  deleteFileRecords: mockDeleteRecords,
+  removeOrphanedFile: mockRemove,
 }));
 
 vi.mock('@pagespace/db/db', () => ({
@@ -123,7 +123,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     vi.mocked(validateSignedCronRequest).mockReturnValue(null);
     mockFindOrphans.mockResolvedValue([]);
     mockCreateSystemFileDeleteToken.mockResolvedValue({ token: 'sys-tok', grantedScopes: ['files:delete'] });
-    mockDeleteRecords.mockResolvedValue([]);
+    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null) => (removeBytes ? removeBytes() : true));
     mockUpdateStorageUsage.mockResolvedValue(undefined);
   });
 
@@ -155,7 +155,6 @@ describe('/api/cron/cleanup-orphaned-files', () => {
   it('cron_nullDriveOrphan_isReclaimed_notDeferred', async () => {
     const orphan = nullDriveOrphan();
     mockFindOrphans.mockResolvedValue([orphan]);
-    mockDeleteRecords.mockResolvedValue([orphan.id]);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -164,7 +163,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // The system token mint MUST be exercised — null-drive orphans no longer
     // defer; they reach the processor like any other orphan.
     expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledTimes(1);
-    expect(mockDeleteRecords).toHaveBeenCalledWith(expect.anything(), [orphan.id]);
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
 
     vi.unstubAllGlobals();
   });
@@ -174,7 +173,6 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // exact size of the reclaimed orphan, attributed to createdBy.
     const orphan = nullDriveOrphan({ sizeBytes: 4096, createdBy: 'user_dm_uploader' });
     mockFindOrphans.mockResolvedValue([orphan]);
-    mockDeleteRecords.mockResolvedValue([orphan.id]);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
@@ -195,14 +193,13 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // the same processor re-check.
     const orphan = driveOrphan({ sizeBytes: 1024, createdBy: 'user_drive_uploader' });
     mockFindOrphans.mockResolvedValue([orphan]);
-    mockDeleteRecords.mockResolvedValue([orphan.id]);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await GET(makeRequest());
 
     expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledTimes(1);
-    expect(mockDeleteRecords).toHaveBeenCalledWith(expect.anything(), [orphan.id]);
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
     expect(mockUpdateStorageUsage).toHaveBeenCalledWith(
       'user_drive_uploader',
       -1024,
@@ -219,13 +216,12 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // bytes were never persisted.
     const orphan = { ...nullDriveOrphan(), storagePath: null as string | null };
     mockFindOrphans.mockResolvedValue([orphan]);
-    mockDeleteRecords.mockResolvedValue([orphan.id]);
 
     await GET(makeRequest());
 
     expect(mockCreateSystemFileDeleteToken).not.toHaveBeenCalled();
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    expect(mockDeleteRecords).toHaveBeenCalledWith(expect.anything(), [orphan.id]);
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), { id: orphan.id, contentHash: null }, null);
   });
 
   it('cron_orphanWithFailedPhysicalDelete_doesNotCreditStorage_andRetriesNextRun', async () => {
@@ -239,8 +235,8 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     await GET(makeRequest());
 
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    // DB row not deleted on failure — orphan retries next run.
-    expect(mockDeleteRecords).not.toHaveBeenCalled();
+    // Not removed on failure — orphan retries next run.
+    await expect(mockRemove.mock.results[0].value).resolves.toBe(false);
 
     vi.unstubAllGlobals();
   });
@@ -250,14 +246,13 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // which case there's nothing to credit. The blob must still be reclaimed.
     const orphan = { ...nullDriveOrphan(), createdBy: null as string | null };
     mockFindOrphans.mockResolvedValue([orphan]);
-    mockDeleteRecords.mockResolvedValue([orphan.id]);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
     await GET(makeRequest());
 
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    expect(mockDeleteRecords).toHaveBeenCalledWith(expect.anything(), [orphan.id]);
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
 
     vi.unstubAllGlobals();
   });
@@ -265,7 +260,6 @@ describe('/api/cron/cleanup-orphaned-files', () => {
   it('cron_audit_includesPhysicalAndDbCounts_acrossMixedOrphanShapes', async () => {
     // Two orphans (one drive, one null-drive); both succeed → audit shows both.
     mockFindOrphans.mockResolvedValue([driveOrphan(), nullDriveOrphan()]);
-    mockDeleteRecords.mockResolvedValue(['f_drive', 'f_null']);
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 200 }));
     vi.stubGlobal('fetch', fetchMock);
 
