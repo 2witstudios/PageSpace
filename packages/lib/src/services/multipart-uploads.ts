@@ -198,9 +198,13 @@ export async function recordVerifiedContent(id: string, content: { contentHash: 
   });
 }
 
-/** Before putting an upload's bytes where none were. False when the upload was cancelled, and they must not go there. */
-export async function markUnownedCopy(id: string): Promise<boolean> {
-  const marked = await db.update(pendingUploads).set({ unownedCopy: true })
+/**
+ * Before putting an upload's bytes in their served place: note whether anything
+ * owns them there. False when the upload was cancelled, and they must not go there.
+ */
+export async function markUnownedCopy(id: string, contentHash: string): Promise<boolean> {
+  const marked = await db.update(pendingUploads)
+    .set({ unownedCopy: sql`NOT EXISTS (SELECT 1 FROM ${files} WHERE ${files.id} = ${contentHash})` })
     .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
   return (marked.rowCount ?? 0) > 0;
 }
@@ -208,21 +212,19 @@ export async function markUnownedCopy(id: string): Promise<boolean> {
 /**
  * Remove the copy an upload made that came to nothing, unless a `files` row owns
  * the bytes by now, or another upload of the same file is being checked: that
- * one takes over the duty. Throws, leaving the mark, when `remove` fails.
- *
- * `placed`: the caller made the copy itself, which counts when the row is gone.
+ * one takes over the duty. Throws, leaving the mark, when `remove` fails. The
+ * row may be gone with its user; then only what else needs the bytes counts.
  */
 export async function removeUnownedCopy(
   id: string,
   contentHash: string,
   remove: () => Promise<unknown>,
-  placed = false,
   now: Date = new Date(),
 ): Promise<void> {
   await db.transaction(async (tx) => {
     await lockContent(tx, contentHash);
     const [own] = await tx.select({ unownedCopy: pendingUploads.unownedCopy }).from(pendingUploads).where(eq(pendingUploads.id, id));
-    if (!(own?.unownedCopy ?? placed)) return;
+    if (own && !own.unownedCopy) return;
     // First, as it waits for a finalization in progress: once that is over, its `files` row can be seen.
     const others = await tx.update(pendingUploads).set({ unownedCopy: true }).where(and(
       ne(pendingUploads.id, id),

@@ -8,6 +8,7 @@ import {
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { PART_HEADERS } from '@pagespace/lib/services/multipart-upload-core';
 import { getPartSigningClient, getS3Bucket, getS3Client } from '@/lib/presigned-url';
 
 /** Storage calls for multipart uploads. Every key here is a per-job staging key. */
@@ -31,7 +32,7 @@ export async function createStorageUpload(key: string, contentType: string): Pro
 
 /**
  * A URL that takes exactly `size` bytes as one part: the length is signed, so
- * storage refuses any other. It stops working once the upload is completed or aborted.
+ * storage refuses any other. It has to be sent with PART_HEADERS. It stops working once the upload is completed or aborted.
  */
 export function signPart(input: { key: string; storageUploadId: string; partNumber: number; size: number; ttlSeconds: number }): Promise<string> {
   const command = new UploadPartCommand({
@@ -41,7 +42,20 @@ export function signPart(input: { key: string; storageUploadId: string; partNumb
     PartNumber: input.partNumber,
     ContentLength: input.size,
   });
-  return getSignedUrl(getPartSigningClient(), command, { expiresIn: input.ttlSeconds });
+  command.middlewareStack.add(
+    (next) => (args) => {
+      Object.assign((args.request as { headers: Record<string, string> }).headers, PART_HEADERS);
+      return next(args);
+    },
+    { step: 'build', name: 'partHeaders' },
+  );
+  const names = new Set(Object.keys(PART_HEADERS));
+  return getSignedUrl(getPartSigningClient(), command, {
+    expiresIn: input.ttlSeconds,
+    signableHeaders: new Set(['host', 'content-length', ...names]),
+    // In the URL instead, storage would not look at them.
+    unhoistableHeaders: names,
+  });
 }
 
 /** Every part storage holds, or null when it no longer knows the upload (completed or aborted). */

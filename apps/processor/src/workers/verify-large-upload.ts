@@ -13,7 +13,6 @@ import {
 } from '@pagespace/lib/services/multipart-uploads';
 import { UploadStore } from '../cache/upload-store';
 import { createS3Client, getS3Bucket } from '../s3-client';
-import { contentStore } from '../server';
 import { detectContentType, isAllowedContentType } from '../services/processing-pipeline';
 import { deleteOriginalUnlessHeld } from '../services/takedown-guard';
 import { requestFinalize } from '../services/upload-finalize-client';
@@ -76,12 +75,11 @@ export async function verifyLargeUpload(
     }
 
     // Written down first: this job may never get to remove what it is about to copy.
-    const placing = !(await contentStore.originalExists(contentHash));
-    if (placing && !(await markUnownedCopy(uploadId))) return;
+    if (!(await markUnownedCopy(uploadId, contentHash))) return;
     if (!(await uploads().publish(uploadId, contentHash, upload.fileSize))) return await failIfStillWanted(uploadId);
 
     const answer = await requestFinalize({ uploadId, userId: upload.userId, published: true });
-    if (answer.outcome !== 'done') await dropCopy(uploadId, contentHash, placing);
+    if (answer.outcome !== 'done') await dropCopy(uploadId, contentHash);
     await discardStaged(uploadId);
 
     if (answer.outcome === 'done' && answer.pageId) {
@@ -116,8 +114,8 @@ async function discardStaged(uploadId: string): Promise<void> {
 }
 
 /** Bytes published for an upload that was then refused, unless something else needs them by now. */
-const dropCopy = (uploadId: string, contentHash: string, placed = false): Promise<void> =>
-  removeUnownedCopy(uploadId, contentHash, () => deleteOriginalUnlessHeld(contentHash), placed);
+const dropCopy = (uploadId: string, contentHash: string): Promise<void> =>
+  removeUnownedCopy(uploadId, contentHash, () => deleteOriginalUnlessHeld(contentHash));
 
 /**
  * Remove what uploads published before they were refused, cancelled or expired,

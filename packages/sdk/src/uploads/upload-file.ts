@@ -223,15 +223,14 @@ export async function computeContentHash(input: UploadBytes): Promise<string> {
 async function uploadBytes(
   url: string,
   bytes: Uint8Array,
-  /** Null for a part of a large file: its signature covers no type, and none may be sent. */
-  mimeType: string | null,
+  headers: Record<string, string>,
   doFetch: typeof fetch,
   allowInsecure: boolean,
 ): Promise<void> {
   assertSecureStorageUrl(url, allowInsecure);
   const response = await doFetch(url, {
     method: 'PUT',
-    headers: mimeType === null ? {} : { 'Content-Type': mimeType },
+    headers,
     body: bytes as unknown as BodyInit,
     // A presigned PUT is a single terminal request. A redirect would forward
     // the file bytes — and the signed headers — to a host the signature was
@@ -269,7 +268,7 @@ export async function uploadFile(
     });
     if (started) {
       return uploadLargeFile(client, input.bytes, size, started, {
-        put: (url, part) => uploadBytes(url, part, null, doFetch, options.allowInsecureStorageUrl ?? false),
+        put: (url, part, headers) => uploadBytes(url, part, headers, doFetch, options.allowInsecureStorageUrl ?? false),
         onProgress: options.onProgress,
       });
     }
@@ -288,7 +287,7 @@ export async function uploadFile(
   // From here on a slot is held, so every failure path releases it.
   try {
     if (needsUpload(reservation)) {
-      await uploadBytes(reservation.url, bytes, input.mimeType, doFetch, options.allowInsecureStorageUrl ?? false);
+      await uploadBytes(reservation.url, bytes, { 'Content-Type': input.mimeType }, doFetch, options.allowInsecureStorageUrl ?? false);
     }
 
     const completed = await client.invoke(completeUpload, {

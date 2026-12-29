@@ -119,7 +119,7 @@ export const pendingUploads = pgTable('pending_uploads', {
   contentHash: text('contentHash'),
   detectedMimeType: text('detectedMimeType'),
   /**
-   * The check has put the bytes in their served place, where there were none, and nothing owns them yet.
+   * The check has put the bytes in their served place, and nothing owns them there yet.
    * Such a row is kept until the processor has removed them, or something does own them.
    */
   unownedCopy: boolean('unownedCopy').default(false).notNull(),

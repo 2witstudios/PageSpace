@@ -21,6 +21,7 @@ function fakeServer(over: Record<string, (input: never) => unknown> = {}) {
     'uploads.startMultipart': () => ({ jobId: 'job_1', partSize: PART, partCount: PARTS, expiresAt: 'later' }),
     'uploads.signParts': ({ partNumbers }: { partNumbers: number[] }) => ({
       parts: partNumbers.map((n) => ({ partNumber: n, size: 0, url: `https://storage.example/${n}?s=${++signature}` })),
+      headers: { 'x-signed': 'yes' },
       expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
       received: [...stored.keys()],
     }),
@@ -63,7 +64,7 @@ afterEach(() => {
 });
 
 describe('uploadFile, above the threshold', () => {
-  it('sends every byte once, a part at a time, with no type, and returns the finished page', async () => {
+  it('sends every byte once, a part at a time, with the signed headers alone, and returns the finished page', async () => {
     let proof = '';
     const server = fakeServer({ 'uploads.finishMultipart': (input: { proof: string }) => { proof = input.proof; return { status: 'verifying' }; } });
     const wholeFile = vi.spyOn(file, 'arrayBuffer');
@@ -73,7 +74,7 @@ describe('uploadFile, above the threshold', () => {
 
     expect(result).toEqual({ page: PAGE, contentHash: HASH, deduplicated: false });
     expect([...server.stored].sort(([a], [b]) => a - b)).toEqual([[1, PART], [2, PART], [3, PART], [4, PART], [5, 10]]);
-    expect(server.put.mock.calls[0][1]?.headers).toEqual({});
+    expect(server.put.mock.calls[0][1]?.headers).toEqual({ 'x-signed': 'yes' });
     expect(wholeFile).not.toHaveBeenCalled();
     expect(progress[progress.length - 2]).toEqual({ phase: 'uploading', sentBytes: SIZE, totalBytes: SIZE });
     expect(progress[progress.length - 1]).toEqual({ phase: 'checking' });
@@ -133,7 +134,7 @@ describe('uploadFile, above the threshold', () => {
 
   it('never sends bytes over plain http, and does not keep trying to', async () => {
     const server = fakeServer({
-      'uploads.signParts': () => ({ parts: [1, 2, 3, 4, 5].map((n) => ({ partNumber: n, size: 0, url: `http://storage.example/${n}` })), expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
+      'uploads.signParts': () => ({ parts: [1, 2, 3, 4, 5].map((n) => ({ partNumber: n, size: 0, url: `http://storage.example/${n}` })), headers: {}, expiresAt: new Date(Date.now() + 3_600_000).toISOString() }),
     });
     await expect(upload(server)).rejects.toThrow(/insecure/);
     expect(server.put).not.toHaveBeenCalled();
