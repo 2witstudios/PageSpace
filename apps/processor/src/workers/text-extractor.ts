@@ -1,14 +1,14 @@
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import type { TextExtractJobData, TextExtractResult } from '../types';
-import { readWordDocument } from '../services/word-reader';
-import { inLineIfLarge } from '../services/document-line';
+import { readWordInChild } from '../services/word-reader';
+import { documentLine, inLineIfLarge } from '../services/document-line';
 import { extractionLimitFor } from '../services/extraction-limits';
 import { cleanExtractedText, shouldPersistExtractedText } from './extracted-text-policy';
 
-/** Text and JSON files in turn when they are large. A Word document takes its turn while it is read (word-reader). */
+/** Word documents in turn, text and JSON files when they are large (document-line). */
 export async function extractText(data: TextExtractJobData): Promise<TextExtractResult> {
-  if (isWord(data.mimeType)) return extract(data);
+  if (isWord(data.mimeType)) return documentLine.run(() => extract(data));
   return inLineIfLarge((await contentStore.headOriginalSize(data.contentHash)) ?? 0, () => extract(data));
 }
 
@@ -100,7 +100,7 @@ async function extract(data: TextExtractJobData): Promise<TextExtractResult> {
 }
 
 async function extractDocxText(buffer: Buffer): Promise<string> {
-  const { text, warningCount } = await readWordDocument(buffer);
+  const { text, warningCount } = await readWordInChild(buffer);
 
   if (warningCount > 0) {
     loggers.processor.warn('DOCX extraction warnings', { messageCount: warningCount });

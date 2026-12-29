@@ -170,8 +170,7 @@ async function dispatch(
 
   if (TEXT_EXTRACTABLE.has(mimeType)) {
     const extract = async () => extractTextContent(await load(), mimeType);
-    // A Word document takes its turn while it is read (word-reader).
-    const text = await (mimeType === DOCX ? extract() : inLineIfLarge(stored.size, extract));
+    const text = await (mimeType === DOCX ? documentLine.run(extract) : inLineIfLarge(stored.size, extract));
     await setPageCompleted(pageId, text ?? '', { mimeType }, 'text');
     return;
   }

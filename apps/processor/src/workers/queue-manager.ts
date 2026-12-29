@@ -142,7 +142,7 @@ export class QueueManager {
     if (!this.boss) throw new Error('Queue manager not initialized');
 
     // Import worker functions
-    const { processImage } = await import('./image-processor');
+    const { processImage, requireReadableImage } = await import('./image-processor');
     const { extractText } = await import('./text-extractor');
     const { processOCR } = await import('./ocr-processor');
     const { processVideo } = await import('./video-processor');
@@ -174,6 +174,8 @@ export class QueueManager {
 
           // Images → queue optimizations and mark visual
           if (mimeType && mimeType.startsWith('image/')) {
+            // The page is settled before the jobs below run, so they could not say this.
+            await requireReadableImage(contentHash);
             // Kick off optimizations asynchronously
             await this.addJob('image-optimize', { contentHash, preset: 'ai-chat', fileId });
             await this.addJob('image-optimize', { contentHash, preset: 'thumbnail', fileId });
