@@ -1,11 +1,16 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { usesMultipart } from '@pagespace/lib/services/multipart-upload-core';
 import { computeContentHash } from './content-hash';
+import { uploadInParts } from './multipart-client';
+import { UploadCancelledError, throwIfAborted, withUploadToast, type UploadOptions } from './upload-progress';
 
 /**
  * Direct-to-S3 upload orchestrator. Each step is a single-responsibility async
  * function; uploadFileToS3 composes them. App endpoints go through fetchWithAuth
  * (CSRF + credentials); the byte transfer goes straight to Tigris via XHR so
  * progress events are available. A reserved slot is always released on failure.
+ *
+ * Files above SINGLE_PUT_MAX_BYTES go through multipart-client.ts instead.
  */
 
 export interface PresignParams {
@@ -90,6 +95,7 @@ export function uploadToTigris(
   url: string,
   file: File,
   onProgress?: (pct: number) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -106,6 +112,9 @@ export function uploadToTigris(
       else reject(new Error(`Upload failed with status ${xhr.status}`));
     };
     xhr.onerror = () => reject(new Error('Upload network error'));
+    xhr.onabort = () => reject(new UploadCancelledError());
+    if (signal?.aborted) return reject(new UploadCancelledError());
+    signal?.addEventListener('abort', () => xhr.abort(), { once: true });
     xhr.send(file);
   });
 }
@@ -120,16 +129,44 @@ export interface UploadTarget {
   afterNodeId?: string | null;
 }
 
-export async function uploadFileToS3(
-  file: File,
-  target: UploadTarget,
-  onProgress?: (pct: number) => void,
-): Promise<UploadedPage> {
-  const contentHash = await computeContentHash(file);
-  const mimeType = file.type || 'application/octet-stream';
+/**
+ * Upload a file into a drive, with a toast that shows its progress and can cancel
+ * it. Throws UploadCancelledError when it is cancelled.
+ */
+export function uploadFileToS3(file: File, target: UploadTarget): Promise<UploadedPage> {
   // Some drop/paste sources yield a File with an empty name; presign requires a
   // non-empty filename and /complete a non-empty title, so fall back to a label.
   const filename = file.name || 'Untitled';
+  return withUploadToast(filename, (options) =>
+    usesMultipart(file.size) ? uploadLargeFile(file, filename, target, options) : uploadSmallFile(file, filename, target, options),
+  );
+}
+
+async function uploadLargeFile(file: File, filename: string, target: UploadTarget, options: UploadOptions): Promise<UploadedPage> {
+  const result = await uploadInParts({
+    startUrl: '/api/upload/multipart/start',
+    target: {
+      driveId: target.driveId,
+      title: target.title?.trim() || filename,
+      parentId: target.parentId ?? null,
+      position: target.position ?? null,
+      afterNodeId: target.afterNodeId ?? null,
+    },
+    filename,
+    mimeType: file.type || 'application/octet-stream',
+    file,
+  }, options);
+  return result.page as UploadedPage;
+}
+
+async function uploadSmallFile(
+  file: File,
+  filename: string,
+  target: UploadTarget,
+  { onProgress, signal }: UploadOptions,
+): Promise<UploadedPage> {
+  const contentHash = await computeContentHash(file);
+  const mimeType = file.type || 'application/octet-stream';
   const title = target.title?.trim() || filename;
 
   const presign = await callPresign({
@@ -143,9 +180,11 @@ export async function uploadFileToS3(
   try {
     if (!presign.alreadyExists) {
       if (!presign.url) throw new Error('Presign response missing upload URL');
-      await uploadToTigris(presign.url, file, onProgress);
+      await uploadToTigris(presign.url, file, (percent) => onProgress?.({ phase: 'uploading', percent }), signal);
     }
 
+    // Nothing was sent for a file already stored, so nothing else has looked.
+    throwIfAborted(signal);
     const completion = await callComplete({
       jobId: presign.jobId,
       contentHash,

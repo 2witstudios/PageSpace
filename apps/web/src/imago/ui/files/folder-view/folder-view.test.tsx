@@ -264,7 +264,7 @@ describe('FolderView rows and drops (IMX-6.3, 6.9)', () => {
       given: 'a folder of one page, and a file dropped on it',
       should: 'give the row its ⋯, check storage for the drop, then upload the file',
       actual: [menus, web.writes().map((request) => [request.url, request.body]), uploads.sent],
-      expected: [['Actions for Launch'], [['/api/storage/check', { fileSize: 1 }]], ['notes.txt']],
+      expected: [['Actions for Launch'], [['/api/storage/check', { fileSize: 1, driveId: 'd1' }]], ['notes.txt']],
     });
   });
 });

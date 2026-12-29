@@ -9,11 +9,11 @@ import { useMyOrganizations } from '@/hooks/useMyOrganizations';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { post } from '@/lib/auth/auth-fetch';
 import { uploadFileToS3, type UploadedPage } from '@/lib/upload/orchestrator';
+import { isUploadCancelled } from '@/lib/upload/upload-progress';
 
 interface FileDropState {
   isDraggingFiles: boolean;
   isUploading: boolean;
-  uploadProgress: number;
 }
 
 interface UseFileDropOptions {
@@ -31,8 +31,7 @@ export function useFileDrop({
 }: UseFileDropOptions) {
   const [state, setState] = useState<FileDropState>({
     isDraggingFiles: false,
-    isUploading: false,
-    uploadProgress: 0
+    isUploading: false
   });
 
   // "Get more storage" leads only where this client can sell (Stripe) and this viewer manages the
@@ -135,7 +134,7 @@ export function useFileDrop({
       return;
     }
 
-    setState(prev => ({ ...prev, isUploading: true, uploadProgress: 0 }));
+    setState(prev => ({ ...prev, isUploading: true }));
 
     // customParentId can be explicitly null (drop at root), so distinguish
     // "not passed" (undefined) from "passed as null".
@@ -143,7 +142,7 @@ export function useFileDrop({
 
     try {
       const uploadedPages: UploadedPage[] = [];
-      const totalFiles = files.length;
+      let cancelled = 0;
 
       // For a before/after drop, chain each subsequent file after the previous
       // one so a multi-file drop preserves the dragged order instead of
@@ -151,16 +150,11 @@ export function useFileDrop({
       let nextPosition = position;
       let nextAfterNodeId = afterNodeId;
 
-      for (let i = 0; i < files.length; i++) {
-        const file = files[i];
+      for (const file of files) {
         try {
           const page = await uploadFileToS3(
             file,
             { driveId, parentId: targetParentId, position: nextPosition, afterNodeId: nextAfterNodeId },
-            (pct) => setState(prev => ({
-              ...prev,
-              uploadProgress: ((i + pct / 100) / totalFiles) * 100,
-            })),
           );
           uploadedPages.push(page);
           if (nextPosition === 'before' || nextPosition === 'after') {
@@ -168,17 +162,14 @@ export function useFileDrop({
             nextAfterNodeId = page.id;
           }
         } catch (error) {
-          toast.error(error instanceof Error ? error.message : `Failed to upload ${file.name}`);
-        } finally {
-          // Advance the bar per file, whether it succeeded or failed, so it
-          // never stalls mid-file on a failure.
-          setState(prev => ({ ...prev, uploadProgress: ((i + 1) / totalFiles) * 100 }));
+          if (isUploadCancelled(error)) cancelled += 1;
+          else toast.error(error instanceof Error ? error.message : `Failed to upload ${file.name}`);
         }
       }
 
       if (uploadedPages.length > 0) {
         toast.success(`Successfully uploaded ${uploadedPages.length} of ${files.length} file(s)`);
-      } else if (files.length > 0) {
+      } else if (cancelled < files.length) {
         toast.error('No files were uploaded successfully');
       }
       onUploadComplete?.(uploadedPages);
@@ -190,8 +181,7 @@ export function useFileDrop({
     } finally {
       setState(prev => ({
         ...prev,
-        isUploading: false,
-        uploadProgress: 0
+        isUploading: false
       }));
     }
   }, [driveId, parentId, isFileDrag, onUploadComplete, onUploadError, viewerId, adminOrgIds, showBilling]);

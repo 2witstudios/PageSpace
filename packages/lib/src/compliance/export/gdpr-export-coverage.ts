@@ -368,6 +368,9 @@ export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
     // App Store Server Notification idempotency claims — the counterpart of `stripe_events`:
     // a notification id, its type and when it was processed, naming no person.
     'app_store_notifications',
+    // Uploads in progress: who, how large, what name and where it is going. A finished one becomes
+    // a file or attachment, which is exported; the rest are deleted within about a week, and
+    // all of them with the user.
     'pending_uploads',
     'integration_providers',
     'incidents',

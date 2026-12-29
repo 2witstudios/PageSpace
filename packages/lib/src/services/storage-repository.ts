@@ -210,8 +210,8 @@ export const storageRepository = {
   },
 
   /** The drive's billing facts (owner, org); undefined when the drive does not exist. */
-  findDriveBillingFacts: async (driveId: string): Promise<DriveBillingFacts | undefined> => {
-    const [row] = await db.select({ ownerId: drives.ownerId, orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId)).limit(1);
+  findDriveBillingFacts: async (driveId: string, executor: DrizzleTx | typeof db = db): Promise<DriveBillingFacts | undefined> => {
+    const [row] = await executor.select({ ownerId: drives.ownerId, orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId)).limit(1);
     return row ? { ownerId: row.ownerId, orgId: row.orgId ?? null } : undefined;
   },
 

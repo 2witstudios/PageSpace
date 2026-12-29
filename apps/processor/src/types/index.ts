@@ -80,6 +80,16 @@ export interface PullVerifyJobData {
    * out of pgboss.job/archive to know when attempts are exhausted.
    */
   reconcileAttempt?: number;
+  /**
+   * Set only by verify-large-upload, which has just read these bytes through and
+   * detected their type: they are not read again.
+   */
+  verified?: { size: number; mimeType: string };
+}
+
+/** Check a large upload. Carries only its ID; the worker reads its `pending_uploads` row. */
+export interface VerifyLargeUploadJobData {
+  uploadId: string;
 }
 
 export interface VideoProcessResult {
@@ -136,6 +146,8 @@ export type JobDataMap = {
   'ocr-process': OCRJobData;
   'video-process': VideoProcessJobData;
   'pull-verify': PullVerifyJobData;
+  'verify-large-upload': VerifyLargeUploadJobData;
+  'large-upload-reconciler': Record<string, never>;
   'siem-delivery': Record<string, never>;
   'account-erasure': AccountErasureJobData;
   'audit-chainer': Record<string, never>;

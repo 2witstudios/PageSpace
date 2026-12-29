@@ -1,0 +1,193 @@
+name: Large uploads
+
+# Large uploads against a real S3 server and the real processor image: a browser that drops a file
+# on a drive while a part fails and the web app restarts, and an object above the 5 GB one copy may
+# take. The ordinary E2E job has neither a processor nor real storage. It builds the web app and an
+# image, so it runs only when something large uploads depend on changes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/large-uploads.yml
+      - apps/e2e/tests/08-real-storage-upload.spec.ts
+      - apps/processor/src/api/uploads.ts
+      - apps/processor/src/cache/upload-store.ts
+      - apps/processor/src/services/upload-finalize-client.ts
+      - apps/processor/src/workers/verify-large-upload.ts
+      - apps/web/scripts/check-multipart-storage.ts
+      - apps/web/src/app/api/internal/uploads/**
+      - apps/web/src/app/api/upload/multipart/**
+      - apps/web/src/lib/presigned-url.ts
+      - apps/web/src/lib/upload/**
+      - packages/lib/src/services/multipart-upload*.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: large-uploads-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  AWS_ENDPOINT_URL_S3: http://localhost:9000
+  AWS_REGION: us-east-1
+  AWS_ACCESS_KEY_ID: localtest
+  AWS_SECRET_ACCESS_KEY: localtest-secret
+  UPLOAD_SIGNING_ACCESS_KEY_ID: pagespace-uploads
+  UPLOAD_SIGNING_SECRET_ACCESS_KEY: localtest-uploads-secret
+
+jobs:
+  storage:
+    name: Large uploads (storage)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STORAGE_CHECK_BUCKET: storage-check
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - run: bun install --frozen-lockfile
+      - name: Start object storage
+        run: |
+          echo "127.0.0.1 $STORAGE_CHECK_BUCKET.localhost" | sudo tee -a /etc/hosts
+          docker run -d --name minio --network host \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" -e MINIO_DOMAIN=localhost \
+            -e MINIO_DEFAULT_BUCKETS="$STORAGE_CHECK_BUCKET" bitnamilegacy/minio:2025.5.24-debian-12-r5
+          # It starts once to make the bucket and then again, so being up is not enough.
+          timeout 90 bash -c 'until docker logs minio 2>&1 | grep -q "MinIO setup finished" && aws s3api head-bucket --bucket "$STORAGE_CHECK_BUCKET" --endpoint-url "$AWS_ENDPOINT_URL_S3" 2>/dev/null; do sleep 1; done'
+      # The steps in infrastructure/UPGRADE.md, "Uploads use their own storage key".
+      - name: Make the upload key
+        run: |
+          echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::'"$STORAGE_CHECK_BUCKET"'/uploads/staging/*"]}]}' > /tmp/uploads.json
+          docker cp /tmp/uploads.json minio:/tmp/uploads.json
+          timeout 90 bash -c 'until docker logs minio 2>&1 | grep -q "MinIO setup finished" && docker exec minio mc alias set myminio "$AWS_ENDPOINT_URL_S3" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY"; do sleep 1; done'
+          docker exec minio mc admin user add myminio "$UPLOAD_SIGNING_ACCESS_KEY_ID" "$UPLOAD_SIGNING_SECRET_ACCESS_KEY"
+          docker exec minio mc admin policy create myminio pagespace-uploads /tmp/uploads.json
+          docker exec minio mc admin policy attach myminio pagespace-uploads --user "$UPLOAD_SIGNING_ACCESS_KEY_ID"
+
+      - name: Check what large uploads rely on, with an object above 5 GB
+        run: bun apps/web/scripts/check-multipart-storage.ts --large
+
+  browser:
+    name: Large uploads (browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # As ci.yml's E2E build: Next's production build needs it.
+      NODE_OPTIONS: --max-old-space-size=8192
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pagespace_test
+      # Fixed test values, none of them a real credential.
+      CSRF_SECRET: e2e-csrf-secret-at-least-32-characters-long
+      ENCRYPTION_KEY: e2e-encryption-key-at-least-32-characters-long
+      REALTIME_BROADCAST_SECRET: e2e-realtime-broadcast-secret-at-least-32-chars
+      CRON_SECRET: e2e-cron-secret-at-least-32-characters-long
+      SERVICE_API_SECRET: e2e-service-api-secret-at-least-32-characters
+      STRIPE_WEBHOOK_SECRET: whsec_e2e_placeholder_not_a_real_secret
+      STRIPE_SECRET_KEY: sk_test_pagespace_e2e
+      NEXT_PUBLIC_STRIPE_MODE: test
+      SENTRY_DSN: local-dev-placeholder-not-a-real-dsn
+      WEB_APP_URL: http://127.0.0.1:3000
+      NEXT_PUBLIC_APP_URL: http://127.0.0.1:3000
+      E2E_BASE_URL: http://127.0.0.1:3000
+      PROCESSOR_URL: http://127.0.0.1:3003
+      BUCKET_NAME: pagespace-e2e
+      E2E_REAL_STORAGE: '1'
+      E2E_RESTART_WEB_COMMAND: bash /tmp/start-web.sh
+    services:
+      postgres:
+        image: mirror.gcr.io/library/postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pagespace_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - name: Setup Node.js (24 — the web runtime)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: '24'
+
+      - name: Start object storage
+        run: |
+          echo "127.0.0.1 $BUCKET_NAME.localhost" | sudo tee -a /etc/hosts
+          docker run -d --name minio --network host \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" -e MINIO_DOMAIN=localhost \
+            -e MINIO_DEFAULT_BUCKETS="$BUCKET_NAME" bitnamilegacy/minio:2025.5.24-debian-12-r5
+
+      # The steps in infrastructure/UPGRADE.md, "Uploads use their own storage key".
+      - name: Make the upload key
+        run: |
+          echo '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:PutObject"],"Resource":["arn:aws:s3:::'"$BUCKET_NAME"'/uploads/staging/*"]}]}' > /tmp/uploads.json
+          docker cp /tmp/uploads.json minio:/tmp/uploads.json
+          timeout 90 bash -c 'until docker logs minio 2>&1 | grep -q "MinIO setup finished" && docker exec minio mc alias set myminio "$AWS_ENDPOINT_URL_S3" "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY"; do sleep 1; done'
+          docker exec minio mc admin user add myminio "$UPLOAD_SIGNING_ACCESS_KEY_ID" "$UPLOAD_SIGNING_SECRET_ACCESS_KEY"
+          docker exec minio mc admin policy create myminio pagespace-uploads /tmp/uploads.json
+          docker exec minio mc admin policy attach myminio pagespace-uploads --user "$UPLOAD_SIGNING_ACCESS_KEY_ID"
+
+      - run: bun install --frozen-lockfile
+
+      # Together: each takes minutes and neither needs the other.
+      - name: Build the web app and the processor image
+        run: |
+          docker build -f apps/processor/Dockerfile -t processor . > /tmp/processor-build.log 2>&1 &
+          image=$!
+          bun run build --filter=web
+          wait "$image" || { tail -n 100 /tmp/processor-build.log; exit 1; }
+        env:
+          SKIP_BUILD_CHECKS: '1'
+
+      - run: bun run --filter '@pagespace/db' db:migrate
+
+      - name: Install Playwright's browser
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/google-chrome*
+          bunx playwright install --with-deps chromium
+        working-directory: apps/e2e
+
+      # The test runs this again to restart the app in the middle of an upload.
+      - name: Start web
+        run: |
+          cat > /tmp/start-web.sh <<EOF
+          fuser -k 3000/tcp || true
+          cd "$GITHUB_WORKSPACE/apps/web"
+          nohup bun run start --port 3000 >> /tmp/web.log 2>&1 < /dev/null &
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:3000/api/health > /dev/null; do sleep 1; done'
+          EOF
+          bash /tmp/start-web.sh
+
+      - name: Start the processor with the memory of its machine
+        run: |
+          docker run -d --name processor --network host --add-host "$BUCKET_NAME.localhost:127.0.0.1" \
+            --memory 1280m --memory-swap 1280m --cpus 1 \
+            -e NODE_ENV=production -e DEPLOYMENT_MODE=onprem -e PORT=3003 -e WEB_APP_INTERNAL_URL=http://127.0.0.1:3000 \
+            -e DATABASE_URL -e SERVICE_API_SECRET -e AWS_ENDPOINT_URL_S3 -e AWS_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e BUCKET_NAME \
+            processor
+          timeout 60 bash -c 'until curl -sf http://127.0.0.1:3003/health > /dev/null; do sleep 1; done'
+
+      - name: Upload large files in a browser
+        run: bunx playwright test tests/08-real-storage-upload.spec.ts
+        working-directory: apps/e2e
+
+      - name: Logs
+        if: ${{ failure() }}
+        run: |
+          tail -n 150 /tmp/web.log
+          docker logs --tail 150 processor
+      - name: Upload the Playwright report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: large-uploads-playwright
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          retention-days: 7
+          if-no-files-found: ignore

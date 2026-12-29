@@ -31,7 +31,7 @@ import { sanitizeFilenameForHeader } from '@pagespace/lib/utils/file-security';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { CONTENT_BLOCKED_MESSAGE, CONTENT_BLOCKED_STATUS } from '@pagespace/lib/content-safety/policy';
-import { getActorInfo, logFileActivity } from '@pagespace/lib/monitoring/activity-logger';
+import { recordAttachmentUpload } from './record-attachment-upload';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { checkObjectExists, deleteStoredObject, issuePresignedPutUrl } from './s3-effects';
 import { promoteStagedUpload } from './promote-staged-upload';
@@ -310,27 +310,7 @@ export async function completeAttachment(args: CompleteAttachmentArgs): Promise<
     if (shouldChargeForStore(fileWasInserted)) {
       await chargeStorageForStore(userId, attachmentFileDriveId(target), resolvedSize, { eventType: 'upload' });
     }
-    auditRequest(request, {
-      eventType: 'data.write',
-      userId,
-      resourceType: target.type === 'page' ? 'channel_upload' : 'dm_upload',
-      resourceId: contentHash,
-      details: { targetId: target.type === 'page' ? target.pageId : target.conversationId },
-    });
-    const actorInfo = await getActorInfo(userId);
-    logFileActivity(
-      userId,
-      'upload',
-      {
-        fileId: contentHash,
-        fileName: filename,
-        fileType: storedMime,
-        fileSize: resolvedSize,
-        driveId: attachmentFileDriveId(target),
-        pageId: target.type === 'page' ? target.pageId : undefined,
-      },
-      actorInfo,
-    );
+    await recordAttachmentUpload({ request, userId, target, contentHash, fileName: filename, mimeType: storedMime, fileSize: resolvedSize });
   } catch (err) {
     loggers.api.error('Post-commit bookkeeping failed for attachment upload', err as Error);
   }

@@ -10,6 +10,7 @@ import type {
   OCRJobData,
   VideoProcessJobData,
   PullVerifyJobData,
+  VerifyLargeUploadJobData,
   AccountErasureJobData,
   EmailBroadcastJobData,
   AppBuildJobData,
@@ -121,6 +122,8 @@ export class QueueManager {
     try {
       await this.boss.createQueue('ingest-file');
       await this.boss.createQueue('pull-verify');
+      await this.boss.createQueue('verify-large-upload');
+      await this.boss.createQueue('large-upload-reconciler');
       await this.boss.createQueue('image-optimize');
       await this.boss.createQueue('ocr-process');
       await this.boss.createQueue('video-process');
@@ -306,6 +309,23 @@ export class QueueManager {
       }
     );
 
+    // Large uploads, hashed and checked before their page exists. A queue of its own: one of 50 GB takes
+    // minutes, and small uploads must not wait behind it.
+    const { verifyLargeUpload, requeueSilentUploads, removeUnownedCopies } = await import('./verify-large-upload');
+    await this.boss.work('verify-large-upload',
+      async ([job]) => {
+        await verifyLargeUpload(job.data as VerifyLargeUploadJobData, (data) => this.addJob('pull-verify', data));
+        return { success: true };
+      }
+    );
+    await this.boss.work('large-upload-reconciler',
+      async () => {
+        await requeueSilentUploads((data) => this.addJob('verify-large-upload', data, { singletonKey: data.uploadId }));
+        await removeUnownedCopies();
+      }
+    );
+    await this.boss.schedule('large-upload-reconciler', '* * * * *', {}, { retryLimit: 0 });
+
     // Durable GDPR account erasure (#906). Retries with backoff on throw; a
     // "blocked" outcome is recorded on the DSR row and is NOT retried.
     const { runAccountErasureJob } = await import('./account-erasure-worker');
@@ -361,7 +381,8 @@ export class QueueManager {
           // one queued job; a duplicate rejection surfaces as an enqueue
           // error the worker logs and skips.
           enqueuePullVerify: (data) =>
-            this.addJob('pull-verify', data, { singletonKey: `reconcile:${data.pageId}` }),
+            // It reads the file through again, and a 50 GB one takes longer than the default 15 minutes.
+            this.addJob('pull-verify', data, { singletonKey: `reconcile:${data.pageId}`, expireInSeconds: 2 * 60 * 60 }),
           alert: defaultReconcilerAlert,
         });
       }
@@ -467,6 +488,10 @@ export class QueueManager {
         ? { retryLimit: 10, retryDelay: 60, retryBackoff: true, expireInSeconds: 6 * 60 * 60 }
         : queue === 'app-build'
         ? { retryLimit: 2, retryDelay: 60, expireInSeconds: 45 * 60 }
+        : queue === 'verify-large-upload'
+        // Reading 50 GB through can take the best part of an hour on a busy machine. When the retries run out
+        // (the web app was down, say), large-upload-reconciler queues it again until the upload expires.
+        ? { retryLimit: 5, retryDelay: 30, retryBackoff: true, expireInSeconds: 6 * 60 * 60 }
         : queue === 'account-erasure'
         // An erasure waits for the web app's ten-minutely job to clear its published sites, so the retries (hours,
         // with backoff) have to outlast several of its runs.
@@ -513,7 +538,7 @@ export class QueueManager {
   }
 
   getQueueStatus(): Record<QueueName, QueueStats> {
-    const queues: QueueName[] = ['ingest-file', 'pull-verify', 'image-optimize', 'ocr-process', 'video-process', 'siem-delivery', 'account-erasure', 'audit-chainer', 'email-broadcast', 'stuck-page-reconciler', 'app-build', 'app-build-reconciler', 'app-build-source-retention'];
+    const queues: QueueName[] = ['ingest-file', 'pull-verify', 'verify-large-upload', 'large-upload-reconciler', 'image-optimize', 'ocr-process', 'video-process', 'siem-delivery', 'account-erasure', 'audit-chainer', 'email-broadcast', 'stuck-page-reconciler', 'app-build', 'app-build-reconciler', 'app-build-source-retention'];
     const perQueue = this.cachedStates?.queues ?? {};
 
     const status = {} as Record<QueueName, QueueStats>;

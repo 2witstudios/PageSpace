@@ -1,5 +1,6 @@
 import {
   createUploadServiceToken,
+  createUserServiceToken,
   createPageServiceToken,
   createSystemFileDeleteToken,
 } from '@pagespace/lib/services/validated-service-token';
@@ -44,6 +45,17 @@ export async function enqueueProcessorJob(
     const err = await res.json().catch(() => ({})) as { error?: string };
     throw new Error(err.error || `Processor ingest failed with status ${res.status}`);
   }
+}
+
+/** Ask the processor to check a large upload whose parts are all in. Its token is bound to the uploader. */
+export async function requestUploadVerification(actor: AccessActor, uploadId: string): Promise<void> {
+  const { token } = await createUserServiceToken(actor, ['files:write'], '30s');
+  const res = await fetch(`${PROCESSOR_URL}/api/uploads/${encodeURIComponent(uploadId)}/verify`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!res.ok) throw new Error(`Processor refused to queue the check (status ${res.status})`);
 }
 
 /**

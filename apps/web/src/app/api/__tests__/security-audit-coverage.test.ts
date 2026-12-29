@@ -58,6 +58,16 @@ const AUDIT_EXEMPT_ROUTES = new Map<string, string>([
   ['track', 'Analytics fire-and-forget, no data read/write'],
   ['public/forms/[token]/submit', 'Public Canvas-form submission, no authenticated user — every accepted row-append is audit-logged via applyPageMutation activity logging inside appendFormSubmission (changeGroupType: automation), not SecurityAuditService directly'],
 
+  // --- Uploads: the shared service each route calls writes the audit row ---
+  ['upload/complete', 'Every page created is audited in recordPageUpload (lib/upload/finalize-page-upload.ts), shared with large uploads'],
+  ['upload/multipart/start', 'Every upload started is audited in startMultipartUpload (lib/upload/multipart-service.ts), action multipart-start'],
+  ['channels/[pageId]/upload/multipart/start', 'Same as upload/multipart/start: audited in startMultipartUpload'],
+  ['messages/[conversationId]/upload/multipart/start', 'Same as upload/multipart/start: audited in startMultipartUpload'],
+  ['upload/multipart/finish', 'Audited in finishMultipartUpload (lib/upload/multipart-service.ts), action multipart-finish; the file it becomes is audited when it is created'],
+  ['upload/multipart/cancel', 'Audited in cancelUpload (lib/upload/multipart-service.ts), action upload-cancel'],
+  ['upload/multipart/parts', 'A step of the caller\'s own upload, already audited at start and at finish: a row per batch of part URLs would swamp the log'],
+  ['upload/multipart/status', 'Polled every few seconds for the caller\'s own upload, whose result was audited when it was created'],
+
   // --- Internal system endpoints ---
   ['internal/*', 'Internal service-to-service endpoints'],
   ['cron/scheduled-backups', 'HMAC-signed internal cron job — no user session, authenticated by shared secret, executes pre-authorized backup schedules'],

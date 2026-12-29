@@ -3,8 +3,8 @@
  *
  * Thin projection over the SDK's `uploadFile`, which owns the three-leg
  * protocol (presign -> PUT to object storage -> complete) and the slot
- * release on failure. This module's only jobs are argument handling, reading
- * the bytes, and choosing a media type.
+ * release on failure, and sends large files in parts. This module's only jobs
+ * are argument handling, opening the file, and choosing a media type.
  *
  * MEDIA TYPE IS NOT GUESSED BEYOND A KNOWN TABLE. The declared type is signed
  * into the storage PUT and validated server-side, so a wrong guess fails late
@@ -12,9 +12,10 @@
  * extension is therefore a usage error asking for `--mime`, not a silent
  * fallback to `application/octet-stream`.
  */
-import { readFile } from 'node:fs/promises';
+import { openAsBlob } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
-import { uploadFile } from '@pagespace/sdk';
+import { uploadFile, type UploadProgress } from '@pagespace/sdk';
 import { EXIT_RUNTIME_ERROR, EXIT_SUCCESS, EXIT_USAGE_ERROR } from '../exit-codes.js';
 import type { CommandHandler } from '../router/router.js';
 import { extractDriveFlag } from './drive-flag.js';
@@ -101,7 +102,15 @@ export function formatBytes(bytes: number): string {
 }
 
 export interface FilesUploadDeps {
-  readonly readFile: (path: string) => Promise<Uint8Array>;
+  /** The file as a Blob that reads from disk as it is sent, so its size doesn't matter. */
+  readonly openFile: (path: string) => Promise<Blob>;
+}
+
+/** Pure: no I/O. The line for a tenth of the file reached since `last`, or null when there is nothing new to say. */
+export function progressLine(progress: UploadProgress, last: number): { readonly tenth: number; readonly line: string } | null {
+  if (progress.phase === 'checking') return { tenth: 10, line: 'Uploaded. Checking the file...' };
+  const tenth = Math.floor((progress.sentBytes / progress.totalBytes) * 10);
+  return tenth > last && tenth < 10 ? { tenth, line: `${tenth * 10}%` } : null;
 }
 
 export function createFilesUploadHandler(deps: FilesUploadDeps): CommandHandler {
@@ -139,21 +148,28 @@ export function createFilesUploadHandler(deps: FilesUploadDeps): CommandHandler 
       return EXIT_USAGE_ERROR;
     }
 
-    let bytes: Uint8Array;
+    let bytes: Blob;
     try {
-      bytes = await deps.readFile(path);
+      bytes = await deps.openFile(path);
     } catch (error) {
       ctx.stderr.write(`Failed to read "${path}": ${error instanceof Error ? error.message : String(error)}\n`);
       return EXIT_RUNTIME_ERROR;
     }
 
-    // The upload is a single `fetch` PUT, which exposes no byte-level progress,
-    // so this is a start notice rather than a progress bar — honest about what
-    // is knowable instead of animating a fake one. Suppressed under --json so
-    // that mode stays a single parseable line.
+    // Small files are a single `fetch` PUT, which exposes no byte-level progress,
+    // so they get only this start notice; large ones add a line per tenth.
+    // Suppressed under --json so that mode stays a single parseable line.
     if (!intent.flags.json) {
-      ctx.stderr.write(`Uploading ${filename} (${formatBytes(bytes.byteLength)})...\n`);
+      ctx.stderr.write(`Uploading ${filename} (${formatBytes(bytes.size)})...\n`);
     }
+
+    let tenth = 0;
+    const onProgress = (progress: UploadProgress): void => {
+      const next = intent.flags.json ? null : progressLine(progress, tenth);
+      if (!next) return;
+      tenth = next.tenth;
+      ctx.stderr.write(`${next.line}\n`);
+    };
 
     const result = await callSdk(ctx, () =>
       uploadFile(ctx.sdk, {
@@ -163,7 +179,7 @@ export function createFilesUploadHandler(deps: FilesUploadDeps): CommandHandler 
         mimeType,
         title: parsed.flags.title ?? filename,
         parentId: parsed.flags.parent ?? null,
-      }),
+      }, { onProgress }),
     );
     if (!result.ok) return EXIT_RUNTIME_ERROR;
 
@@ -182,5 +198,9 @@ export function createFilesUploadHandler(deps: FilesUploadDeps): CommandHandler 
 }
 
 export const filesUploadHandler: CommandHandler = createFilesUploadHandler({
-  readFile: (path) => readFile(path),
+  openFile: async (path) => {
+    // openAsBlob's own error doesn't say why it could not open the file.
+    if (!(await stat(path)).isFile()) throw new Error('Not a file');
+    return openAsBlob(path);
+  },
 });

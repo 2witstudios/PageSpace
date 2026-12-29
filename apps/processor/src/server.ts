@@ -12,6 +12,7 @@ import { QueueManager } from './workers/queue-manager';
 import { ingestRouter } from './api/ingest';
 import { convertRouter } from './api/convert';
 import { verifyRouter } from './api/verify';
+import { uploadsRouter } from './api/uploads';
 import { storeOriginalRouter } from './api/store-original';
 import avatarRouter from './api/avatar';
 import orgAvatarRouter from './api/org-avatar';
@@ -223,6 +224,8 @@ app.use('/api/convert', authenticateService, requireScope('files:read'), convert
 // conversation- or page-bound files:write token; the handler validates the binding
 // and re-hashes the stored object supplied by the trusted web service.
 app.use('/api/verify', authenticateService, requireScope('files:write'), verifyRouter);
+// Queue the check of a large upload. Takes a token bound to the uploader.
+app.use('/api/uploads', authenticateService, requireScope('files:write'), uploadsRouter);
 // Server-produced originals (an agent's sandbox file filed into the drive): the
 // bytes are stored through ContentStore.saveOriginal so at-rest encryption
 // applies. Page-bound to the NEW page's id, minted after a parent edit check.

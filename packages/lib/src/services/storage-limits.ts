@@ -2,6 +2,7 @@ import { toPersonalSubscriptionTier } from '../billing/subscription-tiers';
 import { getStorageConfigFromSubscription, STORAGE_TIERS, type SubscriptionTier } from './subscription-utils';
 import { storageRepository, type DrizzleTx } from './storage-repository';
 import { reserveUploadSlot } from './pending-uploads';
+import { reservedUploadBytes } from './multipart-uploads';
 import { getAdvisoryLockPool } from '@pagespace/db/db';
 import { throwIfLockLost, withAdvisoryLock, type AdvisoryLockPool } from '@pagespace/db/advisory-lock';
 import { payerForDrive, type BillingPayer, type DriveBillingFacts } from '../billing/sandbox-payer';
@@ -208,9 +209,14 @@ export async function getOrgFileCount(orgId: string): Promise<number> {
  * one, else the drive's OWNER, whoever is uploading. A drive-less upload (a DM attachment) bills
  * its uploader. A named drive that cannot be found is refused: null, never a substitute payer.
  */
-export async function resolveUploadPayer(userId: string, driveId: string | null | undefined): Promise<BillingPayer | null> {
+export async function resolveUploadPayer(
+  userId: string,
+  driveId: string | null | undefined,
+  /** Reads in the caller's transaction, rather than wait for a second connection while holding one. */
+  existingTx?: DrizzleTx,
+): Promise<BillingPayer | null> {
   if (!driveId) return { kind: 'user', userId };
-  const drive = await storageRepository.findDriveBillingFacts(driveId);
+  const drive = await storageRepository.findDriveBillingFacts(driveId, existingTx);
   return drive ? storagePayerForFile({ createdBy: userId, drive }) : null;
 }
 
@@ -245,14 +251,17 @@ export async function resolveUploadQuotaTarget(
 
 /**
  * The upload quota check against an already-resolved target: the tier's per-file limit, the
- * bytes left, then the payer's file count. Re-reads neither the payer nor the usage.
+ * bytes left beside what the payer's large uploads in progress will take, then its file count.
+ * Re-reads neither the payer nor the usage.
  */
 export async function checkUploadQuotaTarget(
   target: UploadQuotaTarget | null,
   fileSize: number,
 ): Promise<StorageCheckResult<AnyStorageQuota>> {
   if (!target) return { allowed: false, reason: 'User not found' };
-  const { payer, quota } = target;
+  const { payer } = target;
+  const reserved = await reservedUploadBytes(payer);
+  const quota = reserved > 0 ? { ...target.quota, availableBytes: Math.max(0, target.quota.availableBytes - reserved) } : target.quota;
   const bytes = decideStorageBytes({ quota, fileSize });
   if (!bytes.allowed) return bytes;
 
@@ -285,10 +294,12 @@ export async function chargeStorageForStore(
   driveId: string | null | undefined,
   deltaBytes: number,
   context: { pageId?: string; eventType?: 'upload' | 'delete' | 'update' | 'reconcile' },
+  /** Charges in the caller's transaction, so the store and its charge land together. */
+  existingTx?: DrizzleTx,
 ): Promise<BillingPayer | null> {
-  const payer = await resolveUploadPayer(userId, driveId);
+  const payer = await resolveUploadPayer(userId, driveId, existingTx);
   if (payer?.kind === 'user') {
-    await updateStorageUsage(payer.userId, deltaBytes, { ...context, driveId: driveId ?? undefined });
+    await updateStorageUsage(payer.userId, deltaBytes, { ...context, driveId: driveId ?? undefined }, existingTx);
   }
   return payer;
 }

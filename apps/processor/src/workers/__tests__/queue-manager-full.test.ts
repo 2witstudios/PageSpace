@@ -38,6 +38,15 @@ vi.mock('../../db', () => ({
   getPoolForWorker: vi.fn(),
 }));
 
+// Mock the large-upload worker (dynamically imported by queue-manager)
+const mockVerifyLargeUpload = vi.fn().mockResolvedValue(undefined);
+const mockRequeueSilentUploads = vi.fn().mockResolvedValue(undefined);
+vi.mock('../verify-large-upload', () => ({
+  verifyLargeUpload: (...args: unknown[]) => mockVerifyLargeUpload(...args),
+  requeueSilentUploads: (...args: unknown[]) => mockRequeueSilentUploads(...args),
+  removeUnownedCopies: vi.fn(),
+}));
+
 // Mock SIEM delivery worker (dynamically imported by queue-manager)
 vi.mock('../siem-delivery-worker', () => ({
   processSiemDelivery: vi.fn().mockResolvedValue(undefined),
@@ -143,21 +152,23 @@ describe('QueueManager', () => {
       await qm.initialize();
 
       expect(mockBossStart).toHaveBeenCalledTimes(1);
-      expect(mockBossWork).toHaveBeenCalledTimes(13);
+      expect(mockBossWork).toHaveBeenCalledTimes(15);
       expect(mockBossWork.mock.calls[0][0]).toBe('ingest-file');
       expect(mockBossWork.mock.calls[1][0]).toBe('image-optimize');
       expect(mockBossWork.mock.calls[2][0]).toBe('ocr-process');
       expect(mockBossWork.mock.calls[3][0]).toBe('video-process');
       expect(mockBossWork.mock.calls[4][0]).toBe('siem-delivery');
       expect(mockBossWork.mock.calls[5][0]).toBe('pull-verify');
-      expect(mockBossWork.mock.calls[6][0]).toBe('account-erasure');
-      expect(mockBossWork.mock.calls[7][0]).toBe('audit-chainer');
-      expect(mockBossWork.mock.calls[8][0]).toBe('email-broadcast');
-      expect(mockBossWork.mock.calls[9][0]).toBe('stuck-page-reconciler');
-      expect(mockBossWork.mock.calls[10][0]).toBe('app-build');
-      expect(mockBossWork.mock.calls[11][0]).toBe('app-build-reconciler');
-      expect(mockBossWork.mock.calls[12][0]).toBe('app-build-source-retention');
-      expect(mockBossCreateQueue).toHaveBeenCalledTimes(13);
+      expect(mockBossWork.mock.calls[6][0]).toBe('verify-large-upload');
+      expect(mockBossWork.mock.calls[7][0]).toBe('large-upload-reconciler');
+      expect(mockBossWork.mock.calls[8][0]).toBe('account-erasure');
+      expect(mockBossWork.mock.calls[9][0]).toBe('audit-chainer');
+      expect(mockBossWork.mock.calls[10][0]).toBe('email-broadcast');
+      expect(mockBossWork.mock.calls[11][0]).toBe('stuck-page-reconciler');
+      expect(mockBossWork.mock.calls[12][0]).toBe('app-build');
+      expect(mockBossWork.mock.calls[13][0]).toBe('app-build-reconciler');
+      expect(mockBossWork.mock.calls[14][0]).toBe('app-build-source-retention');
+      expect(mockBossCreateQueue).toHaveBeenCalledTimes(15);
       expect(mockBossCreateQueue).toHaveBeenCalledWith('ingest-file');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('pull-verify');
       expect(mockBossCreateQueue).toHaveBeenCalledWith('image-optimize');

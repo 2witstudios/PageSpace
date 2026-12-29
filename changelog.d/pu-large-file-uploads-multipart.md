@@ -1,0 +1,5 @@
+- **Large uploads keep going.** Files over 64 MB are now sent in pieces, in drives, channels and direct messages.
+  - **A dropped connection no longer starts the file over.** Only the piece that failed is sent again.
+  - **You can see and stop an upload.** A message shows how far it is, says when the file is being checked, and has a **Cancel** button.
+  - **A file someone else has already uploaded is no longer refused** when it is over 64 MB: you get your own page for it.
+- **Uploads into a shared drive check the right storage first.** Files dropped into a drive were checked against your own storage, even when the drive's owner or organization pays for it.

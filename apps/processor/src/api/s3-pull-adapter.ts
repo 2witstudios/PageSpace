@@ -33,6 +33,8 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 export interface PullJob {
   pageId: string;
   contentHash: string;
+  /** What verify-large-upload found when it read these bytes, a moment ago. */
+  verified?: { size: number; mimeType: string };
 }
 
 interface FetchOptions {
@@ -87,33 +89,14 @@ const TEXT_EXTRACTABLE = new Set([
 export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}): Promise<void> {
   const { pageId, contentHash } = job;
 
-  let stored: OriginalInspection;
-  try {
-    await setPageProcessing(pageId);
-    stored = await withRetries(contentHash, fetchOpts, () => contentStore.inspectOriginal(contentHash));
-  } catch (err) {
-    loggers.processor.error('S3 pull failed', err instanceof Error ? err : undefined, { pageId, contentHash });
-    await setPageFailed(pageId, err instanceof Error ? err.message : 'Failed to fetch object');
-    return;
-  }
-
-  // Zero-trust: the stored bytes must hash to the declared content hash.
-  if (stored.contentHash !== contentHash.toLowerCase()) {
-    loggers.processor.warn('Content hash mismatch — deleting object', { pageId, contentHash });
-    await rejectAndFail(pageId, contentHash, 'Stored content does not match the declared hash');
-    return;
-  }
-
-  // Zero-trust: Magika on the actual bytes overrides the declared MIME type.
-  const detected = await detectContentType(stored.sample);
-  if (!isAllowedContentType(detected)) {
-    loggers.processor.warn('Disallowed content type — deleting object', { pageId, contentHash, label: detected.label });
-    await rejectAndFail(pageId, contentHash, `Disallowed content type: ${detected.label}`);
-    return;
-  }
+  const stored = job.verified
+    ? { ...job.verified, encrypted: false }
+    : await verifyStored(pageId, contentHash, fetchOpts);
+  if (!stored) return;
 
   try {
-    await dispatch(pageId, contentHash, stored, detected.mimeType, fetchOpts);
+    if (job.verified) await setPageProcessing(pageId);
+    await dispatch(pageId, contentHash, stored, fetchOpts);
   } catch (err) {
     if (isTooLargeToExtract(err)) {
       await setPageTooLargeToExtract(pageId, 'sizeBytes' in err ? err : { sizeBytes: stored.size });
@@ -122,6 +105,41 @@ export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}
     loggers.processor.error('Processing failed', err instanceof Error ? err : undefined, { pageId, contentHash });
     await setPageFailed(pageId, err instanceof Error ? err.message : 'Processing failed');
   }
+}
+
+interface VerifiedObject {
+  size: number;
+  mimeType: string;
+  encrypted: boolean;
+}
+
+/** Read a stored object through and check it. Null when it was refused, or could not be read, and its page says so. */
+async function verifyStored(pageId: string, contentHash: string, fetchOpts: FetchOptions): Promise<VerifiedObject | null> {
+  let stored: OriginalInspection;
+  try {
+    await setPageProcessing(pageId);
+    stored = await withRetries(contentHash, fetchOpts, () => contentStore.inspectOriginal(contentHash));
+  } catch (err) {
+    loggers.processor.error('S3 pull failed', err instanceof Error ? err : undefined, { pageId, contentHash });
+    await setPageFailed(pageId, err instanceof Error ? err.message : 'Failed to fetch object');
+    return null;
+  }
+
+  // Zero-trust: the stored bytes must hash to the declared content hash.
+  if (stored.contentHash !== contentHash.toLowerCase()) {
+    loggers.processor.warn('Content hash mismatch — deleting object', { pageId, contentHash });
+    await rejectAndFail(pageId, contentHash, 'Stored content does not match the declared hash');
+    return null;
+  }
+
+  // Zero-trust: Magika on the actual bytes overrides the declared MIME type.
+  const detected = await detectContentType(stored.sample);
+  if (!isAllowedContentType(detected)) {
+    loggers.processor.warn('Disallowed content type — deleting object', { pageId, contentHash, label: detected.label });
+    await rejectAndFail(pageId, contentHash, `Disallowed content type: ${detected.label}`);
+    return null;
+  }
+  return { size: stored.size, mimeType: detected.mimeType, encrypted: stored.encrypted };
 }
 
 /**
@@ -141,10 +159,10 @@ async function rejectAndFail(pageId: string, contentHash: string, reason: string
 async function dispatch(
   pageId: string,
   contentHash: string,
-  stored: OriginalInspection,
-  mimeType: string,
+  stored: VerifiedObject,
   fetchOpts: FetchOptions,
 ): Promise<void> {
+  const { mimeType } = stored;
   const load = () => fetchObjectFromS3(contentHash, extractionLimitFor(mimeType), fetchOpts);
 
   if (mimeType.startsWith('image/')) {

@@ -133,6 +133,7 @@ Chats that were moved already open there on the Imago page. Once the new version
 Browsers and other clients upload straight to storage with a signed URL. Those URLs are now signed with a storage key
 of their own, which can do nothing but add files to `uploads/staging/`. **Until it is set, a production web app refuses
 file uploads** and says so in its log at start. Everything else keeps working.
+New installs need this too: the generated `.env` holds no storage keys.
 
 1. Create a key whose only policy is this one, with your bucket's name. Turn off any rights your provider adds by default.
 

@@ -133,6 +133,16 @@ describe('fetchObjectFromS3', () => {
   });
 });
 
+describe('runPullPipeline — a large upload that was just checked', () => {
+  it('goes straight to processing, without reading the file through again', async () => {
+    await runPullPipeline({ pageId: 'page-1', contentHash: HASH, verified: { size: 5e9, mimeType: 'video/mp4' } }, NO_WAIT);
+    expect(mocks.inspectOriginal).not.toHaveBeenCalled();
+    expect(mocks.detectContentType).not.toHaveBeenCalled();
+    expect(mocks.setPageProcessing).toHaveBeenCalledWith('page-1');
+    expect(mocks.setPageVisualVideo).toHaveBeenCalled();
+  });
+});
+
 describe('runPullPipeline — zero-trust gates', () => {
   it('deletes the object and fails the job when the stored bytes do not match the hash', async () => {
     mocks.inspectOriginal.mockResolvedValue({ ...STORED, contentHash: 'd'.repeat(64) });

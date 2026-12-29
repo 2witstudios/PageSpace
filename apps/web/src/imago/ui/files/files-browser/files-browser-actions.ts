@@ -3,6 +3,7 @@
 
 import type { ApiClient } from '@/imago/api/client';
 import { uploadFileToS3 } from '@/lib/upload/orchestrator';
+import { isUploadCancelled } from '@/lib/upload/upload-progress';
 
 /** PATCH /api/pages/[pageId] with the new title, as classic's Rename does. */
 export const renamePage = (client: ApiClient, pageId: string, title: string): Promise<unknown> =>
@@ -18,9 +19,10 @@ export const trashPage = (client: ApiClient, pageId: string, trashChildren: bool
 export type UploadOutcome = { readonly uploaded: number; readonly failed: readonly string[] };
 
 /**
- * Uploads files into a folder (null: the top of the drive). The viewer's
- * storage is checked for the whole drop first, as classic's drop does; each
- * file then goes up on its own, and one that fails is named in the outcome.
+ * Uploads files into a folder (null: the top of the drive). The storage that
+ * pays for the drive is checked for the whole drop first, as classic's drop does;
+ * each file then goes up on its own, and one that fails is named in the outcome.
+ * One the viewer cancelled is not: they know.
  */
 export const uploadFiles = async (
   client: ApiClient,
@@ -29,15 +31,15 @@ export const uploadFiles = async (
 ): Promise<UploadOutcome> => {
   if (files.length === 0) return { uploaded: 0, failed: [] };
   const fileSize = files.reduce((total, file) => total + file.size, 0);
-  await client.apiFetch('/api/storage/check', { method: 'POST', json: { fileSize } });
+  await client.apiFetch('/api/storage/check', { method: 'POST', json: { fileSize, driveId: target.driveId } });
   let uploaded = 0;
   const failed: string[] = [];
   for (const file of files) {
     try {
       await uploadFileToS3(file, target);
       uploaded += 1;
-    } catch {
-      failed.push(file.name);
+    } catch (error) {
+      if (!isUploadCancelled(error)) failed.push(file.name);
     }
   }
   return { uploaded, failed };

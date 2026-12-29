@@ -49,7 +49,7 @@ describe('uploadAttachment', () => {
 
     const result = await uploadAttachment(BASE, FILE);
     expect(result).toEqual({ ok: true, attachment: ATTACHMENT });
-    expect(mockUploadToTigris).toHaveBeenCalledWith('https://tigris/put', FILE);
+    expect(mockUploadToTigris).toHaveBeenCalledWith('https://tigris/put', FILE, expect.any(Function), expect.any(AbortSignal));
     expect(mockFetchWithAuth).toHaveBeenNthCalledWith(1, `${BASE}/presign`, expect.any(Object));
     expect(mockFetchWithAuth).toHaveBeenNthCalledWith(2, `${BASE}/complete`, expect.any(Object));
   });

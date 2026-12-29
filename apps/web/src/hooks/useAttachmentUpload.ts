@@ -101,7 +101,7 @@ export function useAttachmentUpload({
             };
             succeeded.push(attachment);
             onUploadedRef.current?.(attachment);
-          } else {
+          } else if (!result.cancelled) {
             toast.error(result.errorMessage || `Failed to upload ${file.name || 'file'}`);
           }
         }

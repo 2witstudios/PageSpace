@@ -1,5 +1,6 @@
 import { isHashBlocked } from '@pagespace/lib/content-safety/blocklist';
 import { contentStore } from '../server';
+import type { DrizzleTx } from '@pagespace/lib/services/storage-repository';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
@@ -14,13 +15,13 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
  *
  * A failed blocklist lookup throws: "couldn't check" is never "not blocked".
  */
-export async function isHeldForTakedown(contentHash: string): Promise<boolean> {
-  return isHashBlocked(contentHash);
+export async function isHeldForTakedown(contentHash: string, tx?: DrizzleTx): Promise<boolean> {
+  return isHashBlocked(contentHash, tx);
 }
 
 /** Delete a rejected upload's original, unless the hash is held for a takedown. Returns whether it deleted. */
-export async function deleteOriginalUnlessHeld(contentHash: string): Promise<boolean> {
-  if (await isHeldForTakedown(contentHash)) {
+export async function deleteOriginalUnlessHeld(contentHash: string, tx?: DrizzleTx): Promise<boolean> {
+  if (await isHeldForTakedown(contentHash, tx)) {
     loggers.security.warn('Skipped deleting an object held for a content takedown');
     return false;
   }

@@ -1,21 +1,24 @@
-import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3';
+import { S3Client, GetObjectCommand, type S3ClientConfig } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 let _client: S3Client | null = null;
 
+function createClient(options: Partial<S3ClientConfig> = {}): S3Client {
+  return new S3Client({
+    region: process.env.AWS_REGION ?? 'auto', // 'auto' is the correct value for Tigris; set AWS_REGION for standard AWS S3
+    endpoint: process.env.AWS_ENDPOINT_URL_S3,
+    credentials: process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
+      ? {
+          accessKeyId: process.env.AWS_ACCESS_KEY_ID,
+          secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
+        }
+      : undefined,
+    ...options,
+  });
+}
+
 export function getS3Client(): S3Client {
-  if (!_client) {
-    _client = new S3Client({
-      region: process.env.AWS_REGION ?? 'auto', // 'auto' is the correct value for Tigris; set AWS_REGION for standard AWS S3
-      endpoint: process.env.AWS_ENDPOINT_URL_S3,
-      credentials: process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY
-        ? {
-            accessKeyId: process.env.AWS_ACCESS_KEY_ID,
-            secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY,
-          }
-        : undefined,
-    });
-  }
+  _client ??= createClient();
   return _client;
 }
 

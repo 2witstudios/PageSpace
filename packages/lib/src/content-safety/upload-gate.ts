@@ -21,6 +21,8 @@ export type ContentUploadEntryPoint =
   | 'upload.complete'
   | 'attachment.presign'
   | 'attachment.complete'
+  /** A large upload, hashed by the processor after its last part arrived. */
+  | 'upload.verify'
   | 'image-generation'
   /** An agent filing a sandbox file into the drive as a FILE page (copy_content). */
   | 'sandbox-copy'

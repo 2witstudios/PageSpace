@@ -6,6 +6,13 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- **`uploadFile` sends files above 64 MB in parts.** A failed part is sent again on its own, and a
+  `Blob` is read a part at a time, so one backed by a file on disk is never held in memory. The page
+  is returned once the server has checked the file; `LargeUploadError` says why it was refused.
+  `onProgress` reports the bytes sent. Older servers still get a single `PUT`.
+- **`uploads.startMultipart`, `signParts`, `finishMultipart`, `multipartStatus`, `cancelMultipart`**:
+  the steps behind it.
+
 - **`workflows.list` rows carry `lastRun.pressedByHand`**: true when someone pressed Run, so a refusal
   was about that person's credits or cap rather than the creator's. Absent from older servers.
 
