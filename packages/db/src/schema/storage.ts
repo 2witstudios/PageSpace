@@ -1,4 +1,4 @@
-import { pgTable, text, timestamp, bigint, integer, index, jsonb, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, text, timestamp, bigint, boolean, integer, index, jsonb, primaryKey } from 'drizzle-orm/pg-core';
 import { relations } from 'drizzle-orm';
 import { drives, pages } from './core';
 import { users } from './auth';
@@ -113,9 +113,16 @@ export const pendingUploads = pgTable('pending_uploads', {
   /** Who the bytes will bill, so live reservations can be summed per payer. Exactly one is set. */
   payerUserId: text('payerUserId'),
   payerOrgId: text('payerOrgId'),
+  /** What the uploader said its bytes are (PROOF_PATTERN, multipart-upload-core). Set at finish. */
+  proof: text('proof'),
   /** Set by the processor once it has read the file through, so a retry doesn't read it again. */
   contentHash: text('contentHash'),
   detectedMimeType: text('detectedMimeType'),
+  /**
+   * The check has put the bytes in their served place, where there were none, and nothing owns them yet.
+   * Such a row is kept until the processor has removed them, or something does own them.
+   */
+  unownedCopy: boolean('unownedCopy').default(false).notNull(),
   /** While verifying: last sign of life from the queue or the worker. */
   heartbeatAt: timestamp('heartbeatAt', { mode: 'date' }),
   /** done: the page created, or the file attached. */

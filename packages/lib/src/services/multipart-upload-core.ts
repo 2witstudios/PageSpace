@@ -60,6 +60,20 @@ export function missingParts(fileSize: number, received: ReadonlyArray<{ partNum
   return missing;
 }
 
+/**
+ * How an uploader shows that the bytes in storage are ones they have:
+ *
+ *   digest of a part = SHA-256(upload ID + the part's bytes), in hex
+ *   proof            = SHA-256(the digests of all parts, in order), in hex
+ *
+ * A signed part URL doesn't show it. Some stores (MinIO) accept an
+ * `x-amz-copy-source` header that the signature doesn't cover, and fill the part
+ * from another object: a stranger's file, needing only its key. The processor
+ * works the proof out again from what was stored. The upload ID, new and random
+ * for every upload, makes digests learned anywhere else useless.
+ */
+export const PROOF_PATTERN = /^[a-f0-9]{64}$/;
+
 /** Expiry after activity at `nowMs`: a day on, but never past a week from the start. */
 export function multipartExpiresAt(createdAtMs: number, nowMs: number): Date {
   return new Date(Math.min(nowMs + MULTIPART_IDLE_MS, createdAtMs + MULTIPART_MAX_AGE_MS));

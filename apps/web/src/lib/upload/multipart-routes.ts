@@ -3,7 +3,7 @@ import { z } from 'zod/v4';
 import { authenticateRequestWithOptions, checkMCPCreateScope, isAuthError, isScopedMCPAuth, isSessionAuthResult, type AuthResult } from '@/lib/auth';
 import { safeParseBody } from '@/lib/validation/parse-body';
 import type { AttachmentTarget } from '@pagespace/lib/services/attachment-upload-core';
-import { MAX_PARTS_PER_REQUEST } from '@pagespace/lib/services/multipart-upload-core';
+import { MAX_PARTS_PER_REQUEST, PROOF_PATTERN } from '@pagespace/lib/services/multipart-upload-core';
 import { findMultipartUpload, uploadDriveId, type MultipartUpload } from '@pagespace/lib/services/multipart-uploads';
 import type { EnforcedAuthContext } from '@pagespace/lib/permissions/enforced-context';
 import { startMultipartUpload, type MultipartResult } from './multipart-service';
@@ -34,6 +34,7 @@ export const partsSchema = z.object({
   includeReceived: z.boolean().optional(),
 });
 export const jobSchema = z.object({ jobId: z.string().min(1) });
+export const finishSchema = jobSchema.extend({ proof: z.string().regex(PROOF_PATTERN) });
 
 /** Start a channel or DM attachment, once its route has authorized the target. */
 export async function handleAttachmentStart(

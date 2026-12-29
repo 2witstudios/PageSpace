@@ -26,6 +26,8 @@ const COPY_TIMEOUT_MS = 30 * 60 * 1000;
 export interface InspectedUpload {
   contentHash: string;
   size: number;
+  /** The proof (PROOF_PATTERN) an uploader who has these bytes can give. */
+  proof: string;
   /** Its two ends, enough to detect its type. */
   sample: Buffer;
 }
@@ -34,6 +36,39 @@ const isMissing = (err: unknown): boolean => {
   const e = err as { name?: string; $metadata?: { httpStatusCode?: number } } | null;
   return e?.name === 'NoSuchKey' || e?.name === 'NotFound' || e?.$metadata?.httpStatusCode === 404;
 };
+
+/** Works out the proof (PROOF_PATTERN) from the bytes as they stream by. */
+class PartDigests {
+  private readonly digests: string[] = [];
+  private part: crypto.Hash | null = null;
+  private room = 0;
+
+  constructor(private readonly uploadId: string, private readonly partSize: number) {}
+
+  update(bytes: Buffer): void {
+    for (let at = 0; at < bytes.length; ) {
+      if (!this.part) {
+        this.part = crypto.createHash('sha256').update(this.uploadId);
+        this.room = this.partSize;
+      }
+      const taken = bytes.subarray(at, at + this.room);
+      this.part.update(taken);
+      at += taken.length;
+      this.room -= taken.length;
+      if (this.room === 0) this.close();
+    }
+  }
+
+  proof(): string {
+    this.close();
+    return crypto.createHash('sha256').update(this.digests.join('')).digest('hex');
+  }
+
+  private close(): void {
+    if (this.part) this.digests.push(this.part.digest('hex'));
+    this.part = null;
+  }
+}
 
 /** The staged objects of large uploads: joined from parts by the web app, and written by no one after that. */
 export class UploadStore {
@@ -44,7 +79,7 @@ export class UploadStore {
   ) {}
 
   /** Read a staged object through once, holding none of it. Null when there is none. */
-  async inspect(uploadId: string): Promise<InspectedUpload | null> {
+  async inspect(uploadId: string, partSize: number): Promise<InspectedUpload | null> {
     const stalled = new AbortController();
     const stall = () => stalled.abort(new Error('Storage stopped sending the file'));
     let watchdog = setTimeout(stall, this.limits.stalledMs);
@@ -54,15 +89,17 @@ export class UploadStore {
         { abortSignal: stalled.signal },
       );
       const hash = crypto.createHash('sha256');
+      const parts = new PartDigests(uploadId, partSize);
       const sample = new HeadTailSample();
       for await (const chunk of (response.Body ?? []) as AsyncIterable<Uint8Array>) {
         clearTimeout(watchdog);
         watchdog = setTimeout(stall, this.limits.stalledMs);
         const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
         hash.update(bytes);
+        parts.update(bytes);
         sample.add(bytes);
       }
-      return { contentHash: hash.digest('hex'), size: sample.size, sample: sample.bytes() };
+      return { contentHash: hash.digest('hex'), size: sample.size, proof: parts.proof(), sample: sample.bytes() };
     } catch (err) {
       if (isMissing(err)) return null;
       throw err;

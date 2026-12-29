@@ -120,13 +120,28 @@ async function uploading(): Promise<void> {
   check('a part URL is dead once the upload is finished', !late.ok && sha(after) === sha(stored), String(late.status));
 }
 
+/** Not relied on: an upload has to prove its bytes (PROOF_PATTERN). It tells whether that proof is what stops this. */
+async function copyingWithAPartUrl(): Promise<void> {
+  const Key = key('filled-by-copy');
+  const UploadId = await start(Key);
+  const { ContentLength: size } = await s3.send(new HeadObjectCommand({ Bucket, Key: `${prefix}/object` }));
+  const url = await signPart(Key, UploadId, 1, size!);
+  const header = { 'x-amz-copy-source': `${Bucket}/${prefix}/object` };
+  for (const [name, body] of [['with a body of the signed length', Buffer.alloc(size!)], ['with no body', Buffer.alloc(0)]] as const) {
+    const res = await fetch(url, { method: 'PUT', headers: header, body: new Uint8Array(body) });
+    const copied = res.ok && (await res.text()).includes('CopyPartResult');
+    console.log(`info  a part URL can be made to copy another object, ${name}: ${copied ? 'yes' : 'no'} (${res.status})`);
+  }
+}
+
 async function aborting(): Promise<void> {
   const Key = key('aborted');
   const UploadId = await start(Key);
   const part = randomBytes(5 * MIB);
   await put(await signPart(Key, UploadId, 1, part.length), part);
   const listed = await s3.send(new ListMultipartUploadsCommand({ Bucket, Prefix: prefix }));
-  // Not relied on: pending_uploads keeps every upload ID. MinIO lists only by exact key.
+  // Lets the sweep find what a killed copy above 5 GB left. Uploads don't need it: pending_uploads
+  // keeps their IDs. MinIO lists only by exact key, but drops unfinished uploads itself after a day.
   console.log(`info  unfinished uploads listed by prefix: ${(listed.Uploads ?? []).some((u) => u.UploadId === UploadId) ? 'yes' : 'no'}`);
 
   await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId }));
@@ -202,6 +217,7 @@ async function copyingLarge(): Promise<void> {
 
 try {
   await uploading();
+  await copyingWithAPartUrl();
   await aborting();
   await copying();
   if (process.argv.includes('--large')) await copyingLarge();

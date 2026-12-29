@@ -170,6 +170,8 @@ export async function finishMultipartUpload(input: {
   actor: AccessActor;
   upload: MultipartUpload;
   scopedTokenId: string | null;
+  /** See PROOF_PATTERN. The processor compares it with what storage holds. */
+  proof: string;
 }): Promise<MultipartResult> {
   const { actor, upload } = input;
   if (upload.status !== 'uploading') return describeMultipartUpload(upload);
@@ -193,7 +195,7 @@ export async function finishMultipartUpload(input: {
     return refuse(409, 'The uploaded file is not the size that was declared. Please upload it again.');
   }
 
-  if (!(await markMultipartVerifying(upload.id))) {
+  if (!(await markMultipartVerifying(upload.id, input.proof))) {
     const current = await findMultipartUpload(upload.id);
     if (current) return describeMultipartUpload(current);
     // Cancelled while the parts were being joined, after the cancel had looked for an object to remove.

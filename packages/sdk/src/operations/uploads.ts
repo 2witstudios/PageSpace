@@ -228,12 +228,17 @@ const multipartStatusSchema = z.object({
   error: z.string().optional(),
 });
 
-/** Join the parts and have the file checked. A 409 means some parts have not arrived. Safe to repeat. */
+/**
+ * Join the parts and have the file checked. A 409 means some parts have not arrived. Safe to repeat.
+ *
+ * `proof` shows that the bytes are yours, and that they arrived undamaged. With every digest a
+ * lowercase-hex SHA-256: `sha256(sha256(jobId + part 1) + sha256(jobId + part 2) + ...)`.
+ */
 export const finishMultipartUpload = defineOperation({
   name: 'uploads.finishMultipart',
   method: 'POST',
   path: '/api/upload/multipart/finish',
-  inputSchema: z.strictObject({ jobId: z.string() }),
+  inputSchema: z.strictObject({ jobId: z.string(), proof: z.string() }),
   outputSchema: multipartStatusSchema,
   requiredScope: 'drive',
   description: 'Finish a large upload once every part is sent. The page appears when the file has been checked.',
