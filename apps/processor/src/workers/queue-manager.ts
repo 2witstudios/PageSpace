@@ -311,7 +311,7 @@ export class QueueManager {
 
     // Large uploads, hashed and checked before their page exists. A queue of its own: one of 50 GB takes
     // minutes, and small uploads must not wait behind it.
-    const { verifyLargeUpload, requeueSilentUploads } = await import('./verify-large-upload');
+    const { verifyLargeUpload, requeueSilentUploads, removeUnownedCopies } = await import('./verify-large-upload');
     await this.boss.work('verify-large-upload',
       async ([job]) => {
         await verifyLargeUpload(job.data as VerifyLargeUploadJobData, (data) => this.addJob('pull-verify', data));
@@ -321,6 +321,7 @@ export class QueueManager {
     await this.boss.work('large-upload-reconciler',
       async () => {
         await requeueSilentUploads((data) => this.addJob('verify-large-upload', data, { singletonKey: data.uploadId }));
+        await removeUnownedCopies();
       }
     );
     await this.boss.schedule('large-upload-reconciler', '* * * * *', {}, { retryLimit: 0 });

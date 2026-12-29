@@ -14,6 +14,7 @@ import {
   signUploadParts,
   startMultipartUpload,
 } from '../operations/uploads.js';
+import { computeContentHash } from './upload-file.js';
 import type { OperationInvoker, UploadBytes, UploadFileInput, UploadFileResult } from './upload-file.js';
 
 /** Files above this go up in parts. */
@@ -92,6 +93,8 @@ export async function uploadLargeFile(
 ): Promise<UploadFileResult> {
   const endOf = (partNumber: number): number => Math.min(fileSize, partNumber * partSize);
   const startOf = (partNumber: number): number => (partNumber - 1) * partSize;
+  /** One for each part, for the proof `finishMultipart` asks for. */
+  const digests: string[] = new Array<string>(partCount);
 
   const sendParts = async (partNumbers: readonly number[]): Promise<void> => {
     let sentBytes = fileSize - partNumbers.reduce((sum, n) => sum + endOf(n) - startOf(n), 0);
@@ -115,6 +118,7 @@ export async function uploadLargeFile(
             const url = urls.get(partNumber);
             if (!url) throw new LargeUploadError(`The server signed no target for part ${partNumber}`);
             const part = await readSlice(bytes, startOf(partNumber), endOf(partNumber));
+            digests[partNumber - 1] ??= await computeContentHash(new Blob([jobId, part as unknown as BlobPart]));
             await put(url, part).catch((error: unknown) => {
               // Storage may have refused the URL itself, so the next attempt gets a new one.
               expiresAt = 0;
@@ -144,8 +148,9 @@ export async function uploadLargeFile(
     let wanted: readonly number[] = all;
     for (let round = 1; !finished; round++) {
       await sendParts(wanted);
+      const proof = await computeContentHash(new Blob(digests));
       try {
-        await withRetries(() => client.invoke(finishMultipartUpload, { jobId }), isWorthRetrying);
+        await withRetries(() => client.invoke(finishMultipartUpload, { jobId, proof }), isWorthRetrying);
         finished = true;
       } catch (error) {
         if (round >= MAX_FINISH_ROUNDS) throw error;

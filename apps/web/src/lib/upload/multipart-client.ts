@@ -1,5 +1,6 @@
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { MAX_PARTS_PER_REQUEST, planParts } from '@pagespace/lib/services/multipart-upload-core';
+import { computeContentHash } from './content-hash';
 import { UploadCancelledError, type UploadOptions } from './upload-progress';
 
 /**
@@ -114,7 +115,8 @@ function sendPart(url: string, part: Blob, onSent: (bytes: number) => void, sign
   });
 }
 
-async function sendParts(jobId: string, file: File, partNumbers: readonly number[], { onProgress, signal }: UploadOptions): Promise<void> {
+/** `digests` gains the digest of each part sent, for the proof (PROOF_PATTERN). */
+async function sendParts(jobId: string, file: File, digests: Map<number, string>, partNumbers: readonly number[], { onProgress, signal }: UploadOptions): Promise<void> {
   const { partSize, partCount } = planParts(file.size);
   const lengthOf = (n: number) => (n < partCount ? partSize : file.size - partSize * (partCount - 1));
 
@@ -159,7 +161,9 @@ async function sendParts(jobId: string, file: File, partNumbers: readonly number
       const start = (partNumber - 1) * partSize;
       await withRetries(async () => {
         try {
-          await sendPart(await urlFor(partNumber), file.slice(start, start + lengthOf(partNumber)), (bytes) => report(partNumber, bytes), stop.signal);
+          const part = file.slice(start, start + lengthOf(partNumber));
+          if (!digests.has(partNumber)) digests.set(partNumber, await computeContentHash(new Blob([jobId, part])));
+          await sendPart(await urlFor(partNumber), part, (bytes) => report(partNumber, bytes), stop.signal);
           report(partNumber, lengthOf(partNumber));
         } catch (error) {
           urls.delete(partNumber);
@@ -182,15 +186,17 @@ async function sendParts(jobId: string, file: File, partNumbers: readonly number
 }
 
 /** Tell the server every part is in, sending again any it says are not. */
-async function finish(jobId: string, file: File, options: UploadOptions): Promise<void> {
+async function finish(jobId: string, file: File, digests: Map<number, string>, options: UploadOptions): Promise<void> {
+  const inOrder = [...digests].sort(([a], [b]) => a - b).map(([, digest]) => digest);
+  const proof = await computeContentHash(new Blob(inOrder));
   for (let round = 1; ; round++) {
     try {
-      await withRetries(() => api(`${STEPS_URL}/finish`, { jobId }), options.signal);
+      await withRetries(() => api(`${STEPS_URL}/finish`, { jobId, proof }), options.signal);
       return;
     } catch (error) {
       const missing = error instanceof RefusedError ? error.body.missingParts : undefined;
       if (!Array.isArray(missing) || round >= 3) throw error;
-      await sendParts(jobId, file, missing as number[], options);
+      await sendParts(jobId, file, digests, missing as number[], options);
     }
   }
 }
@@ -229,8 +235,9 @@ export async function uploadInParts(input: {
   let checking = false;
   try {
     const { partCount } = planParts(file.size);
-    await sendParts(jobId, file, Array.from({ length: partCount }, (_, i) => i + 1), options);
-    await finish(jobId, file, options);
+    const digests = new Map<number, string>();
+    await sendParts(jobId, file, digests, Array.from({ length: partCount }, (_, i) => i + 1), options);
+    await finish(jobId, file, digests, options);
     checking = true;
     options.onProgress?.({ phase: 'checking' });
     return await waitForResult(jobId, signal);

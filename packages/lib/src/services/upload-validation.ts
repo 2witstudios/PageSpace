@@ -127,10 +127,13 @@ export function canClaimExistingObject(args: {
  *    re-link of their own file after the page was deleted but before reap); OR
  *  - `callerAlreadyReferences` — a page in the caller's drive already points at
  *    the hash (legitimate dedup); OR
- *  - `serverHashedCallersBytes` — the caller really sent these bytes: the server
- *    read them from this upload's own staging object and computed the hash
- *    itself. A hash alone never gets here. Set ONLY by the multipart
- *    verification job's finalizer, never from anything a client claims.
+ *  - `serverHashedCallersBytes` — the caller has these bytes: the server read them
+ *    from this upload's own staging object, computed the hash itself, and found
+ *    that the caller had worked out a digest of all of them that only someone
+ *    holding them could (PROOF_PATTERN, multipart-upload-core). That they are in
+ *    the staging object is not enough: some stores let a signed URL be used to
+ *    copy a stranger's object there. Set ONLY by the multipart verification job's
+ *    finalizer, never from anything a client claims.
  *
  * Any other case is a caller trying to link bytes they never uploaded and is
  * rejected (the transaction rolls back). This replaces the earlier

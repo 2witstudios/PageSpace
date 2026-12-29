@@ -1,3 +1,5 @@
+import { Blob as NodeBlob } from 'node:buffer';
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
@@ -14,7 +16,11 @@ const PAGE = { id: 'page-1' };
 const slices: Array<[number, number]> = [];
 const file = {
   name: 'film.mp4', type: 'video/mp4', size: SIZE,
-  slice: (from: number, to: number) => { slices.push([from, to]); return { size: to - from }; },
+  slice: (from: number, to: number) => {
+    slices.push([from, to]);
+    // Stands in for the real bytes, at their size.
+    return Object.defineProperty(new Blob([`bytes ${from}-${to}`]), 'size', { value: to - from });
+  },
   arrayBuffer: () => { throw new Error('read the whole file'); },
 } as unknown as File;
 
@@ -53,6 +59,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   fetchWithAuth.mockReset();
   vi.stubGlobal('XMLHttpRequest', FakeXHR);
+  // jsdom's cannot be read.
+  vi.stubGlobal('Blob', NodeBlob);
   FakeXHR.sent = [];
   slices.length = 0;
   requests = [];
@@ -84,6 +92,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const steps = () => requests.map((r) => r.step);
 
 /** Runs the clock until `work` settles, so waits between attempts take no time. */
@@ -107,6 +116,8 @@ describe('uploadInParts', () => {
 
     expect(slices.sort(([a], [b]) => a - b)).toEqual([0, 1, 2, 3, 4].map((i) => [i * MIN_PART_BYTES, Math.min(SIZE, (i + 1) * MIN_PART_BYTES)]));
     expect(steps()).toEqual(['start', 'parts', 'finish', 'status', 'status', 'status']);
+    const digests = [0, 1, 2, 3, 4].map((i) => sha(`job-1bytes ${i * MIN_PART_BYTES}-${Math.min(SIZE, (i + 1) * MIN_PART_BYTES)}`));
+    expect(requests[2].body).toEqual({ jobId: 'job-1', proof: sha(digests.join('')) });
     expect(requests[0].body).toEqual({ driveId: 'd', filename: 'film.mp4', mimeType: 'video/mp4', fileSize: SIZE });
     const percents = progress.flatMap((p) => (p.phase === 'uploading' ? [p.percent] : []));
     expect(percents).toEqual([...percents].sort((a, b) => a - b));
@@ -157,6 +168,8 @@ describe('uploadInParts', () => {
     answers.finish = () => (++finishes === 1 ? { status: 409, body: { error: 'missing', missingParts: [2, 5] } } : { status: 202, body: {} });
     await settle(upload());
     expect(FakeXHR.sent.slice(5).map(partOf).sort()).toEqual([2, 5]);
+    const proofs = requests.filter((r) => r.step === 'finish').map((r) => r.body.proof);
+    expect(proofs).toEqual([proofs[0], proofs[0]]);
   });
 
   it('gives up on a part that never goes through, stops the others and drops the upload', async () => {

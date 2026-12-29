@@ -4,7 +4,7 @@
  * no state, no side effects. Content-addressed: the hash depends only on the
  * bytes, never on the filename or metadata.
  */
-export async function computeContentHash(file: File): Promise<string> {
+export async function computeContentHash(file: Blob): Promise<string> {
   const buffer = await file.arrayBuffer();
   const digest = await crypto.subtle.digest('SHA-256', buffer);
   return Array.from(new Uint8Array(digest))

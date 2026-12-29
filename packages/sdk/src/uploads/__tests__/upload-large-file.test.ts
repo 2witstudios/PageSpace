@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { Operation } from '../../registry/define.js';
@@ -63,7 +64,8 @@ afterEach(() => {
 
 describe('uploadFile, above the threshold', () => {
   it('sends every byte once, a part at a time, with no type, and returns the finished page', async () => {
-    const server = fakeServer();
+    let proof = '';
+    const server = fakeServer({ 'uploads.finishMultipart': (input: { proof: string }) => { proof = input.proof; return { status: 'verifying' }; } });
     const wholeFile = vi.spyOn(file, 'arrayBuffer');
     const progress: UploadProgress[] = [];
 
@@ -76,6 +78,9 @@ describe('uploadFile, above the threshold', () => {
     expect(progress[progress.length - 2]).toEqual({ phase: 'uploading', sentBytes: SIZE, totalBytes: SIZE });
     expect(progress[progress.length - 1]).toEqual({ phase: 'checking' });
     expect(server.calls).not.toContain('uploads.presign');
+    const sha = (...parts: Array<string | Uint8Array>) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex');
+    const digests = [PART, PART, PART, PART, 10].map((length) => sha('job_1', new Uint8Array(length)));
+    expect(proof).toBe(sha(digests.join('')));
   });
 
   it('sends a failed part again, with a new URL, and only that part', async () => {

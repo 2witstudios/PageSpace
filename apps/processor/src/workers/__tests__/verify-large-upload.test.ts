@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
     failMultipartUpload: vi.fn(),
     findMultipartUpload: vi.fn(),
     recordVerifiedContent: vi.fn(),
+    markUnownedCopy: vi.fn(),
+    removeUnownedCopy: vi.fn(),
+    listUnownedCopies: vi.fn(),
   },
   store: { inspect: vi.fn(), publish: vi.fn(), discard: vi.fn() },
   originalExists: vi.fn(),
@@ -16,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   isHashBlocked: vi.fn(),
   requestFinalize: vi.fn(),
   deleteOriginalUnlessHeld: vi.fn(),
-  owners: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/services/multipart-uploads', () => mocks.rows);
@@ -24,9 +26,6 @@ vi.mock('@pagespace/lib/content-safety/blocklist', () => ({ isHashBlocked: mocks
 vi.mock('@pagespace/lib/logging/logger-config', () => ({
   loggers: { processor: { info: vi.fn(), warn: vi.fn(), error: vi.fn() }, security: { warn: vi.fn() } },
 }));
-vi.mock('@pagespace/db/db', () => ({ db: { select: () => ({ from: () => ({ where: () => ({ limit: mocks.owners }) }) }) } }));
-vi.mock('@pagespace/db/operators', () => ({ eq: vi.fn() }));
-vi.mock('@pagespace/db/schema/storage', () => ({ files: {} }));
 vi.mock('../../cache/upload-store', () => ({ UploadStore: class { constructor() { return mocks.store; } } }));
 vi.mock('../../s3-client', () => ({ createS3Client: vi.fn(), getS3Bucket: vi.fn() }));
 vi.mock('../../server', () => ({ contentStore: { originalExists: mocks.originalExists } }));
@@ -34,9 +33,10 @@ vi.mock('../../services/processing-pipeline', () => ({ detectContentType: mocks.
 vi.mock('../../services/takedown-guard', () => ({ deleteOriginalUnlessHeld: mocks.deleteOriginalUnlessHeld }));
 vi.mock('../../services/upload-finalize-client', () => ({ requestFinalize: mocks.requestFinalize }));
 
-import { requeueSilentUploads, verifyLargeUpload } from '../verify-large-upload';
+import { removeUnownedCopies, requeueSilentUploads, verifyLargeUpload } from '../verify-large-upload';
 
-const UPLOAD = { id: 'up1', userId: 'u1', fileSize: 500, status: 'verifying', contentHash: null, detectedMimeType: null };
+const PROOF = 'c'.repeat(64);
+const UPLOAD = { id: 'up1', userId: 'u1', fileSize: 500, status: 'verifying', proof: PROOF, contentHash: null, detectedMimeType: null };
 const enqueue = vi.fn();
 const verify = () => verifyLargeUpload({ uploadId: 'up1' }, enqueue);
 
@@ -44,7 +44,8 @@ beforeEach(() => {
   vi.resetAllMocks();
   mocks.rows.beatMultipartVerification.mockResolvedValue(undefined);
   mocks.rows.findMultipartUpload.mockResolvedValue(UPLOAD);
-  mocks.store.inspect.mockResolvedValue({ contentHash: HASH, size: 500, sample: Buffer.from('x') });
+  mocks.rows.markUnownedCopy.mockResolvedValue(true);
+  mocks.store.inspect.mockResolvedValue({ contentHash: HASH, size: 500, proof: PROOF, sample: Buffer.from('x') });
   mocks.store.publish.mockResolvedValue(true);
   mocks.store.discard.mockResolvedValue(undefined);
   mocks.originalExists.mockResolvedValue(false);
@@ -52,7 +53,6 @@ beforeEach(() => {
   mocks.isAllowedContentType.mockReturnValue(true);
   mocks.isHashBlocked.mockResolvedValue(false);
   mocks.requestFinalize.mockResolvedValue({ outcome: 'done', pageId: 'page-1' });
-  mocks.owners.mockResolvedValue([]);
 });
 
 describe('verifyLargeUpload', () => {
@@ -92,6 +92,29 @@ describe('verifyLargeUpload', () => {
     expect(mocks.store.discard).toHaveBeenCalledTimes(2);
   });
 
+  it('refuses bytes the uploader did not prove to have, such as another object copied into a part', async () => {
+    mocks.store.inspect.mockResolvedValue({ contentHash: HASH, size: 500, proof: 'd'.repeat(64), sample: Buffer.from('x') });
+    await verify();
+    expect(mocks.rows.failMultipartUpload).toHaveBeenCalledWith('up1', expect.stringContaining('not the one that was sent'));
+    expect(mocks.rows.recordVerifiedContent).not.toHaveBeenCalled();
+    expect(mocks.store.publish).not.toHaveBeenCalled();
+    expect(mocks.requestFinalize).not.toHaveBeenCalled();
+    expect(mocks.store.discard).toHaveBeenCalled();
+  });
+
+  it('writes down that it is about to publish, and does not once the upload is cancelled', async () => {
+    mocks.store.publish.mockImplementation(async () => {
+      expect(mocks.rows.markUnownedCopy).toHaveBeenCalledWith('up1');
+      return true;
+    });
+    await verify();
+    expect(mocks.store.publish).toHaveBeenCalledTimes(1);
+
+    mocks.rows.markUnownedCopy.mockResolvedValue(false);
+    await verify();
+    expect(mocks.store.publish).toHaveBeenCalledTimes(1);
+  });
+
   it('never publishes a blocked file, but has the web app record the attempt', async () => {
     mocks.isHashBlocked.mockResolvedValue(true);
     await verify();
@@ -104,28 +127,20 @@ describe('verifyLargeUpload', () => {
     mocks.requestFinalize.mockRejectedValue(new Error('down'));
     await expect(verify()).rejects.toThrow('down');
     expect(mocks.store.discard).not.toHaveBeenCalled();
-    expect(mocks.deleteOriginalUnlessHeld).not.toHaveBeenCalled();
+    expect(mocks.rows.removeUnownedCopy).not.toHaveBeenCalled();
   });
 
   describe('when the web app refuses the upload', () => {
     beforeEach(() => { mocks.requestFinalize.mockResolvedValue({ outcome: 'refused' }); });
 
-    it('removes the bytes it had just published', async () => {
+    it.each([[false, true], [true, false]])('drops what was published, saying whether it was this job (stored before: %s)', async (before, placed) => {
+      mocks.originalExists.mockResolvedValue(before);
       await verify();
-      expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH);
+      expect(mocks.rows.removeUnownedCopy).toHaveBeenCalledWith('up1', HASH, expect.any(Function), placed);
+      expect(mocks.rows.markUnownedCopy).toHaveBeenCalledTimes(before ? 0 : 1);
       expect(enqueue).not.toHaveBeenCalled();
-    });
-
-    it('leaves bytes that were stored before', async () => {
-      mocks.originalExists.mockResolvedValue(true);
-      await verify();
-      expect(mocks.deleteOriginalUnlessHeld).not.toHaveBeenCalled();
-    });
-
-    it('leaves bytes another upload of the same file has come to own', async () => {
-      mocks.owners.mockResolvedValue([{ id: HASH }]);
-      await verify();
-      expect(mocks.deleteOriginalUnlessHeld).not.toHaveBeenCalled();
+      await mocks.rows.removeUnownedCopy.mock.calls[0][2]();
+      expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH);
     });
   });
 
@@ -149,4 +164,13 @@ it('requeueSilentUploads queues each silent upload, whatever happens to the othe
   await requeueSilentUploads(queue, now);
   expect(queue.mock.calls).toEqual([[{ uploadId: 'a' }], [{ uploadId: 'b' }]]);
   expect(mocks.rows.claimSilentVerifications).toHaveBeenCalledWith(new Date('2026-12-28T11:57:00Z'), now);
+});
+
+it('removeUnownedCopies drops each copy no job is working on, whatever happens to the others', async () => {
+  mocks.rows.listUnownedCopies.mockResolvedValue([{ id: 'a', contentHash: HASH }, { id: 'b', contentHash: HASH }]);
+  mocks.rows.removeUnownedCopy.mockRejectedValueOnce(new Error('storage is down')).mockResolvedValue(undefined);
+  const now = new Date('2026-12-28T12:00:00Z');
+  await removeUnownedCopies(now);
+  expect(mocks.rows.removeUnownedCopy.mock.calls.map(([id]) => id)).toEqual(['a', 'b']);
+  expect(mocks.rows.listUnownedCopies).toHaveBeenCalledWith(new Date('2026-12-28T11:57:00Z'), now);
 });

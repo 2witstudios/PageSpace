@@ -1,6 +1,6 @@
 {
-  "id": "08921d69-c8e9-45fd-98ef-967b67833511",
-  "prevId": "af58e59d-a973-4eff-a5c4-7044388f73ca",
+  "id": "11532c2e-b3fa-4bbe-b638-ceecc2beb10c",
+  "prevId": "0319ae11-1b41-4a94-9212-094755db223e",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -11618,6 +11618,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "proof": {
+          "name": "proof",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "contentHash": {
           "name": "contentHash",
           "type": "text",
@@ -11629,6 +11635,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "unownedCopy": {
+          "name": "unownedCopy",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "heartbeatAt": {
           "name": "heartbeatAt",
