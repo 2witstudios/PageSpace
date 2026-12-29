@@ -146,6 +146,8 @@ export async function uploadLargeFile(
 
   const all = Array.from({ length: partCount }, (_, i) => i + 1);
   let finished = false;
+  /** A finish that got no answer may have arrived: then the server is checking the file. */
+  let mayBeChecking = false;
   try {
     let wanted: readonly number[] = all;
     for (let round = 1; !finished; round++) {
@@ -155,7 +157,8 @@ export async function uploadLargeFile(
         await withRetries(() => client.invoke(finishMultipartUpload, { jobId, proof }), isWorthRetrying);
         finished = true;
       } catch (error) {
-        if (round >= MAX_FINISH_ROUNDS) throw error;
+        mayBeChecking = isWorthRetrying(error);
+        if (mayBeChecking || round >= MAX_FINISH_ROUNDS) throw error;
         const { received } = await withRetries(
           () => client.invoke(signUploadParts, { jobId, partNumbers: [], includeReceived: true }),
           isWorthRetrying,
@@ -167,6 +170,7 @@ export async function uploadLargeFile(
       }
     }
   } catch (error) {
+    if (mayBeChecking) throw error;
     // Best-effort, as for a small upload: it must not replace the real cause.
     try {
       await client.invoke(cancelMultipartUpload, { jobId });

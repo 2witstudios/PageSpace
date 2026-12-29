@@ -237,6 +237,16 @@ describe('uploadInParts', () => {
     expect(steps().at(-1)).toBe('cancel');
   });
 
+  it('is left to the server when no answer comes to its finish, which may have arrived', async () => {
+    answers.finish = () => 'network';
+    await expect(settle(upload())).rejects.toThrow('Failed to fetch');
+    expect(steps()).not.toContain('cancel');
+
+    answers.finish = () => ({ status: 403, body: { error: 'No permission' } });
+    await expect(settle(upload())).rejects.toThrow('No permission');
+    expect(steps().at(-1)).toBe('cancel');
+  });
+
   it('reports why the check refused the file, without a cancel', async () => {
     answers.status = () => ({ status: 200, body: { status: 'failed', error: 'This file type is not allowed' } });
     await expect(settle(upload())).rejects.toThrow('This file type is not allowed');
@@ -252,9 +262,9 @@ describe('uploadInParts', () => {
 
 describe('what uses it', () => {
   it.each([
-    ['drive file', (small: File) => uploadFileToS3(small, { driveId: 'd' })],
-    ['attachment', (small: File) => uploadAttachment('/api/channels/c1/upload', small)],
-  ])('a small %s that is stored already can still be cancelled', async (_what, send) => {
+    ['drive file', (small: File) => uploadFileToS3(small, { driveId: 'd' }), (work: Promise<unknown>) => expect(work).rejects.toBeInstanceOf(UploadCancelledError)],
+    ['attachment', (small: File) => uploadAttachment('/api/channels/c1/upload', small), (work: Promise<unknown>) => expect(work).resolves.toMatchObject({ ok: false, cancelled: true })],
+  ])('a small %s that is stored already can still be cancelled', async (_what, send, outcome) => {
     const small = Object.assign(new NodeBlob(['hello']), { name: 'a.txt' }) as unknown as File;
     // The person clicks Cancel in the toast before the server answers.
     answers.presign = () => {
@@ -262,7 +272,7 @@ describe('what uses it', () => {
       toast.loading.mock.lastCall?.[1].action.onClick();
       return { status: 200, body: { alreadyExists: true, jobId: 'job-1' } };
     };
-    await settle<unknown>(send(small)).catch((error: unknown) => expect(error).toBeInstanceOf(UploadCancelledError));
+    await outcome(settle<unknown>(send(small)));
     expect(steps()).toEqual(['presign', 'cancel']);
   });
 

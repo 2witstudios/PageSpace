@@ -153,8 +153,10 @@ describe('verifyLargeUpload', () => {
       await verify();
       expect(mocks.rows.removeUnownedCopy).toHaveBeenCalledWith('up1', HASH, expect.any(Function));
       expect(enqueue).not.toHaveBeenCalled();
-      await mocks.rows.removeUnownedCopy.mock.calls[0][2]();
-      expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH);
+      const tx = {};
+      await mocks.rows.removeUnownedCopy.mock.calls[0][2](tx);
+      expect(mocks.isHeldForTakedown).toHaveBeenCalledWith(HASH, tx);
+      expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH, tx);
     });
 
     it('goes on looking for what storage did not remove, but leaves what a takedown holds', async () => {
