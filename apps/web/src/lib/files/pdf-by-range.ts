@@ -35,7 +35,7 @@ export interface PdfSource {
  */
 export async function openPdf(
   fileId: string,
-  options: { fileSize?: number | null; Transport: TransportClass; onError: (error: Error) => void; retryDelayMs?: number },
+  options: { /** Roughly. */ fileSize?: number | null; Transport: TransportClass; onError: (error: Error) => void; retryDelayMs?: number },
 ): Promise<PdfSource> {
   const { fileSize, Transport, onError, retryDelayMs = 500 } = options;
   const closed = new AbortController();
@@ -75,11 +75,12 @@ export async function openPdf(
     return whole();
   }
 
-  const length = fileSize ?? Number(/\/(\d+)$/.exec(first.headers.get('Content-Range') ?? '')?.[1]);
+  // Not `fileSize`: a page's is a 32-bit float, some bytes off for a file this large.
+  const length = Number(/\/(\d+)$/.exec(first.headers.get('Content-Range') ?? '')?.[1]);
   if (first.status !== 206 || !length) {
-    // Not a range: what is coming is the whole file, however large.
+    // The whole file is coming, however large, or the bucket's CORS rules hide its length.
     await first.body?.cancel();
-    if (!length || length > WHOLE_WITHOUT_RANGES_BYTES) throw new PdfTooLargeError();
+    if (!fileSize || fileSize > WHOLE_WITHOUT_RANGES_BYTES) throw new PdfTooLargeError();
     return whole();
   }
 
