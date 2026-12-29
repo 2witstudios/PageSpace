@@ -58,7 +58,12 @@ export async function callWebTakedown(request: TakedownRequest, adminUserId: str
         ok: false,
         ran: 'unknown',
         status: 504,
-        error: 'This is taking longer than three minutes. It goes on without this page. Follow it in the case list, and resume the case if it is still open in an hour.',
+        error: `This is taking longer than three minutes. It goes on without this page. ${
+          // Restoring a user's sites opens no case: asking again is how it is resumed.
+          request.action === 'restore_user_sites'
+            ? 'If the sites are not back in an hour, unsuspend the user again.'
+            : 'Follow it in the case list, and resume the case if it is still open in an hour.'
+        }`,
       };
     }
     return { ok: false, ran: 'unknown', status: 502, error: 'Failed to reach the web app. The takedown may not have run; check the case list before retrying.' };

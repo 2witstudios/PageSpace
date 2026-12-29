@@ -55,7 +55,10 @@ describe('callWebTakedown', () => {
     const result = await callWebTakedown(REQUEST, 'admin-1');
 
     expect(result).toMatchObject({ ok: false, ran: 'unknown', status: 504 });
-    expect(result.ok === false && result.error).toContain('goes on without this page');
+    expect(result.ok === false && result.error).toContain('resume the case');
+
+    const restoring = await callWebTakedown({ action: 'restore_user_sites', userId: 'user-1' }, 'admin-1');
+    expect(restoring.ok === false && restoring.error).toContain('unsuspend the user again');
   });
 
   it('treats a success with no readable body as a failure', async () => {
