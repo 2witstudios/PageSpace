@@ -309,7 +309,8 @@ describe('limits', () => {
 /** Until another connection waits for a lock `tx` holds. */
 async function someoneWaitsFor(tx: Pick<typeof db, 'execute'>) {
   for (;;) {
-    const { rows } = await tx.execute(sql`SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
+    // Not pg_stat_activity: a transaction sees that as it first was.
+    const { rows } = await tx.execute(sql`SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`);
     if (rows.length > 0) return;
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -332,7 +333,8 @@ it('into a drive that moves to an organization meanwhile is counted against the 
     expect((await askToFinalize(jobId)).body.outcome).toBe('done');
     expect(await usedBytes(owner)).toBe(0);
   } finally {
-    await db.delete(drives).where(eq(drives.id, driveId));
+    // The drive goes with its owner, once what is still being logged about it is done.
+    await db.update(drives).set({ orgId: null }).where(eq(drives.id, driveId));
     await db.delete(organizations).where(eq(organizations.id, org.id));
   }
 });
