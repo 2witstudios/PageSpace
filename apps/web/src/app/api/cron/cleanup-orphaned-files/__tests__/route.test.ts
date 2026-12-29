@@ -123,7 +123,11 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     vi.mocked(validateSignedCronRequest).mockReturnValue(null);
     mockFindOrphans.mockResolvedValue([]);
     mockCreateSystemFileDeleteToken.mockResolvedValue({ token: 'sys-tok', grantedScopes: ['files:delete'] });
-    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null) => (removeBytes ? removeBytes() : true));
+    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null, afterwards: (tx: unknown) => Promise<void>) => {
+      if (removeBytes && !(await removeBytes())) return false;
+      await afterwards('tx');
+      return true;
+    });
     mockUpdateStorageUsage.mockResolvedValue(undefined);
   });
 
@@ -163,7 +167,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     // The system token mint MUST be exercised — null-drive orphans no longer
     // defer; they reach the processor like any other orphan.
     expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledTimes(1);
-    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function), expect.any(Function));
 
     vi.unstubAllGlobals();
   });
@@ -181,7 +185,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     expect(mockUpdateStorageUsage).toHaveBeenCalledWith(
       'user_dm_uploader',
       -4096,
-      expect.objectContaining({ eventType: 'delete' })
+      expect.objectContaining({ eventType: 'delete' }), 'tx'
     );
 
     vi.unstubAllGlobals();
@@ -199,11 +203,11 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     await GET(makeRequest());
 
     expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledTimes(1);
-    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function), expect.any(Function));
     expect(mockUpdateStorageUsage).toHaveBeenCalledWith(
       'user_drive_uploader',
       -1024,
-      expect.objectContaining({ eventType: 'delete' })
+      expect.objectContaining({ eventType: 'delete' }), 'tx'
     );
 
     vi.unstubAllGlobals();
@@ -221,7 +225,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
 
     expect(mockCreateSystemFileDeleteToken).not.toHaveBeenCalled();
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), { id: orphan.id, contentHash: null }, null);
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), { id: orphan.id, contentHash: null }, null, expect.any(Function));
   });
 
   it('cron_orphanWithFailedPhysicalDelete_doesNotCreditStorage_andRetriesNextRun', async () => {
@@ -252,7 +256,7 @@ describe('/api/cron/cleanup-orphaned-files', () => {
     await GET(makeRequest());
 
     expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
-    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function));
+    expect(mockRemove).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: orphan.id }), expect.any(Function), expect.any(Function));
 
     vi.unstubAllGlobals();
   });

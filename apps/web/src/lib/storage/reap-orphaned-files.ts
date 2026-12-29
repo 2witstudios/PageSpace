@@ -1,4 +1,4 @@
-import { findOrphanedFileRecords, removeOrphanedFile, type OrphanedFile } from '@pagespace/lib/compliance/file-cleanup/orphan-detector';
+import { findOrphanedFileRecords, removeOrphanedFile } from '@pagespace/lib/compliance/file-cleanup/orphan-detector';
 import { createSystemFileDeleteToken } from '@pagespace/lib/services/validated-service-token';
 import { findBlockedHashes } from '@pagespace/lib/content-safety/blocklist';
 import { updateStorageUsage, computeStorageCreditOnUnlink, findDriveBillingFactsMap } from '@pagespace/lib/services/storage-limits';
@@ -29,16 +29,22 @@ export interface ReapOptions {
   fileIds?: string[];
 }
 
-/** Ask the processor to delete a file's bytes and cache. Bytes that are gone already count as deleted. */
-async function deleteStoredFile(contentHash: string): Promise<boolean> {
-  const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '30s' });
-  const response = await fetch(`${PROCESSOR_URL}/api/files/${contentHash}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) console.warn(`[ReapOrphans] Failed to delete physical file ${contentHash}: ${response.status}`);
-  return response.ok;
+/**
+ * What asks the processor to delete a file's bytes and cache. Bytes that are gone
+ * already count as deleted. The token is made first: that takes a connection,
+ * which must not be waited for while the removal holds one.
+ */
+async function storedFileDeletion(contentHash: string): Promise<() => Promise<boolean>> {
+  const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '2m' });
+  return async () => {
+    const response = await fetch(`${PROCESSOR_URL}/api/files/${contentHash}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) console.warn(`[ReapOrphans] Failed to delete physical file ${contentHash}: ${response.status}`);
+    return response.ok;
+  };
 }
 
 /**
@@ -51,8 +57,8 @@ async function deleteStoredFile(contentHash: string): Promise<boolean> {
  * subtree.
  *
  * Each file is asked about again and removed under locks (removeOrphanedFile).
- * The space is given back only for a record that THIS call removed, so two runs at
- * once can't do it twice; a file that could not be removed keeps its record and
+ * The space is given back together with the record that THIS call removes, so two
+ * runs at once can't do it twice; a file that could not be removed keeps its record and
  * its space for the next run. A record without a storagePath never had bytes, so
  * nothing is given back for it.
  */
@@ -67,14 +73,18 @@ export async function reapOrphanedFiles(database: Database, options?: ReapOption
   }
 
   let physicalFilesDeleted = 0;
+  let dbRecordsDeleted = 0;
   const failedPhysicalDeletes: string[] = [];
-  const removed: OrphanedFile[] = [];
 
   // A hash on the content blocklist belongs to its takedown: only the takedown
   // deletes its objects, after preserving a copy (it may still be waiting to).
   // The reaper never asks for those bytes to be deleted. The row itself is an
   // ordinary orphan and is still reaped, so the uploader's quota is released.
   const heldHashes = await findBlockedHashes(orphans.flatMap((orphan) => hashOfStoragePath(orphan.storagePath) ?? []));
+
+  // WAL-9, O-9: an org drive's bytes never charged a person, so they are never credited
+  // back to one either. Read once for every orphan's drive.
+  const driveFacts = await findDriveBillingFactsMap(orphans.flatMap((o) => (o.driveId ? [o.driveId] : [])));
 
   // One at a time, each finished before the next: whatever stops a run, the files
   // before it are gone and paid back, and the next run finds the rest.
@@ -86,22 +96,36 @@ export async function reapOrphanedFiles(database: Database, options?: ReapOption
       continue;
     }
 
+    // computeStorageCreditOnUnlink (M8) centralizes the rules: credit the payer the
+    // bytes billed (a personal drive's owner, a drive-less attachment's uploader),
+    // and nobody for a record whose bytes were never stored. It is given back with
+    // the record, in one transaction: reconcile-storage counts records, and would
+    // otherwise pay back a file that is gone and not yet credited a second time.
+    const credit = computeStorageCreditOnUnlink({
+      createdBy: orphan.createdBy,
+      drive: orphan.driveId ? (driveFacts.get(orphan.driveId) ?? null) : null,
+      sizeBytes: orphan.sizeBytes,
+      deletedByThisCall: true,
+      hadPhysicalBlob: orphan.storagePath !== null,
+    });
+
     let refused = false;
-    const removeBytes = contentHash && !heldHashes.has(contentHash)
-      ? async () => {
-          refused = !(await deleteStoredFile(contentHash));
-          return !refused;
-        }
-      : null;
     try {
+      const deleteBytes = contentHash && !heldHashes.has(contentHash) ? await storedFileDeletion(contentHash) : null;
       const gone = await removeOrphanedFile(
         database as Parameters<typeof removeOrphanedFile>[0],
         { id: orphan.id, contentHash: contentHash ?? null },
-        removeBytes,
+        deleteBytes && (async () => {
+          refused = !(await deleteBytes());
+          return !refused;
+        }),
+        async (tx) => {
+          if (credit) await updateStorageUsage(credit.userId, credit.deltaBytes, { driveId: orphan.driveId ?? undefined, eventType: 'delete' }, tx);
+        },
       );
       if (gone) {
-        removed.push(orphan);
-        if (removeBytes) physicalFilesDeleted++;
+        dbRecordsDeleted++;
+        if (deleteBytes) physicalFilesDeleted++;
       } else if (refused) {
         failedPhysicalDeletes.push(orphan.id);
       }
@@ -111,39 +135,10 @@ export async function reapOrphanedFiles(database: Database, options?: ReapOption
     }
   }
 
-  // Credit storage quota back for every reaped orphan whose row this call
-  // actually deleted. computeStorageCreditOnUnlink (M8) centralizes the rules:
-  // attribute to the payer the bytes billed (a personal drive's owner, a
-  // drive-less attachment's uploader), skip rows another reap already removed
-  // (race-safe), skip DB-only stubs whose bytes were never persisted — and
-  // issue exactly ONE credit per blob, symmetric with the single first-store charge.
-  // WAL-9, O-9: an org drive's bytes never charged a person, so they are never credited
-  // back to one either. Read once for every reaped orphan's drive.
-  const stored = removed.filter((orphan) => orphan.storagePath);
-  const driveFacts = await findDriveBillingFactsMap(stored.flatMap((o) => (o.driveId ? [o.driveId] : [])));
-  for (const orphan of stored) {
-    const credit = computeStorageCreditOnUnlink({
-      createdBy: orphan.createdBy,
-      drive: orphan.driveId ? (driveFacts.get(orphan.driveId) ?? null) : null,
-      sizeBytes: orphan.sizeBytes,
-      deletedByThisCall: true,
-      hadPhysicalBlob: true,
-    });
-    if (!credit) continue;
-    try {
-      await updateStorageUsage(credit.userId, credit.deltaBytes, {
-        driveId: orphan.driveId ?? undefined,
-        eventType: 'delete',
-      });
-    } catch (error) {
-      console.warn(`[ReapOrphans] Failed to credit storage for ${credit.userId} (${credit.deltaBytes}):`, error);
-    }
-  }
-
   return {
     orphansFound: orphans.length,
     physicalFilesDeleted,
-    dbRecordsDeleted: removed.length,
+    dbRecordsDeleted,
     failedPhysicalDeletes,
   };
 }

@@ -102,4 +102,20 @@ describe('reapOrphanedFiles', () => {
     expect(await records()).toEqual([]);
     expect(await used()).toBe(400);
   });
+
+  // reconcile-storage runs meanwhile and sets the space used to what the records add up to.
+  it('gives the space back with each record, so the two agree at every moment', async () => {
+    for (let i = 0; i < 3; i++) await deletedFile(200);
+    const seen: Array<[number, number]> = [];
+    const answer = vi.mocked(fetch).getMockImplementation() as typeof fetch;
+    vi.mocked(fetch).mockImplementation(async (...request) => {
+      seen.push([await used(), await calculateActualStorageUsage(userId)]);
+      return answer(...request);
+    });
+
+    await reapOrphanedFiles(db, { fileIds: hashes });
+
+    expect(seen).toEqual([[600, 600], [400, 400], [200, 200]]);
+    expect(await used()).toBe(0);
+  });
 });

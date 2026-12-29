@@ -66,7 +66,11 @@ describe('reapOrphanedFiles', () => {
     vi.clearAllMocks();
     mockFindOrphans.mockResolvedValue([]);
     // The real one asks again under its locks, then removes the bytes and the row.
-    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null) => (removeBytes ? removeBytes() : true));
+    mockRemove.mockImplementation(async (_db: unknown, _file: unknown, removeBytes: (() => Promise<boolean>) | null, afterwards: (tx: unknown) => Promise<void>) => {
+      if (removeBytes && !(await removeBytes())) return false;
+      await afterwards('tx');
+      return true;
+    });
     mockCreateSystemFileDeleteToken.mockResolvedValue({ token: 'sys-tok' });
     mockUpdateStorageUsage.mockResolvedValue(undefined);
     mockFindDriveBillingFactsMap.mockResolvedValue(new Map([['d1', { ownerId: 'u1', orgId: null }]]));
@@ -111,7 +115,7 @@ describe('reapOrphanedFiles', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(mockCreateSystemFileDeleteToken).not.toHaveBeenCalled();
     expect(result).toEqual({ orphansFound: 1, physicalFilesDeleted: 0, dbRecordsDeleted: 1, failedPhysicalDeletes: [] });
-    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -4096, expect.objectContaining({ eventType: 'delete' }));
+    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -4096, expect.objectContaining({ eventType: 'delete' }), 'tx');
 
     vi.unstubAllGlobals();
   });
@@ -166,7 +170,7 @@ describe('reapOrphanedFiles', () => {
 
     const result = await reapOrphanedFiles(db, { fileIds: ['f1'] });
 
-    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -2048, expect.objectContaining({ eventType: 'delete' }));
+    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -2048, expect.objectContaining({ eventType: 'delete' }), 'tx');
     expect(result.physicalFilesDeleted).toBe(1);
     expect(result.dbRecordsDeleted).toBe(1);
 
@@ -221,7 +225,7 @@ describe('reapOrphanedFiles', () => {
 
     expect(result).toEqual({ orphansFound: 2, physicalFilesDeleted: 1, dbRecordsDeleted: 1, failedPhysicalDeletes: ['f1'] });
     expect(mockUpdateStorageUsage).toHaveBeenCalledTimes(1);
-    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -2, expect.anything());
+    expect(mockUpdateStorageUsage).toHaveBeenCalledWith('u1', -2, expect.anything(), 'tx');
 
     vi.unstubAllGlobals();
   });

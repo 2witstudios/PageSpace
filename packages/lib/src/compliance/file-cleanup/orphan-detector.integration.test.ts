@@ -99,6 +99,15 @@ describe('removing a file', () => {
     expect(await remove(id)).toBe(true);
   });
 
+  it('keeps the record when what goes with it fails', async () => {
+    const id = await file();
+
+    await expect(removeOrphanedFile(database, { id, contentHash: id }, async () => true, async () => { throw new Error('no'); })).rejects.toThrow('no');
+
+    expect(await exists(id)).toBe(true);
+    expect(await remove(id)).toBe(true);
+  });
+
   it('waits for an upload of the same bytes that is being stored, and spares them', async () => {
     const id = await file();
     const jobId = createId();
@@ -193,6 +202,15 @@ describe('a file that something uses', () => {
     expect(await remove(id, removeBytes)).toBe(false);
     expect(removeBytes).not.toHaveBeenCalled();
     expect(await exists(id)).toBe(true);
+  });
+
+  it('is spared for a copied page that has only the hash as its path, though the file has the older storage path', async () => {
+    const id = newHash();
+    await file({ id, storagePath: `files/${id}/original` });
+    await factories.createPage(driveId, { filePath: id });
+
+    expect(await found([id])).toEqual([]);
+    expect(await remove(id)).toBe(false);
   });
 
   it('is spared when a case names the bytes and the file has the older storage path', async () => {

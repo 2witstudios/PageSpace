@@ -41,6 +41,7 @@ const IS_UNREFERENCED = sql`
   AND cma."fileId" IS NULL
   AND dma."fileId" IS NULL
   AND NOT EXISTS (SELECT 1 FROM pages hp WHERE hp."contentHash" = f.id)
+  AND NOT EXISTS (SELECT 1 FROM pages ip WHERE ip."filePath" = f.id)
   AND NOT EXISTS (SELECT 1 FROM drive_backup_files bf WHERE bf."fileId" = f.id)
   AND NOT EXISTS (SELECT 1 FROM drive_backup_files bp WHERE bp."storagePath" = f."storagePath")
   AND NOT EXISTS (
@@ -157,9 +158,9 @@ export async function isFileOrphaned(database: DB, fileId: string): Promise<bool
  *
  * The scan that found it may be long past, so everything is asked again here,
  * under two locks held to the end:
- *  - the content lock, which every upload takes before it puts bytes in their
- *    served place. An upload of the same bytes either comes first and is seen,
- *    or waits and stores them again;
+ *  - the content lock, which an upload takes before it puts bytes in their served
+ *    place. An upload of the same bytes either comes first and is seen, or waits
+ *    and stores them again;
  *  - the `files` row, which a message takes before it refers to a file. The check
  *    is a statement of its own after the lock: one that waited for the lock
  *    inside the check would still see what was there before the wait.
@@ -170,11 +171,14 @@ export async function isFileOrphaned(database: DB, fileId: string): Promise<bool
  *
  * `removeBytes` returns false when storage could not confirm the removal: the
  * record then stays too. Null for a record whose bytes are not to be removed.
+ * `afterwards` runs in the same transaction, for what has to happen exactly when
+ * the record goes; if it fails, the record stays for the next run.
  */
 export async function removeOrphanedFile(
   database: DB,
   file: { id: string; contentHash: string | null },
   removeBytes: (() => Promise<boolean>) | null,
+  afterwards?: (tx: DrizzleTx) => Promise<void>,
 ): Promise<boolean> {
   return database.transaction(async (transaction) => {
     const tx = transaction as unknown as DrizzleTx;
@@ -184,6 +188,8 @@ export async function removeOrphanedFile(
     if (!(await isFileOrphaned(transaction as unknown as DB, file.id))) return false;
     if (removeBytes && !(await removeBytes())) return false;
     const deleted = await tx.execute(sql`DELETE FROM files WHERE id = ${file.id}`);
-    return (deleted.rowCount ?? 0) > 0;
+    if (!deleted.rowCount) return false;
+    await afterwards?.(tx);
+    return true;
   });
 }

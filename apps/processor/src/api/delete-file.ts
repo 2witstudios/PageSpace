@@ -43,8 +43,10 @@ router.delete('/:contentHash', async (req, res) => {
       `[delete-file] contentHash=${contentHash} originalDeleted=${originalDeleted} cacheDeleted=${cacheDeleted}`
     );
 
-    if (!originalDeleted && !cacheDeleted) {
-      return res.status(404).json({
+    // Storage confirms the delete of an object that was not there, so this is a
+    // failure. The caller keeps its record then, or nothing would find the bytes again.
+    if (!originalDeleted) {
+      return res.status(502).json({
         success: false,
         contentHash,
         originalDeleted,
