@@ -126,6 +126,12 @@ describe('uploadFile, above the threshold', () => {
     expect(server.stored.size).toBe(PARTS);
   });
 
+  it('is left to the server when no answer comes to its finish, which may have arrived', async () => {
+    const server = fakeServer({ 'uploads.finishMultipart': () => { throw new NetworkError('fetch failed'); } });
+    await expect(upload(server)).rejects.toThrow('fetch failed');
+    expect(server.calls).not.toContain('uploads.cancelMultipart');
+  });
+
   it('asks again which parts arrived when the connection drops', async () => {
     let finishes = 0;
     let lookups = 0;

@@ -126,10 +126,10 @@ async function discardStaged(uploadId: string): Promise<void> {
 
 /** Bytes published for an upload that was then refused, unless something else needs them by now. */
 const dropCopy = (uploadId: string, contentHash: string): Promise<void> =>
-  removeUnownedCopy(uploadId, contentHash, async () => {
+  removeUnownedCopy(uploadId, contentHash, async (tx) => {
     // A takedown keeps the bytes and removes them itself.
-    if (await isHeldForTakedown(contentHash)) return;
-    if (!(await deleteOriginalUnlessHeld(contentHash))) throw new Error('Storage did not remove the copy');
+    if (await isHeldForTakedown(contentHash, tx)) return;
+    if (!(await deleteOriginalUnlessHeld(contentHash, tx))) throw new Error('Storage did not remove the copy');
   });
 
 /**

@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { db } from '@pagespace/db/db';
 import type { PendingUploadTarget } from '@pagespace/db/schema/storage';
 import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
@@ -10,13 +11,14 @@ import {
   completeMultipartUploadInTx,
   failMultipartUpload,
   findMultipartUpload,
+  holdDrive,
   lockMultipartUpload,
   lockUploadParties,
   overQuotaInTx,
   uploadDriveId,
   type MultipartUpload,
 } from '@pagespace/lib/services/multipart-uploads';
-import { chargeStorageForStore, resolveUploadQuotaTarget, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
+import { chargeStorageForStore, resolveUploadPayer, resolveUploadQuotaTarget, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
 import { createUploadedPageInTx, recordPageUpload } from './finalize-page-upload';
 import { recordAttachmentUpload } from './record-attachment-upload';
 import { checkUploadTargetAccess } from './upload-target-access';
@@ -85,6 +87,9 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
       if (locked.status === 'done') return { outcome: done(locked) };
       // Expired since it was read: its bytes are the sweep's to remove.
       if (locked.expiresAt.getTime() <= Date.now()) return { outcome: { outcome: 'gone' } as const };
+      if (driveId) await holdDrive(tx, driveId);
+      // The drive went to another payer since its quota was read. The processor asks again, and that one's is read.
+      if (!isDeepStrictEqual(await resolveUploadPayer(userId, driveId, tx), quotaTarget.payer)) throw new Error('The drive has moved to another payer');
       // Before the `files` row, whose reference to its creator would share the lock overQuotaInTx needs alone.
       await lockUploadParties(tx, userId, quotaTarget.payer);
 

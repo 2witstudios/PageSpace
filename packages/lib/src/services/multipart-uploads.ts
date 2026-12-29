@@ -72,6 +72,11 @@ export async function lockUploadParties(tx: DrizzleTx, userId: string, payer: Bi
   if (payer.kind === 'org') await lockPayer(tx, payer);
 }
 
+/** Keeps a drive with its payer until the transaction ends: moving it waits, or is waited for. */
+export async function holdDrive(tx: DrizzleTx, driveId: string): Promise<void> {
+  await tx.execute(sql`SELECT 1 FROM ${drives} WHERE ${drives.id} = ${driveId} FOR SHARE`);
+}
+
 /** The payer's stored bytes, read under its lock. */
 async function usedBytesInTx(tx: DrizzleTx, payer: BillingPayer): Promise<number> {
   if (payer.kind === 'user') {
@@ -241,7 +246,8 @@ export async function markUnownedCopy(id: string, contentHash: string): Promise<
 export async function removeUnownedCopy(
   id: string,
   contentHash: string,
-  remove: () => Promise<unknown>,
+  /** Gets the transaction for its own reads: another connection might never come free while this one is held. */
+  remove: (tx: DrizzleTx) => Promise<unknown>,
   now: Date = new Date(),
 ): Promise<void> {
   await db.transaction(async (tx) => {
@@ -256,7 +262,7 @@ export async function removeUnownedCopy(
       gt(pendingUploads.expiresAt, now),
     ));
     const { rows: [bytes] } = await tx.execute<{ needed: boolean }>(sql`SELECT ${bytesAreNeeded(contentHash)} AS needed`);
-    if (!others.rowCount && !bytes?.needed) await remove();
+    if (!others.rowCount && !bytes?.needed) await remove(tx);
     await tx.update(pendingUploads).set({ unownedCopy: false }).where(eq(pendingUploads.id, id));
   });
 }

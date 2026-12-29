@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'crypto';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { S3Client } from '@aws-sdk/client-s3';
 import { UploadStore } from '../upload-store';
 
@@ -15,12 +15,18 @@ function storeWith(handlers: Record<string, Handler>) {
   const send = vi.fn(async (command: { constructor: { name: string }; input: Input }, options?: { abortSignal?: AbortSignal }) => {
     const name = command.constructor.name.replace('Command', '');
     sent.push({ name, input: command.input });
-    // No request may wait for storage forever, nor start on a limit that has already run out.
-    expect(options?.abortSignal?.aborted, name).toBe(false);
+    limits.push([name, options?.abortSignal?.aborted === false]);
     return handlers[name]?.(command.input, options) ?? {};
   });
   return { store: new UploadStore({ send } as unknown as S3Client, 'bucket', LIMITS), sent };
 }
+
+/** No request may wait for storage forever, nor start on a limit that has already run out. */
+const limits: Array<[name: string, limited: boolean]> = [];
+afterEach(() => {
+  const unlimited = limits.splice(0).filter(([, limited]) => !limited);
+  expect(unlimited).toEqual([]);
+});
 
 const missing = () => { throw Object.assign(new Error('missing'), { name: 'NoSuchKey' }); };
 
@@ -97,4 +103,10 @@ describe('publish', () => {
   it('is false when the staged object is gone', async () => {
     expect(await storeWith({ CopyObject: missing }).store.publish('up1', HASH, 1)).toBe(false);
   });
+});
+
+it('discard removes the staged object', async () => {
+  const { store, sent } = storeWith({});
+  await store.discard('up1');
+  expect(sent).toEqual([{ name: 'DeleteObject', input: { Bucket: 'bucket', Key: 'uploads/staging/up1' } }]);
 });

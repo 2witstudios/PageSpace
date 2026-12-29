@@ -244,17 +244,21 @@ export async function uploadInParts(input: {
   if (typeof jobId !== 'string') throw new Error('Upload failed');
 
   let checking = false;
+  let finishing = false;
   try {
     throwIfAborted(signal);
     const { partCount } = planParts(file.size);
     const digests = new Map<number, string>();
     await sendParts(jobId, file, digests, Array.from({ length: partCount }, (_, i) => i + 1), options);
+    finishing = true;
     await finish(jobId, file, digests, options);
     checking = true;
     options.onProgress?.({ phase: 'checking' });
     return await waitForResult(jobId, signal);
   } catch (error) {
-    if (!checking || signal?.aborted) await api(`${STEPS_URL}/cancel`, { jobId }, AbortSignal.timeout(CANCEL_TIMEOUT_MS)).catch(() => undefined);
+    // No answer to a finish may mean it arrived: then the upload is being checked, and must be left to it.
+    const mayBeChecking = checking || (finishing && !(error instanceof RefusedError));
+    if (!mayBeChecking || signal?.aborted) await api(`${STEPS_URL}/cancel`, { jobId }, AbortSignal.timeout(CANCEL_TIMEOUT_MS)).catch(() => undefined);
     throw signal?.aborted ? new UploadCancelledError() : error;
   }
 }
