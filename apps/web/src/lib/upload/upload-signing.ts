@@ -1,5 +1,4 @@
 import { S3Client } from '@aws-sdk/client-s3';
-import { getS3Client } from '@/lib/presigned-url';
 
 type Env = Record<string, string | undefined>;
 
@@ -32,17 +31,21 @@ export function resolveUploadSigningKey(env: Env): UploadSigningKey {
   return { kind: 'misconfigured', reason: 'UPLOAD_SIGNING_ACCESS_KEY_ID and UPLOAD_SIGNING_SECRET_ACCESS_KEY are not set' };
 }
 
-let dedicatedClient: S3Client | null = null;
+let client: S3Client | null = null;
 
 /** The client that signs upload URLs, and nothing else. Throws rather than sign with the wrong key. */
 export function getUploadSigningClient(): S3Client {
   const key = resolveUploadSigningKey(process.env);
   if (key.kind === 'misconfigured') throw new Error(`Uploads are not configured: ${key.reason}`);
-  if (key.kind === 'shared') return getS3Client();
-  dedicatedClient ??= new S3Client({
+  const { accessKeyId, secretAccessKey } = key.kind === 'dedicated'
+    ? key
+    : { accessKeyId: process.env.AWS_ACCESS_KEY_ID, secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY };
+  client ??= new S3Client({
     region: process.env.AWS_REGION ?? 'auto',
     endpoint: process.env.AWS_ENDPOINT_URL_S3,
-    credentials: { accessKeyId: key.accessKeyId, secretAccessKey: key.secretAccessKey },
+    credentials: accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined,
+    // By default the SDK signs a checksum of the body it was given into the URL; here that is no body at all.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
   });
-  return dedicatedClient;
+  return client;
 }

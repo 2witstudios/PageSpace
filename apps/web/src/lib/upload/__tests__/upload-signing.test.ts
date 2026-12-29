@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getS3Client } from '@/lib/presigned-url';
 import { issuePresignedPutUrl } from '../s3-effects';
 import { resolveUploadSigningKey } from '../upload-signing';
 
@@ -43,9 +42,9 @@ describe('issuePresignedPutUrl', () => {
   it('signs with the upload key, never the app key', async () => {
     storage();
     for (const [name, value] of Object.entries(KEY)) vi.stubEnv(name, value);
-    getS3Client();
     const url = new URL(await issuePresignedPutUrl('uploads/staging/job-1', 'image/png', 10, 900));
     expect(url.searchParams.get('X-Amz-Credential')).toMatch(/^signer\//);
+    expect([...url.searchParams.keys()].filter((name) => /checksum/i.test(name))).toEqual([]);
   });
 
   it('signs nothing in production without one', async () => {
