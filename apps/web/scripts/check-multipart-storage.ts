@@ -231,6 +231,11 @@ async function copyingLarge(): Promise<void> {
   check('6 GB copies in ranges', ContentLength === 6 * GIB && same, `${ContentLength} bytes in ${((Date.now() - started) / 1000).toFixed(1)} s`);
 }
 
+function leftBehind(what: string, error: Error): void {
+  failures += 1;
+  console.error(`left behind: ${what} (${error.message})`);
+}
+
 try {
   await uploading();
   await copyingWithAPartUrl();
@@ -238,8 +243,8 @@ try {
   await copying();
   if (process.argv.includes('--large')) await copyingLarge();
 } finally {
-  for (const [UploadId, Key] of uploads) await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch(() => {});
-  for (const Key of keys) await s3.send(new DeleteObjectCommand({ Bucket, Key })).catch((e: Error) => console.error(`left behind: ${Key} (${e.message})`));
+  for (const [UploadId, Key] of uploads) await s3.send(new AbortMultipartUploadCommand({ Bucket, Key, UploadId })).catch((e: Error) => e.name === 'NoSuchUpload' || leftBehind(Key, e));
+  for (const Key of keys) await s3.send(new DeleteObjectCommand({ Bucket, Key })).catch((e: Error) => leftBehind(Key, e));
 }
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} failed.`);
 process.exit(failures === 0 ? 0 : 1);

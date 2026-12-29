@@ -209,9 +209,14 @@ export async function getOrgFileCount(orgId: string): Promise<number> {
  * one, else the drive's OWNER, whoever is uploading. A drive-less upload (a DM attachment) bills
  * its uploader. A named drive that cannot be found is refused: null, never a substitute payer.
  */
-export async function resolveUploadPayer(userId: string, driveId: string | null | undefined): Promise<BillingPayer | null> {
+export async function resolveUploadPayer(
+  userId: string,
+  driveId: string | null | undefined,
+  /** Reads in the caller's transaction, rather than wait for a second connection while holding one. */
+  existingTx?: DrizzleTx,
+): Promise<BillingPayer | null> {
   if (!driveId) return { kind: 'user', userId };
-  const drive = await storageRepository.findDriveBillingFacts(driveId);
+  const drive = await storageRepository.findDriveBillingFacts(driveId, existingTx);
   return drive ? storagePayerForFile({ createdBy: userId, drive }) : null;
 }
 
@@ -292,7 +297,7 @@ export async function chargeStorageForStore(
   /** Charges in the caller's transaction, so the store and its charge land together. */
   existingTx?: DrizzleTx,
 ): Promise<BillingPayer | null> {
-  const payer = await resolveUploadPayer(userId, driveId);
+  const payer = await resolveUploadPayer(userId, driveId, existingTx);
   if (payer?.kind === 'user') {
     await updateStorageUsage(payer.userId, deltaBytes, { ...context, driveId: driveId ?? undefined }, existingTx);
   }

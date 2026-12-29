@@ -18,6 +18,10 @@ export class UploadCancelledError extends Error {
 
 export const isUploadCancelled = (error: unknown): boolean => error instanceof UploadCancelledError;
 
+export function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new UploadCancelledError();
+}
+
 /** Short uploads finish before a toast is worth showing. */
 const SHOW_AFTER_MS = 800;
 

@@ -16,7 +16,6 @@ import { pages } from '@pagespace/db/schema/core';
 import type { PendingUploadTarget } from '@pagespace/db/schema/storage';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { loggers } from '@pagespace/lib/logging/logger-config';
-import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import { buildAttachmentResult } from '@pagespace/lib/services/attachment-upload-core';
 import {
   MAX_PARTS_PER_REQUEST,
@@ -39,6 +38,9 @@ import {
 import { STORAGE_TIERS, checkUploadQuotaTarget, getUserStorageQuota, resolveUploadQuotaTarget } from '@pagespace/lib/services/storage-limits';
 import { validateFileSize, validateMimeTypeDeclaration } from '@pagespace/lib/services/upload-validation';
 import { sanitizeFilenameForHeader } from '@pagespace/lib/utils/file-security';
+import { isScopedMCPAuth, type AuthResult } from '@/lib/auth';
+import { canPrincipalViewPage } from '@/lib/auth/principal-permissions';
+import { actorFromAuth } from '@/lib/auth/request-actor';
 import {
   abortStorageUpload,
   completeStorageUpload,
@@ -63,6 +65,9 @@ export interface MultipartResult {
 const refuse = (status: number, error: string, extra: Record<string, unknown> = {}): MultipartResult => ({ status, body: { error, ...extra } });
 const NO_SUCH_UPLOAD = refuse(404, 'This upload has expired or was cancelled. Please upload the file again.');
 const NOT_UPLOADING = refuse(409, 'This upload is already finished');
+
+/** The drive-scoped token a request came with, if it did. */
+export const scopedTokenIdOf = (auth: AuthResult): string | null => (isScopedMCPAuth(auth) ? auth.tokenId : null);
 
 export async function startMultipartUpload(input: {
   request: Request;
@@ -168,17 +173,17 @@ export async function signMultipartParts(input: {
  */
 export async function finishMultipartUpload(input: {
   request: Request;
-  actor: AccessActor;
+  auth: AuthResult;
   upload: MultipartUpload;
-  scopedTokenId: string | null;
   /** See PROOF_PATTERN. The processor compares it with what storage holds. */
   proof: string;
 }): Promise<MultipartResult> {
-  const { actor, upload } = input;
-  if (upload.status !== 'uploading') return describeMultipartUpload(upload);
+  const { auth, upload } = input;
+  const actor = actorFromAuth(auth);
+  if (upload.status !== 'uploading') return describeMultipartUpload(upload, auth);
   if (!upload.storageUploadId) return NO_SUCH_UPLOAD;
 
-  const access = await checkUploadTargetAccess(actor, upload.target, input.scopedTokenId);
+  const access = await checkUploadTargetAccess(actor, upload.target, scopedTokenIdOf(auth));
   if (!access.ok) return refuse(403, access.error);
 
   const key = buildUploadStagingKey(upload.id);
@@ -192,13 +197,13 @@ export async function finishMultipartUpload(input: {
   if ((await storedObjectSize(key)) !== upload.fileSize) {
     // A concurrent cancel removes the object; one that finished first has moved the row on.
     const current = await findMultipartUpload(upload.id);
-    if (current && current.status !== 'uploading') return describeMultipartUpload(current);
+    if (current && current.status !== 'uploading') return describeMultipartUpload(current, auth);
     return refuse(409, 'The uploaded file is not the size that was declared. Please upload it again.');
   }
 
   if (!(await markMultipartVerifying(upload.id, input.proof))) {
     const current = await findMultipartUpload(upload.id);
-    if (current) return describeMultipartUpload(current);
+    if (current) return describeMultipartUpload(current, auth);
     // Cancelled while the parts were being joined, after the cancel had looked for an object to remove.
     await deleteStoredObject(key).catch(() => undefined);
     return NO_SUCH_UPLOAD;
@@ -223,8 +228,12 @@ export async function finishMultipartUpload(input: {
   return { status: 202, body: { status: 'verifying' } };
 }
 
-/** What the uploader is told: 202 while it is being checked, 200 with the result once there is one. */
-export async function describeMultipartUpload(upload: MultipartUpload): Promise<MultipartResult> {
+/**
+ * What the uploader is told: 202 while it is being checked, 200 with the result
+ * once there is one. That can be read for a day, so the page only by someone who
+ * may still view it.
+ */
+export async function describeMultipartUpload(upload: MultipartUpload, auth: AuthResult): Promise<MultipartResult> {
   switch (upload.status) {
     case 'uploading':
       return { status: 200, body: { status: 'uploading' } };
@@ -234,10 +243,10 @@ export async function describeMultipartUpload(upload: MultipartUpload): Promise<
       return { status: 200, body: { status: 'failed', error: upload.error ?? 'Upload failed' } };
     case 'done': {
       if (upload.target.type === 'drive') {
-        const page = upload.resultId ? await db.query.pages.findFirst({ where: eq(pages.id, upload.resultId) }) : undefined;
+        const page = upload.resultId && (await canPrincipalViewPage(auth, upload.resultId)) ? await db.query.pages.findFirst({ where: eq(pages.id, upload.resultId) }) : undefined;
         return page
           ? { status: 200, body: { status: 'done', page, contentHash: upload.contentHash } }
-          : { status: 200, body: { status: 'failed', error: 'The uploaded file has since been deleted' } };
+          : { status: 200, body: { status: 'failed', error: 'The uploaded file was deleted, or you no longer have access to it' } };
       }
       const originalName = upload.filename ?? 'file';
       const file = buildAttachmentResult({

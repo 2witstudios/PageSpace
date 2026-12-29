@@ -62,6 +62,16 @@ async function lockPayer(tx: DrizzleTx, payer: BillingPayer): Promise<void> {
   }
 }
 
+/**
+ * Holds the uploader and the payer. Personal rows are taken in id order, so two
+ * people uploading into each other's drives can't deadlock.
+ */
+export async function lockUploadParties(tx: DrizzleTx, userId: string, payer: BillingPayer): Promise<void> {
+  const userIds = [...new Set([userId, ...(payer.kind === 'user' ? [payer.userId] : [])])].sort();
+  for (const id of userIds) await lockPayer(tx, { kind: 'user', userId: id });
+  if (payer.kind === 'org') await lockPayer(tx, payer);
+}
+
 /** The payer's stored bytes, read under its lock. */
 async function usedBytesInTx(tx: DrizzleTx, payer: BillingPayer): Promise<number> {
   if (payer.kind === 'user') {
@@ -95,8 +105,7 @@ export type ReserveMultipartResult = { ok: true; upload: MultipartUpload } | { o
 
 /**
  * Reserve a multipart upload: the uploader's concurrency slot and the payer's
- * bytes, checked and taken in one transaction. Rows are locked uploader first,
- * then payer when it is someone else.
+ * bytes, checked and taken in one transaction.
  */
 export async function reserveMultipartUpload(input: {
   id: string;
@@ -114,10 +123,7 @@ export async function reserveMultipartUpload(input: {
   const now = input.now ?? new Date();
   const { payer } = input;
   return db.transaction(async (tx): Promise<ReserveMultipartResult> => {
-    // Personal rows in id order, so two people uploading into each other's drives can't deadlock.
-    const userIds = [...new Set([input.userId, ...(payer.kind === 'user' ? [payer.userId] : [])])].sort();
-    for (const userId of userIds) await lockPayer(tx, { kind: 'user', userId });
-    if (payer.kind === 'org') await lockPayer(tx, payer);
+    await lockUploadParties(tx, input.userId, payer);
 
     const [live] = await tx
       .select({ count: sql<number>`COUNT(*)` })
@@ -172,19 +178,19 @@ export async function setStorageUploadId(id: string, storageUploadId: string): P
   await db.update(pendingUploads).set({ storageUploadId }).where(eq(pendingUploads.id, id));
 }
 
-/** The client is still sending: move the expiry on. False once it is no longer uploading. */
+/** The client is still sending: move the expiry on. False once it is no longer uploading, or has expired: then the sweep owns it. */
 export async function touchMultipartUpload(upload: MultipartUpload, now: Date = new Date()): Promise<boolean> {
   const moved = await db.update(pendingUploads)
     .set({ expiresAt: multipartExpiresAt(upload.createdAt.getTime(), now.getTime()) })
-    .where(and(eq(pendingUploads.id, upload.id), eq(pendingUploads.status, 'uploading')));
+    .where(and(eq(pendingUploads.id, upload.id), eq(pendingUploads.status, 'uploading'), gt(pendingUploads.expiresAt, now)));
   return (moved.rowCount ?? 0) > 0;
 }
 
-/** uploading → verifying. False when it was cancelled, or had already moved on. */
+/** uploading → verifying. False when it was cancelled, had expired, or had already moved on. */
 export async function markMultipartVerifying(id: string, proof: string, now: Date = new Date()): Promise<boolean> {
   const moved = await db.update(pendingUploads)
     .set({ status: 'verifying', proof, heartbeatAt: now, expiresAt: new Date(now.getTime() + MULTIPART_VERIFY_MS) })
-    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'uploading')));
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'uploading'), gt(pendingUploads.expiresAt, now)));
   return (moved.rowCount ?? 0) > 0;
 }
 
@@ -309,6 +315,17 @@ export async function listExpiredMultipartUploads(now: Date, limit: number): Pro
     .orderBy(pendingUploads.expiresAt)
     .limit(limit);
   return rows.flatMap((row) => asMultipart(row) ?? []);
+}
+
+/**
+ * Take an expired upload for the sweep before its bytes are removed: from here on
+ * no request or finalization can use it. False when it came back to life first.
+ */
+export async function claimExpiredMultipartUpload(id: string, now: Date): Promise<boolean> {
+  const claimed = await db.update(pendingUploads)
+    .set({ status: 'failed', error: 'Upload expired' })
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.unownedCopy, false), lte(pendingUploads.expiresAt, now)));
+  return (claimed.rowCount ?? 0) > 0;
 }
 
 /** Remove an expired row, unless it came back to life since it was read. */

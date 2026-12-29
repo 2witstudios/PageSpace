@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { z } from 'zod';
 import type { Operation } from '../../registry/define.js';
-import { NotFoundError } from '../../errors.js';
+import { NetworkError, NotFoundError } from '../../errors.js';
 import { uploadFile, type OperationInvoker } from '../upload-file.js';
 import { LargeUploadError, MULTIPART_THRESHOLD_BYTES, type UploadProgress } from '../upload-large-file.js';
 
@@ -123,6 +123,24 @@ describe('uploadFile, above the threshold', () => {
     });
     await upload(server);
     expect(server.put).toHaveBeenCalledTimes(PARTS + 1);
+    expect(server.stored.size).toBe(PARTS);
+  });
+
+  it('asks again which parts arrived when the connection drops', async () => {
+    let finishes = 0;
+    let lookups = 0;
+    const server: ReturnType<typeof fakeServer> = fakeServer();
+    const invoke = server.client.invoke.bind(server.client);
+    server.client.invoke = (async (op: { name: string }, input: { includeReceived?: boolean }) => {
+      if (op.name === 'uploads.finishMultipart' && ++finishes === 1) {
+        server.stored.delete(3);
+        throw new Error('Some parts of the file have not arrived');
+      }
+      if (input.includeReceived && ++lookups === 1) throw new NetworkError('fetch failed');
+      return invoke(op as never, input as never);
+    }) as typeof server.client.invoke;
+    await upload(server);
+    expect(lookups).toBe(2);
     expect(server.stored.size).toBe(PARTS);
   });
 

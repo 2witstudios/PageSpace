@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod/v4';
-import { authenticateRequestWithOptions, checkMCPCreateScope, isAuthError, isScopedMCPAuth, isSessionAuthResult, type AuthResult } from '@/lib/auth';
+import { authenticateRequestWithOptions, checkMCPCreateScope, isAuthError, isSessionAuthResult, type AuthResult } from '@/lib/auth';
 import { safeParseBody } from '@/lib/validation/parse-body';
 import type { AttachmentTarget } from '@pagespace/lib/services/attachment-upload-core';
 import { MAX_PARTS_PER_REQUEST, PROOF_PATTERN } from '@pagespace/lib/services/multipart-upload-core';
@@ -71,8 +71,6 @@ export async function loadOwnUpload(auth: AuthResult, jobId: string): Promise<Ow
   const scopeError = checkMCPCreateScope(auth, uploadDriveId(upload.target));
   return scopeError ? { ok: false, response: scopeError } : { ok: true, auth, upload };
 }
-
-export const scopedTokenIdOf = (auth: AuthResult): string | null => (isScopedMCPAuth(auth) ? auth.tokenId : null);
 
 /** Authenticate, parse `{ jobId }`-shaped bodies and load the caller's upload. */
 export async function resolveOwnUpload<T extends { jobId: string }>(
