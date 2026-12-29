@@ -20,6 +20,8 @@ const COPY_PART_BYTES = GIB;
 const COPIES_AT_ONCE = 4;
 /** A download that sends nothing for this long is not coming back. */
 const STALLED_MS = 60 * 1000;
+/** For requests that only name things. */
+const CONTROL_TIMEOUT_MS = 60 * 1000;
 /** Copying happens inside storage; one request taking longer than this is stuck. */
 const COPY_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -127,7 +129,7 @@ export class UploadStore {
 
   private async copyInParts(CopySource: string, Key: string, size: number): Promise<void> {
     const target = { Bucket: this.bucket, Key };
-    const { UploadId } = await this.s3.send(new CreateMultipartUploadCommand(target));
+    const { UploadId } = await this.s3.send(new CreateMultipartUploadCommand(target), { abortSignal: AbortSignal.timeout(CONTROL_TIMEOUT_MS) });
     if (!UploadId) throw new Error('Storage returned no upload ID');
     try {
       const partCount = Math.ceil(size / this.limits.copyPartBytes);
@@ -154,14 +156,14 @@ export class UploadStore {
         ...target,
         UploadId,
         MultipartUpload: { Parts: etags.map((ETag, i) => ({ ETag, PartNumber: i + 1 })) },
-      }));
+      }), { abortSignal: AbortSignal.timeout(COPY_TIMEOUT_MS) });
     } catch (err) {
-      await this.s3.send(new AbortMultipartUploadCommand({ ...target, UploadId })).catch(() => undefined);
+      await this.s3.send(new AbortMultipartUploadCommand({ ...target, UploadId }), { abortSignal: AbortSignal.timeout(CONTROL_TIMEOUT_MS) }).catch(() => undefined);
       throw err;
     }
   }
 
   async discard(uploadId: string): Promise<void> {
-    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: buildUploadStagingKey(uploadId) }));
+    await this.s3.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: buildUploadStagingKey(uploadId) }), { abortSignal: AbortSignal.timeout(CONTROL_TIMEOUT_MS) });
   }
 }

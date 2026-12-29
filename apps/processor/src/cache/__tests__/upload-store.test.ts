@@ -15,6 +15,8 @@ function storeWith(handlers: Record<string, Handler>) {
   const send = vi.fn(async (command: { constructor: { name: string }; input: Input }, options?: { abortSignal?: AbortSignal }) => {
     const name = command.constructor.name.replace('Command', '');
     sent.push({ name, input: command.input });
+    // No request may wait for storage forever, nor start on a limit that has already run out.
+    expect(options?.abortSignal?.aborted, name).toBe(false);
     return handlers[name]?.(command.input, options) ?? {};
   });
   return { store: new UploadStore({ send } as unknown as S3Client, 'bucket', LIMITS), sent };

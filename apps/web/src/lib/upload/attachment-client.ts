@@ -3,7 +3,7 @@ import { usesMultipart } from '@pagespace/lib/services/multipart-upload-core';
 import { computeContentHash } from './content-hash';
 import { refusalStatus, uploadInParts } from './multipart-client';
 import { uploadToTigris } from './orchestrator';
-import { isUploadCancelled, withUploadToast, type UploadOptions } from './upload-progress';
+import { isUploadCancelled, throwIfAborted, withUploadToast, type UploadOptions } from './upload-progress';
 
 /**
  * Client-side per-file orchestration for direct-to-S3 attachment uploads:
@@ -124,6 +124,8 @@ async function uploadSmallAttachment(
       await uploadToTigris(presign.url, file, (percent) => onProgress?.({ phase: 'uploading', percent }), signal);
     }
 
+    // Nothing was sent for a file already stored, so nothing else has looked.
+    throwIfAborted(signal);
     const completeRes = await fetchWithAuth(`${baseUrl}/complete`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

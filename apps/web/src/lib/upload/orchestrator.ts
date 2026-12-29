@@ -2,7 +2,7 @@ import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 import { usesMultipart } from '@pagespace/lib/services/multipart-upload-core';
 import { computeContentHash } from './content-hash';
 import { uploadInParts } from './multipart-client';
-import { UploadCancelledError, withUploadToast, type UploadOptions } from './upload-progress';
+import { UploadCancelledError, throwIfAborted, withUploadToast, type UploadOptions } from './upload-progress';
 
 /**
  * Direct-to-S3 upload orchestrator. Each step is a single-responsibility async
@@ -183,6 +183,8 @@ async function uploadSmallFile(
       await uploadToTigris(presign.url, file, (percent) => onProgress?.({ phase: 'uploading', percent }), signal);
     }
 
+    // Nothing was sent for a file already stored, so nothing else has looked.
+    throwIfAborted(signal);
     const completion = await callComplete({
       jobId: presign.jobId,
       contentHash,

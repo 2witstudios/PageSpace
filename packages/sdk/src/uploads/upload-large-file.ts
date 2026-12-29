@@ -156,7 +156,10 @@ export async function uploadLargeFile(
         finished = true;
       } catch (error) {
         if (round >= MAX_FINISH_ROUNDS) throw error;
-        const { received } = await client.invoke(signUploadParts, { jobId, partNumbers: [], includeReceived: true });
+        const { received } = await withRetries(
+          () => client.invoke(signUploadParts, { jobId, partNumbers: [], includeReceived: true }),
+          isWorthRetrying,
+        );
         const arrived = new Set(received);
         wanted = all.filter((n) => !arrived.has(n));
         // Nothing to send again, so the refusal was about something else.

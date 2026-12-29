@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fetchWithAuth = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/auth/auth-fetch', () => ({ fetchWithAuth }));
+const toast = vi.hoisted(() => ({ loading: vi.fn(), dismiss: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
 
 import { MIN_PART_BYTES, SINGLE_PUT_MAX_BYTES } from '@pagespace/lib/services/multipart-upload-core';
 import { uploadInParts } from '../multipart-client';
@@ -59,6 +61,7 @@ const partOf = (url: string) => Number(new URL(url).searchParams.get('part'));
 beforeEach(() => {
   vi.useFakeTimers();
   fetchWithAuth.mockReset();
+  toast.loading.mockReset().mockReturnValue('t');
   vi.stubGlobal('XMLHttpRequest', FakeXHR);
   // jsdom's cannot be read.
   vi.stubGlobal('Blob', NodeBlob);
@@ -104,6 +107,10 @@ async function settle<T>(work: Promise<T>): Promise<T> {
   done.catch(() => undefined);
   while (!settled) await vi.advanceTimersByTimeAsync(1000);
   return done;
+}
+/** Runs the clock until `reached`: hashing takes real time. */
+async function until(reached: () => boolean): Promise<void> {
+  while (!reached()) await vi.advanceTimersByTimeAsync(1);
 }
 const upload = (options: Parameters<typeof uploadInParts>[1] = {}) =>
   uploadInParts({ startUrl: '/api/upload/multipart/start', target: { driveId: 'd' }, filename: 'film.mp4', mimeType: 'video/mp4', file }, options);
@@ -191,10 +198,42 @@ describe('uploadInParts', () => {
     const controller = new AbortController();
     const work = upload({ signal: controller.signal });
     work.catch(() => undefined);
-    await vi.advanceTimersByTimeAsync(10);
+    await until(() => FakeXHR.sent.length === 4);
     controller.abort();
     await expect(settle(work)).rejects.toBeInstanceOf(UploadCancelledError);
     expect(FakeXHR.sent).toHaveLength(4);
+    expect(steps().at(-1)).toBe('cancel');
+  });
+
+  it('cancelled while it is being started sends nothing, and drops what was started', async () => {
+    const controller = new AbortController();
+    answers.start = () => {
+      controller.abort();
+      return { status: 200, body: { jobId: 'job-1' } };
+    };
+    await expect(settle(upload({ signal: controller.signal }))).rejects.toBeInstanceOf(UploadCancelledError);
+    expect(steps()).toEqual(['start', 'cancel']);
+    expect(FakeXHR.sent).toEqual([]);
+  });
+
+  it.each(['parts', 'finish', 'status'])('cancelling does not wait for a %s request that hangs', async (step) => {
+    const answer = fetchWithAuth.getMockImplementation() as (url: string, init?: RequestInit) => Promise<unknown>;
+    let hanging = false;
+    fetchWithAuth.mockImplementation((url: string, init?: RequestInit) => {
+      if (!url.split('?')[0].endsWith(step)) return answer(url, init);
+      return new Promise((_, reject) => {
+        const abort = () => reject(new DOMException('Aborted', 'AbortError'));
+        if (init?.signal?.aborted) abort();
+        init?.signal?.addEventListener('abort', abort);
+        hanging = true;
+      });
+    });
+    const controller = new AbortController();
+    const work = upload({ signal: controller.signal });
+    work.catch(() => undefined);
+    await until(() => hanging);
+    controller.abort();
+    await expect(settle(work)).rejects.toBeInstanceOf(UploadCancelledError);
     expect(steps().at(-1)).toBe('cancel');
   });
 
@@ -212,6 +251,21 @@ describe('uploadInParts', () => {
 });
 
 describe('what uses it', () => {
+  it.each([
+    ['drive file', (small: File) => uploadFileToS3(small, { driveId: 'd' })],
+    ['attachment', (small: File) => uploadAttachment('/api/channels/c1/upload', small)],
+  ])('a small %s that is stored already can still be cancelled', async (_what, send) => {
+    const small = Object.assign(new NodeBlob(['hello']), { name: 'a.txt' }) as unknown as File;
+    // The person clicks Cancel in the toast before the server answers.
+    answers.presign = () => {
+      vi.advanceTimersByTime(1000);
+      toast.loading.mock.lastCall?.[1].action.onClick();
+      return { status: 200, body: { alreadyExists: true, jobId: 'job-1' } };
+    };
+    await settle<unknown>(send(small)).catch((error: unknown) => expect(error).toBeInstanceOf(UploadCancelledError));
+    expect(steps()).toEqual(['presign', 'cancel']);
+  });
+
   it('a large file dropped into a drive goes where it was dropped', async () => {
     expect(await settle(uploadFileToS3(file, { driveId: 'd', parentId: 'folder', position: 'after', afterNodeId: 'x' }))).toEqual(PAGE);
     expect(requests[0].body).toMatchObject({ driveId: 'd', title: 'film.mp4', parentId: 'folder', position: 'after', afterNodeId: 'x' });

@@ -257,6 +257,20 @@ describe('who may do what', () => {
     expect(await usedBytes(owner)).toBe(0);
   });
 
+  it('losing access afterwards hides the page it became', async () => {
+    const member = await person();
+    const [membership] = await db.insert(driveMembers).values({ driveId, userId: member, role: 'ADMIN', acceptedAt: new Date() }).returning();
+    signIn(member);
+    const jobId = await uploaded();
+    await check(jobId);
+    expect((await statusOf(jobId)).body.status).toBe('done');
+    await db.delete(driveMembers).where(eq(driveMembers.id, membership.id));
+
+    for (const answer of [await statusOf(jobId), await call(finish, { jobId, proof: PROOF })]) {
+      expect(answer.body).toEqual({ status: 'failed', error: expect.stringContaining('no longer have access') });
+    }
+  });
+
   it('a token for another drive cannot touch it', async () => {
     const { jobId } = (await startFile()).body;
     signedIn.as = { ...(signedIn.as as object), tokenType: 'mcp', tokenId: 't1', allowedDriveIds: ['another-drive'], driveScopes: [] };
@@ -289,6 +303,28 @@ describe('limits', () => {
     expect(await pagesIn(driveId)).toHaveLength(0);
     expect(await db.select().from(files).where(eq(files.id, hash))).toHaveLength(0);
   });
+});
+
+it('one that expires while it is being finalized makes no page', async () => {
+  const jobId = await uploaded();
+  await recordVerifiedContent(jobId, { contentHash: newHash(), detectedMimeType: 'video/mp4' });
+  let finalizing: ReturnType<typeof askToFinalize> | undefined;
+  await db.transaction(async (tx) => {
+    await tx.update(pendingUploads).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(pendingUploads.id, jobId));
+    // Reads the row as it was, then waits for this one.
+    finalizing = askToFinalize(jobId);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  });
+  expect((await finalizing)?.body.outcome).toBe('gone');
+  expect(await pagesIn(driveId)).toHaveLength(0);
+});
+
+it('many files finalized at once for one person do not lock each other out', async () => {
+  const jobs: string[] = [];
+  for (let i = 0; i < 8; i++) jobs.push(await uploaded());
+  const answers = await Promise.all(jobs.map((jobId) => check(jobId)));
+  expect(answers.map((a) => a.body.outcome)).toEqual(jobs.map(() => 'done'));
+  expect(await usedBytes(owner)).toBe(8 * SIZE);
 });
 
 describe('blocked content', () => {

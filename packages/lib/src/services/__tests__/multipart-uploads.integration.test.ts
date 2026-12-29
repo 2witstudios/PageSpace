@@ -15,6 +15,7 @@ import { factories } from '@pagespace/db/test/factories';
 import {
   beatMultipartVerification,
   cancelMultipartUpload,
+  claimExpiredMultipartUpload,
   claimSilentVerifications,
   completeMultipartUploadInTx,
   deleteExpiredMultipartUpload,
@@ -144,7 +145,7 @@ describe('the steps', () => {
     const at = (hours: number) => new Date(upload.createdAt.getTime() + hours * HOUR);
     await touchMultipartUpload(upload, at(20));
     expect((await row(upload.id)).expiresAt).toEqual(at(44));
-    await touchMultipartUpload(upload, at(160));
+    for (const hours of [40, 60, 80, 100, 120, 140, 160]) await touchMultipartUpload(upload, at(hours));
     expect((await row(upload.id)).expiresAt).toEqual(at(168));
   });
 
@@ -199,6 +200,19 @@ describe('looking after them', () => {
 
     expect(await deleteExpiredMultipartUpload(upload.id, new Date())).toBe(true);
     expect(await row(upload.id)).toBeUndefined();
+  });
+
+  it('once it has expired, only the sweep can have it', async () => {
+    const upload = await started();
+    expect(await claimExpiredMultipartUpload(upload.id, new Date())).toBe(false);
+
+    const later = new Date(Date.now() + 25 * HOUR);
+    expect(await touchMultipartUpload(upload, later)).toBe(false);
+    expect(await markMultipartVerifying(upload.id, PROOF, later)).toBe(false);
+    expect(await claimExpiredMultipartUpload(upload.id, later)).toBe(true);
+    // Not even by a process whose clock is behind.
+    expect(await touchMultipartUpload(upload)).toBe(false);
+    expect(await markMultipartVerifying(upload.id, PROOF)).toBe(false);
   });
 
   it('a live row is neither deleted as expired nor called dead', async () => {

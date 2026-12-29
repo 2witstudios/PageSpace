@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   isHashBlocked: vi.fn(),
   requestFinalize: vi.fn(),
   deleteOriginalUnlessHeld: vi.fn(),
+  isHeldForTakedown: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/services/multipart-uploads', () => mocks.rows);
@@ -29,13 +30,13 @@ vi.mock('../../cache/upload-store', () => ({ UploadStore: class { constructor() 
 vi.mock('../../s3-client', () => ({ createS3Client: vi.fn(), getS3Bucket: vi.fn() }));
 vi.mock('../../server', () => ({}));
 vi.mock('../../services/processing-pipeline', () => ({ detectContentType: mocks.detectContentType, isAllowedContentType: mocks.isAllowedContentType }));
-vi.mock('../../services/takedown-guard', () => ({ deleteOriginalUnlessHeld: mocks.deleteOriginalUnlessHeld }));
+vi.mock('../../services/takedown-guard', () => ({ deleteOriginalUnlessHeld: mocks.deleteOriginalUnlessHeld, isHeldForTakedown: mocks.isHeldForTakedown }));
 vi.mock('../../services/upload-finalize-client', () => ({ requestFinalize: mocks.requestFinalize }));
 
 import { removeUnownedCopies, requeueSilentUploads, verifyLargeUpload } from '../verify-large-upload';
 
 const PROOF = 'c'.repeat(64);
-const UPLOAD = { id: 'up1', userId: 'u1', fileSize: 500, status: 'verifying', proof: PROOF, contentHash: null, detectedMimeType: null };
+const UPLOAD = { id: 'up1', userId: 'u1', fileSize: 500, target: { type: 'drive', driveId: 'd1' }, resultId: null, status: 'verifying', proof: PROOF, contentHash: null, detectedMimeType: null };
 const enqueue = vi.fn();
 const verify = () => verifyLargeUpload({ uploadId: 'up1' }, enqueue);
 
@@ -50,6 +51,8 @@ beforeEach(() => {
   mocks.detectContentType.mockResolvedValue({ label: 'mp4', mimeType: 'video/mp4' });
   mocks.isAllowedContentType.mockReturnValue(true);
   mocks.isHashBlocked.mockResolvedValue(false);
+  mocks.isHeldForTakedown.mockResolvedValue(false);
+  mocks.deleteOriginalUnlessHeld.mockResolvedValue(true);
   mocks.requestFinalize.mockResolvedValue({ outcome: 'done', pageId: 'page-1' });
 });
 
@@ -68,6 +71,21 @@ describe('verifyLargeUpload', () => {
     await verify();
     expect(mocks.store.inspect).not.toHaveBeenCalled();
     expect(mocks.requestFinalize).not.toHaveBeenCalled();
+  });
+
+  it('queues the page again when an earlier attempt finalized it but could not', async () => {
+    enqueue.mockRejectedValueOnce(new Error('queue is down'));
+    await expect(verify()).rejects.toThrow('queue is down');
+
+    const done = { ...UPLOAD, status: 'done', resultId: 'page-1', contentHash: HASH, detectedMimeType: 'video/mp4' };
+    mocks.rows.findMultipartUpload.mockResolvedValue(done);
+    await verify();
+    expect(enqueue).toHaveBeenLastCalledWith({ pageId: 'page-1', contentHash: HASH, verified: { size: 500, mimeType: 'video/mp4' } });
+    expect(mocks.requestFinalize).toHaveBeenCalledTimes(1);
+
+    mocks.rows.findMultipartUpload.mockResolvedValue({ ...done, target: { type: 'conversation', conversationId: 'c' }, resultId: HASH });
+    await verify();
+    expect(enqueue).toHaveBeenCalledTimes(2);
   });
 
   it('does not read the file again on a retry', async () => {
@@ -137,6 +155,15 @@ describe('verifyLargeUpload', () => {
       expect(enqueue).not.toHaveBeenCalled();
       await mocks.rows.removeUnownedCopy.mock.calls[0][2]();
       expect(mocks.deleteOriginalUnlessHeld).toHaveBeenCalledWith(HASH);
+    });
+
+    it('goes on looking for what storage did not remove, but leaves what a takedown holds', async () => {
+      await verify();
+      const remove = mocks.rows.removeUnownedCopy.mock.calls[0][2];
+      mocks.deleteOriginalUnlessHeld.mockResolvedValue(false);
+      await expect(remove()).rejects.toThrow('Storage did not remove the copy');
+      mocks.isHeldForTakedown.mockResolvedValue(true);
+      await expect(remove()).resolves.toBeUndefined();
     });
   });
 

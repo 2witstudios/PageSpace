@@ -1,5 +1,5 @@
 import { DeleteObjectsCommand, ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { deleteExpiredMultipartUpload, listExpiredMultipartUploads, liveUploadIds } from '@pagespace/lib/services/multipart-uploads';
+import { claimExpiredMultipartUpload, deleteExpiredMultipartUpload, listExpiredMultipartUploads, liveUploadIds } from '@pagespace/lib/services/multipart-uploads';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
 import { abortStorageUpload, listUnfinishedStorageUploads } from './multipart-storage';
@@ -56,6 +56,7 @@ export async function sweepAbandonedMultipartUploads(now: Date = new Date()): Pr
 
   for (const upload of await listExpiredMultipartUploads(now, MAX_EXPIRED_PER_RUN)) {
     await attempt(async () => {
+      if (!(await claimExpiredMultipartUpload(upload.id, now))) return false;
       const key = buildUploadStagingKey(upload.id);
       if (upload.storageUploadId) await abortStorageUpload(key, upload.storageUploadId);
       await deleteStoredObject(key);
