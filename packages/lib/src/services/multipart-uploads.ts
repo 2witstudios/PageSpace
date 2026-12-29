@@ -5,7 +5,7 @@
  */
 
 import { db } from '@pagespace/db/db';
-import { and, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from '@pagespace/db/operators';
+import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives } from '@pagespace/db/schema/core';
 import { files, pendingUploads, type PendingUploadTarget } from '@pagespace/db/schema/storage';
@@ -179,20 +179,76 @@ export async function touchMultipartUpload(upload: MultipartUpload, now: Date = 
 }
 
 /** uploading → verifying. False when it was cancelled, or had already moved on. */
-export async function markMultipartVerifying(id: string, now: Date = new Date()): Promise<boolean> {
+export async function markMultipartVerifying(id: string, proof: string, now: Date = new Date()): Promise<boolean> {
   const moved = await db.update(pendingUploads)
-    .set({ status: 'verifying', heartbeatAt: now, expiresAt: new Date(now.getTime() + MULTIPART_VERIFY_MS) })
+    .set({ status: 'verifying', proof, heartbeatAt: now, expiresAt: new Date(now.getTime() + MULTIPART_VERIFY_MS) })
     .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'uploading')));
   return (moved.rowCount ?? 0) > 0;
 }
 
+/** Holds a hash until the transaction ends, so its bytes aren't removed while another upload starts to rely on them. */
+const lockContent = (tx: DrizzleTx, contentHash: string) =>
+  tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`unowned-copy:${contentHash}`}, 0))`);
+
 /** Remember what one read of the file told, so a retry doesn't read it again. */
 export async function recordVerifiedContent(id: string, content: { contentHash: string; detectedMimeType: string }): Promise<void> {
-  await db.update(pendingUploads).set(content).where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+  await db.transaction(async (tx) => {
+    await lockContent(tx, content.contentHash);
+    await tx.update(pendingUploads).set(content).where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+  });
 }
 
+/** Before putting an upload's bytes where none were. False when the upload was cancelled, and they must not go there. */
+export async function markUnownedCopy(id: string): Promise<boolean> {
+  const marked = await db.update(pendingUploads).set({ unownedCopy: true })
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+  return (marked.rowCount ?? 0) > 0;
+}
+
+/**
+ * Remove the copy an upload made that came to nothing, unless a `files` row owns
+ * the bytes by now, or another upload of the same file is being checked: that
+ * one takes over the duty. Throws, leaving the mark, when `remove` fails.
+ *
+ * `placed`: the caller made the copy itself, which counts when the row is gone.
+ */
+export async function removeUnownedCopy(
+  id: string,
+  contentHash: string,
+  remove: () => Promise<unknown>,
+  placed = false,
+  now: Date = new Date(),
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockContent(tx, contentHash);
+    const [own] = await tx.select({ unownedCopy: pendingUploads.unownedCopy }).from(pendingUploads).where(eq(pendingUploads.id, id));
+    if (!(own?.unownedCopy ?? placed)) return;
+    // First, as it waits for a finalization in progress: once that is over, its `files` row can be seen.
+    const others = await tx.update(pendingUploads).set({ unownedCopy: true }).where(and(
+      ne(pendingUploads.id, id),
+      eq(pendingUploads.contentHash, contentHash),
+      eq(pendingUploads.status, 'verifying'),
+      gt(pendingUploads.expiresAt, now),
+    ));
+    const [owned] = await tx.select({ id: files.id }).from(files).where(eq(files.id, contentHash)).limit(1);
+    if (!others.rowCount && !owned) await remove();
+    await tx.update(pendingUploads).set({ unownedCopy: false }).where(eq(pendingUploads.id, id));
+  });
+}
+
+/** Copies left by uploads that failed, were cancelled or expired, and that no worker has been heard from about since `silentSince`. */
+export async function listUnownedCopies(silentSince: Date, now: Date = new Date()): Promise<Array<{ id: string; contentHash: string }>> {
+  const rows = await db.select({ id: pendingUploads.id, contentHash: pendingUploads.contentHash }).from(pendingUploads).where(and(
+    eq(pendingUploads.unownedCopy, true),
+    or(ne(pendingUploads.status, 'verifying'), lte(pendingUploads.expiresAt, now)),
+    or(isNull(pendingUploads.heartbeatAt), lt(pendingUploads.heartbeatAt, silentSince)),
+  )).limit(100);
+  return rows.flatMap(({ id, contentHash }) => (contentHash ? [{ id, contentHash }] : []));
+}
+
+/** Also after a cancel: while a worker is still copying, its copy must not be looked for. */
 export async function beatMultipartVerification(id: string, now: Date = new Date()): Promise<void> {
-  await db.update(pendingUploads).set({ heartbeatAt: now }).where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+  await db.update(pendingUploads).set({ heartbeatAt: now }).where(eq(pendingUploads.id, id));
 }
 
 /** verifying → failed, with what to tell the uploader. */
@@ -205,7 +261,7 @@ export async function failMultipartUpload(id: string, error: string, now: Date =
 /** verifying → done, in the transaction that creates the result. */
 export async function completeMultipartUploadInTx(tx: DrizzleTx, id: string, resultId: string, now: Date = new Date()): Promise<void> {
   await tx.update(pendingUploads)
-    .set({ status: 'done', resultId, expiresAt: new Date(now.getTime() + MULTIPART_OUTCOME_MS) })
+    .set({ status: 'done', resultId, unownedCopy: false, expiresAt: new Date(now.getTime() + MULTIPART_OUTCOME_MS) })
     .where(eq(pendingUploads.id, id));
 }
 
@@ -227,10 +283,10 @@ export async function cancelMultipartUpload(id: string, userId: string, now: Dat
   });
 }
 
-/** Expired multipart uploads: their bytes have to go before their rows. */
+/** Expired multipart uploads: their bytes have to go before their rows. One with an unowned copy waits for the processor. */
 export async function listExpiredMultipartUploads(now: Date, limit: number): Promise<MultipartUpload[]> {
   const rows = await db.select().from(pendingUploads)
-    .where(and(isNotNull(pendingUploads.target), lt(pendingUploads.expiresAt, now)))
+    .where(and(isNotNull(pendingUploads.target), lt(pendingUploads.expiresAt, now), eq(pendingUploads.unownedCopy, false)))
     .orderBy(pendingUploads.expiresAt)
     .limit(limit);
   return rows.flatMap((row) => asMultipart(row) ?? []);
@@ -238,12 +294,13 @@ export async function listExpiredMultipartUploads(now: Date, limit: number): Pro
 
 /** Remove an expired row, unless it came back to life since it was read. */
 export async function deleteExpiredMultipartUpload(id: string, now: Date): Promise<boolean> {
-  const removed = await db.delete(pendingUploads).where(and(eq(pendingUploads.id, id), or(lt(pendingUploads.expiresAt, now), eq(pendingUploads.expiresAt, now))));
+  const removed = await db.delete(pendingUploads).where(and(eq(pendingUploads.id, id), eq(pendingUploads.unownedCopy, false), lte(pendingUploads.expiresAt, now)));
   return (removed.rowCount ?? 0) > 0;
 }
 
+/** Unless it has an unowned copy: then the row stays, for the processor to find it by. */
 export async function deleteMultipartUpload(id: string): Promise<void> {
-  await db.delete(pendingUploads).where(eq(pendingUploads.id, id));
+  await db.delete(pendingUploads).where(and(eq(pendingUploads.id, id), eq(pendingUploads.unownedCopy, false)));
 }
 
 /** Which of these upload ids still have an unexpired row. */

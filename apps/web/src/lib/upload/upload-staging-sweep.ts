@@ -24,7 +24,8 @@ const PREFIXES = ['uploads/staging/', 'uploads/verifying/'] as const;
  * this cap (1,000 pages = 1M objects) only stops a runaway loop.
  */
 const MAX_PAGES_PER_PREFIX = 1000;
-const STAGING_PREFIX = 'uploads/staging/';
+/** Uploads in parts go to the first; the processor's copies above 5 GB go to the second. */
+const UNFINISHED_PREFIXES = ['uploads/staging/', 'files/'] as const;
 /** Expired multipart uploads removed by one run; the next takes the rest. */
 const MAX_EXPIRED_PER_RUN = 500;
 
@@ -36,8 +37,10 @@ const uploadIdOf = (key: string): string => key.split('/')[2] ?? '';
  * readable for a day. Storage bills the parts of an unfinished upload until it is
  * aborted, and only the row knows its ID, so the row goes last.
  *
- * Then the leftovers no row knows of (their user was deleted, or a crash fell
- * between storage and the database), where storage can list them.
+ * Then the leftovers no row knows of, where storage can list them: their user was
+ * deleted, a crash fell between storage and the database, or the processor was
+ * killed while copying a large file to where it is served from. No copy takes
+ * anything near a day, and aborting one never touches a finished object.
  */
 export async function sweepAbandonedMultipartUploads(now: Date = new Date()): Promise<number> {
   let removed = 0;
@@ -60,20 +63,22 @@ export async function sweepAbandonedMultipartUploads(now: Date = new Date()): Pr
     });
   }
 
-  let after: { key: string; storageUploadId: string } | undefined;
-  for (let page = 0; page < MAX_PAGES_PER_PREFIX; page++) {
-    const { uploads, next } = await listUnfinishedStorageUploads(STAGING_PREFIX, after);
-    const old = uploads.filter((upload) => upload.initiatedAt.getTime() < now.getTime() - UPLOAD_STAGING_MAX_AGE_MS);
-    const live = await liveUploadIds(old.map((upload) => uploadIdOf(upload.key)), now);
-    for (const upload of old) {
-      if (live.has(uploadIdOf(upload.key))) continue;
-      await attempt(async () => {
-        await abortStorageUpload(upload.key, upload.storageUploadId);
-        return true;
-      });
+  for (const prefix of UNFINISHED_PREFIXES) {
+    let after: { key: string; storageUploadId: string } | undefined;
+    for (let page = 0; page < MAX_PAGES_PER_PREFIX; page++) {
+      const { uploads, next } = await listUnfinishedStorageUploads(prefix, after);
+      const old = uploads.filter((upload) => upload.initiatedAt.getTime() < now.getTime() - UPLOAD_STAGING_MAX_AGE_MS);
+      const live = await liveUploadIds(old.map((upload) => uploadIdOf(upload.key)), now);
+      for (const upload of old) {
+        if (live.has(uploadIdOf(upload.key))) continue;
+        await attempt(async () => {
+          await abortStorageUpload(upload.key, upload.storageUploadId);
+          return true;
+        });
+      }
+      if (!next) break;
+      after = next;
     }
-    if (!next) break;
-    after = next;
   }
 
   if (failed > 0) throw new Error(`${failed} abandoned uploads were not removed (${removed} were)`);

@@ -6,8 +6,10 @@ ALTER TABLE "pending_uploads" ADD COLUMN "mimeType" text;--> statement-breakpoin
 ALTER TABLE "pending_uploads" ADD COLUMN "scopedTokenId" text;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "payerUserId" text;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "payerOrgId" text;--> statement-breakpoint
+ALTER TABLE "pending_uploads" ADD COLUMN "proof" text;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "contentHash" text;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "detectedMimeType" text;--> statement-breakpoint
+ALTER TABLE "pending_uploads" ADD COLUMN "unownedCopy" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "heartbeatAt" timestamp;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "resultId" text;--> statement-breakpoint
 ALTER TABLE "pending_uploads" ADD COLUMN "error" text;--> statement-breakpoint

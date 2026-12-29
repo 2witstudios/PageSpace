@@ -15,7 +15,7 @@ import { dmConversations } from '@pagespace/db/schema/social';
 import { fileConversations, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import { MIN_PART_BYTES, partLength } from '@pagespace/lib/services/multipart-upload-core';
-import { recordVerifiedContent } from '@pagespace/lib/services/multipart-uploads';
+import { markUnownedCopy, recordVerifiedContent, removeUnownedCopy } from '@pagespace/lib/services/multipart-uploads';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
 const storage = vi.hoisted(() => ({
@@ -59,6 +59,7 @@ import { POST as finalize } from '@/app/api/internal/uploads/finalize/route';
 import { startMultipartUpload } from '../multipart-service';
 
 const SIZE = MIN_PART_BYTES + 100;
+const PROOF = 'c'.repeat(64);
 const key = (jobId: string) => `uploads/staging/${jobId}`;
 const marker = createId().replace(/[^a-f0-9]/g, '').padEnd(24, '0').slice(0, 24);
 let hashes = 0;
@@ -108,7 +109,7 @@ const sendAll = (jobId: string) => {
 async function uploaded(over: Record<string, unknown> = {}): Promise<string> {
   const { jobId } = (await startFile(over)).body;
   sendAll(jobId);
-  expect((await call(finish, { jobId })).status).toBe(202);
+  expect((await call(finish, { jobId, proof: PROOF })).status).toBe(202);
   return jobId;
 }
 const askToFinalize = (uploadId: string, published = true) =>
@@ -133,8 +134,9 @@ describe('a large file into a drive', () => {
     expect(signed.body.received).toEqual([]);
     sendAll(jobId);
 
-    expect(await call(finish, { jobId })).toEqual({ status: 202, body: { status: 'verifying' } });
+    expect(await call(finish, { jobId, proof: PROOF })).toEqual({ status: 202, body: { status: 'verifying' } });
     expect(requestUploadVerification).toHaveBeenCalledTimes(1);
+    expect((await db.select().from(pendingUploads).where(eq(pendingUploads.id, jobId)))[0].proof).toBe(PROOF);
     expect(await statusOf(jobId)).toEqual({ status: 202, body: { status: 'verifying' } });
     expect(await pagesIn(driveId)).toHaveLength(1);
 
@@ -153,10 +155,10 @@ describe('a large file into a drive', () => {
 
   it('a finish or finalize that is repeated changes nothing', async () => {
     const jobId = await uploaded();
-    expect((await call(finish, { jobId })).status).toBe(202);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(202);
     const first = await check(jobId);
     expect(await Promise.all([askToFinalize(jobId), askToFinalize(jobId)])).toEqual([first, first]);
-    expect((await call(finish, { jobId })).body.status).toBe('done');
+    expect((await call(finish, { jobId, proof: PROOF })).body.status).toBe('done');
     expect((await call(cancel, { jobId })).status).toBe(409);
     expect(await pagesIn(driveId)).toHaveLength(1);
     expect(await usedBytes(owner)).toBe(SIZE);
@@ -171,20 +173,27 @@ describe('a large file into a drive', () => {
     expect(await usedBytes(owner)).toBe(SIZE);
   });
 
+  it('cannot be finished without a proof of its bytes', async () => {
+    const { jobId } = (await startFile()).body;
+    sendAll(jobId);
+    expect((await call(finish, { jobId })).status).toBe(400);
+    expect((await call(finish, { jobId, proof: 'short' })).status).toBe(400);
+  });
+
   it('names the parts that are missing or short, and goes on once they arrive', async () => {
     const { jobId } = (await startFile()).body;
     storage.open.get(key(jobId))?.parts.set(1, 5);
-    expect(await call(finish, { jobId })).toMatchObject({ status: 409, body: { missingParts: [1, 2] } });
+    expect(await call(finish, { jobId, proof: PROOF })).toMatchObject({ status: 409, body: { missingParts: [1, 2] } });
     sendAll(jobId);
-    expect((await call(finish, { jobId })).status).toBe(202);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(202);
   });
 
   it('finishes when storage had joined the parts for a request whose answer was lost', async () => {
     const { jobId } = (await startFile()).body;
     storage.open.delete(key(jobId));
-    expect((await call(finish, { jobId })).status).toBe(409);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(409);
     storage.objects.set(key(jobId), SIZE);
-    expect((await call(finish, { jobId })).status).toBe(202);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(202);
   });
 
   it('is still being checked when the processor could not be told', async () => {
@@ -217,7 +226,7 @@ describe('who may do what', () => {
     const { jobId } = (await startFile()).body;
     signIn(await person());
     expect((await call(parts, { jobId, partNumbers: [1] })).status).toBe(404);
-    expect((await call(finish, { jobId })).status).toBe(404);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(404);
     expect((await call(cancel, { jobId })).status).toBe(404);
     expect((await statusOf(jobId)).status).toBe(404);
     expect(storage.open.has(key(jobId))).toBe(true);
@@ -240,7 +249,7 @@ describe('who may do what', () => {
     sendAll(unfinished);
     await db.delete(driveMembers).where(eq(driveMembers.id, membership.id));
 
-    expect((await call(finish, { jobId: unfinished })).status).toBe(403);
+    expect((await call(finish, { jobId: unfinished, proof: PROOF })).status).toBe(403);
     expect((await check(checked)).body.outcome).toBe('refused');
     expect((await statusOf(checked)).body).toMatchObject({ status: 'failed', error: expect.stringContaining('permission') });
     expect(await pagesIn(driveId)).toHaveLength(0);
@@ -300,7 +309,7 @@ describe('cancelling', () => {
     expect((await call(cancel, { jobId })).status).toBe(200);
     expect(storage.open.has(key(jobId))).toBe(false);
     expect(await db.select().from(pendingUploads).where(eq(pendingUploads.id, jobId))).toHaveLength(0);
-    expect((await call(finish, { jobId })).status).toBe(404);
+    expect((await call(finish, { jobId, proof: PROOF })).status).toBe(404);
     expect((await call(cancel, { jobId })).status).toBe(404);
   });
 
@@ -313,6 +322,19 @@ describe('cancelling', () => {
   });
 });
 
+it('cancelled after its bytes were published, its row stays until the processor has removed them', async () => {
+  const jobId = await uploaded();
+  const hash = newHash();
+  await recordVerifiedContent(jobId, { contentHash: hash, detectedMimeType: 'video/mp4' });
+  await markUnownedCopy(jobId);
+  expect((await call(cancel, { jobId })).status).toBe(200);
+  expect((await statusOf(jobId)).status).toBe(404);
+
+  const remove = vi.fn();
+  await removeUnownedCopy(jobId, hash, remove);
+  expect(remove).toHaveBeenCalledTimes(1);
+});
+
 it('a DM attachment is linked to its conversation, with the type found in its bytes', async () => {
   const other = await person();
   const [participant1Id, participant2Id] = [owner, other].sort();
@@ -323,7 +345,7 @@ it('a DM attachment is linked to its conversation, with the type found in its by
   });
   const jobId = started.body.jobId as string;
   sendAll(jobId);
-  await call(finish, { jobId });
+  await call(finish, { jobId, proof: PROOF });
   const hash = newHash();
 
   expect((await check(jobId, hash)).body).toEqual({ outcome: 'done', pageId: null });

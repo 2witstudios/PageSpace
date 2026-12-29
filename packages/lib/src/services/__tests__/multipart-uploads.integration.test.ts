@@ -3,15 +3,16 @@
  * two uploads started at once can't both take the last slot or the last space, and that each
  * step moves a row on once.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { organizations } from '@pagespace/db/schema/organizations';
-import { pendingUploads } from '@pagespace/db/schema/storage';
+import { files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
 import {
+  beatMultipartVerification,
   cancelMultipartUpload,
   claimSilentVerifications,
   completeMultipartUploadInTx,
@@ -19,15 +20,19 @@ import {
   failMultipartUpload,
   findMultipartUpload,
   listExpiredMultipartUploads,
+  listUnownedCopies,
   liveUploadIds,
   markMultipartVerifying,
+  markUnownedCopy,
   recordVerifiedContent,
+  removeUnownedCopy,
   reserveMultipartUpload,
   reservedUploadBytes,
   touchMultipartUpload,
 } from '../multipart-uploads';
 import { pendingUploadsRepository } from '../pending-uploads';
 
+const PROOF = 'c'.repeat(64);
 const HOUR = 60 * 60 * 1000;
 let userIds: string[] = [];
 let userId: string;
@@ -113,7 +118,7 @@ describe('reserving', () => {
   it('a file being checked keeps its space but frees its slot, for small uploads too', async () => {
     const upload = await started({ maxConcurrentUploads: 1 });
     expect((await reserve({ maxConcurrentUploads: 1 })).ok).toBe(false);
-    await markMultipartVerifying(upload.id);
+    await markMultipartVerifying(upload.id, PROOF);
 
     expect(await reservedUploadBytes({ kind: 'user', userId })).toBe(100);
     expect(await pendingUploadsRepository.reserveIfUnderLimit({ id: createId(), userId, fileSize: 1, maxConcurrentUploads: 1, now: new Date() })).toBe(true);
@@ -144,13 +149,13 @@ describe('the steps', () => {
 
   it('only the first of two finishes moves it on, and no part can be added after', async () => {
     const upload = await started();
-    expect((await Promise.all([markMultipartVerifying(upload.id), markMultipartVerifying(upload.id)])).sort()).toEqual([false, true]);
+    expect((await Promise.all([markMultipartVerifying(upload.id, PROOF), markMultipartVerifying(upload.id, PROOF)])).sort()).toEqual([false, true]);
     expect(await touchMultipartUpload(upload)).toBe(false);
   });
 
   it('keeps its first outcome', async () => {
     const upload = await started();
-    await markMultipartVerifying(upload.id);
+    await markMultipartVerifying(upload.id, PROOF);
     await recordVerifiedContent(upload.id, { contentHash: 'a'.repeat(64), detectedMimeType: 'video/mp4' });
     await db.transaction((tx) => completeMultipartUploadInTx(tx, upload.id, 'page-1'));
 
@@ -166,7 +171,7 @@ describe('the steps', () => {
 
     expect((await cancelMultipartUpload(upload.id, userId)).cancelled).toBe(true);
     expect(await findMultipartUpload(upload.id)).toBeNull();
-    expect(await markMultipartVerifying(upload.id)).toBe(false);
+    expect(await markMultipartVerifying(upload.id, PROOF)).toBe(false);
     expect(await reservedUploadBytes({ kind: 'user', userId })).toBe(0);
     expect((await listExpiredMultipartUploads(new Date(Date.now() + 1), 1000)).map((u) => u.id)).toContain(upload.id);
   });
@@ -175,14 +180,14 @@ describe('the steps', () => {
 describe('looking after them', () => {
   it('a check nobody works on is claimed by one process only', async () => {
     const upload = await started();
-    await markMultipartVerifying(upload.id, new Date(Date.now() - HOUR));
+    await markMultipartVerifying(upload.id, PROOF, new Date(Date.now() - HOUR));
     const claims = await Promise.all(Array.from({ length: 4 }, () => claimSilentVerifications(new Date(Date.now() - HOUR / 2))));
     expect(claims.flat().filter((id) => id === upload.id)).toHaveLength(1);
   });
 
   it('a check with a recent heartbeat is left alone', async () => {
     const upload = await started();
-    await markMultipartVerifying(upload.id);
+    await markMultipartVerifying(upload.id, PROOF);
     expect(await claimSilentVerifications(new Date(Date.now() - HOUR))).not.toContain(upload.id);
   });
 
@@ -199,5 +204,101 @@ describe('looking after them', () => {
     const upload = await started();
     expect(await deleteExpiredMultipartUpload(upload.id, new Date())).toBe(false);
     expect(await liveUploadIds([upload.id, 'unknown'])).toEqual(new Set([upload.id]));
+  });
+});
+
+describe('a copy that nothing owns', () => {
+  let hash: string;
+  beforeEach(() => { hash = createId().replace(/[^a-f0-9]/g, '').padEnd(64, '0'); });
+  afterEach(() => db.delete(files).where(eq(files.id, hash)));
+
+  /** An upload being checked, whose job last gave a sign of life an hour ago. */
+  async function checking() {
+    const upload = await started({ maxConcurrentUploads: 50 });
+    await markMultipartVerifying(upload.id, PROOF, new Date(Date.now() - HOUR));
+    await recordVerifiedContent(upload.id, { contentHash: hash, detectedMimeType: 'video/mp4' });
+    return upload.id;
+  }
+  const waiting = async () => (await listUnownedCopies(new Date(Date.now() - HOUR / 2))).map((copy) => copy.id);
+
+  it.each([
+    ['is refused', (id: string) => failMultipartUpload(id, 'no space')],
+    ['is cancelled', (id: string) => cancelMultipartUpload(id, userId)],
+    ['expires', (id: string) => db.update(pendingUploads).set({ expiresAt: new Date(Date.now() - HOUR) }).where(eq(pendingUploads.id, id))],
+  ])('is found and removed when its upload %s, and only then can the row go', async (_how, end) => {
+    const id = await checking();
+    expect(await markUnownedCopy(id)).toBe(true);
+    expect(await waiting()).not.toContain(id);
+    await end(id);
+    expect(await waiting()).toContain(id);
+
+    const later = new Date(Date.now() + 48 * HOUR);
+    expect((await listExpiredMultipartUploads(later, 1000)).map((u) => u.id)).not.toContain(id);
+    expect(await deleteExpiredMultipartUpload(id, later)).toBe(false);
+
+    await expect(removeUnownedCopy(id, hash, () => Promise.reject(new Error('storage is down')))).rejects.toThrow('storage is down');
+    expect(await waiting()).toContain(id);
+
+    const remove = vi.fn();
+    await removeUnownedCopy(id, hash, remove);
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(await deleteExpiredMultipartUpload(id, later)).toBe(true);
+  });
+
+  it('is left to its job while that is still at work', async () => {
+    const id = await checking();
+    await markUnownedCopy(id);
+    await cancelMultipartUpload(id, userId);
+    await beatMultipartVerification(id);
+    expect(await waiting()).not.toContain(id);
+  });
+
+  it('is not made for an upload that was cancelled', async () => {
+    const id = await checking();
+    await cancelMultipartUpload(id, userId);
+    expect(await markUnownedCopy(id)).toBe(false);
+  });
+
+  it('stays when bytes were stored before, or a file owns them by now', async () => {
+    const remove = vi.fn();
+    const before = await checking();
+    await failMultipartUpload(before, 'no');
+    await removeUnownedCopy(before, hash, remove);
+
+    const id = await checking();
+    await markUnownedCopy(id);
+    await failMultipartUpload(id, 'no');
+    await db.insert(files).values({ id: hash, sizeBytes: 1, createdBy: userId });
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('passes to another upload of the same file, which removes it if it fails too', async () => {
+    const [first, second] = [await checking(), await checking()];
+    await markUnownedCopy(first);
+    await cancelMultipartUpload(first, userId);
+    const remove = vi.fn();
+    await removeUnownedCopy(first, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+
+    await failMultipartUpload(second, 'no');
+    await removeUnownedCopy(second, hash, remove);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('of an upload whose row is gone is removed by the job that made it', async () => {
+    const remove = vi.fn();
+    await removeUnownedCopy('gone', hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+    await removeUnownedCopy('gone', hash, remove, true);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('is owned once its upload is done', async () => {
+    const id = await checking();
+    await markUnownedCopy(id);
+    await db.transaction((tx) => completeMultipartUploadInTx(tx, id, 'page-1'));
+    expect((await row(id)).unownedCopy).toBe(false);
   });
 });

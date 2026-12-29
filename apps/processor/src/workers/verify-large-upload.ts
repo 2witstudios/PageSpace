@@ -1,14 +1,15 @@
-import { db } from '@pagespace/db/db';
-import { eq } from '@pagespace/db/operators';
-import { files } from '@pagespace/db/schema/storage';
 import { isHashBlocked } from '@pagespace/lib/content-safety/blocklist';
 import { loggers } from '@pagespace/lib/logging/logger-config';
+import { planParts } from '@pagespace/lib/services/multipart-upload-core';
 import {
   beatMultipartVerification,
   claimSilentVerifications,
   failMultipartUpload,
   findMultipartUpload,
+  listUnownedCopies,
+  markUnownedCopy,
   recordVerifiedContent,
+  removeUnownedCopy,
 } from '@pagespace/lib/services/multipart-uploads';
 import { UploadStore } from '../cache/upload-store';
 import { createS3Client, getS3Bucket } from '../s3-client';
@@ -28,7 +29,7 @@ const uploads = (): UploadStore => (store ??= new UploadStore(createS3Client(), 
 /**
  * Check a large upload whose parts have been joined, and publish it.
  *
- *   hash and type of the staged bytes → blocklist → copy to the served key
+ *   hash, proof and type of the staged bytes → blocklist → copy to the served key
  *   → the web app creates the page or attachment → drop the staged copy
  *
  * The staged object can't change while this runs: its part URLs died when the
@@ -49,9 +50,14 @@ export async function verifyLargeUpload(
   try {
     let { contentHash, detectedMimeType } = upload;
     if (!contentHash || !detectedMimeType) {
-      const stored = await uploads().inspect(uploadId);
+      const stored = await uploads().inspect(uploadId, planParts(upload.fileSize).partSize);
       if (!stored) return await failIfStillWanted(uploadId);
       if (stored.size !== upload.fileSize) return await refuse(uploadId, 'The uploaded file is incomplete. Please upload it again.');
+      // Bytes the uploader never had: a part filled from another object in storage. Or they were damaged on the way.
+      if (stored.proof !== upload.proof) {
+        loggers.security.warn('Large upload refused: its bytes are not the ones the uploader has', { uploadId, userId: upload.userId });
+        return await refuse(uploadId, 'The file that arrived is not the one that was sent. Please upload it again.');
+      }
       const detected = await detectContentType(stored.sample);
       if (!isAllowedContentType(detected)) {
         loggers.security.warn('Large upload refused: disallowed content type', { uploadId, label: detected.label });
@@ -65,14 +71,17 @@ export async function verifyLargeUpload(
     if (await isHashBlocked(contentHash)) {
       // The web app records the attempt and tells the uploader.
       await requestFinalize({ uploadId, userId: upload.userId, published: false });
+      await dropCopy(uploadId, contentHash);
       return await discardStaged(uploadId);
     }
 
-    const alreadyStored = await contentStore.originalExists(contentHash);
+    // Written down first: this job may never get to remove what it is about to copy.
+    const placing = !(await contentStore.originalExists(contentHash));
+    if (placing && !(await markUnownedCopy(uploadId))) return;
     if (!(await uploads().publish(uploadId, contentHash, upload.fileSize))) return await failIfStillWanted(uploadId);
 
     const answer = await requestFinalize({ uploadId, userId: upload.userId, published: true });
-    if (answer.outcome !== 'done' && !alreadyStored) await removeUnowned(contentHash);
+    if (answer.outcome !== 'done') await dropCopy(uploadId, contentHash, placing);
     await discardStaged(uploadId);
 
     if (answer.outcome === 'done' && answer.pageId) {
@@ -106,10 +115,20 @@ async function discardStaged(uploadId: string): Promise<void> {
   });
 }
 
-/** Bytes this job published for an upload that was then refused, unless another upload of the same file owns them by now. */
-async function removeUnowned(contentHash: string): Promise<void> {
-  const [owned] = await db.select({ id: files.id }).from(files).where(eq(files.id, contentHash)).limit(1);
-  if (!owned) await deleteOriginalUnlessHeld(contentHash);
+/** Bytes published for an upload that was then refused, unless something else needs them by now. */
+const dropCopy = (uploadId: string, contentHash: string, placed = false): Promise<void> =>
+  removeUnownedCopy(uploadId, contentHash, () => deleteOriginalUnlessHeld(contentHash), placed);
+
+/**
+ * Remove what uploads published before they were refused, cancelled or expired,
+ * and that their own job did not get to remove.
+ */
+export async function removeUnownedCopies(now: Date = new Date()): Promise<void> {
+  for (const { id, contentHash } of await listUnownedCopies(new Date(now.getTime() - SILENT_MS), now)) {
+    await dropCopy(id, contentHash).catch((error: unknown) => {
+      loggers.processor.warn('Could not remove the copy of a failed upload; trying again in a minute', { uploadId: id, error: error instanceof Error ? error.message : String(error) });
+    });
+  }
 }
 
 /**

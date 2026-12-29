@@ -44,6 +44,7 @@ const mockRequeueSilentUploads = vi.fn().mockResolvedValue(undefined);
 vi.mock('../verify-large-upload', () => ({
   verifyLargeUpload: (...args: unknown[]) => mockVerifyLargeUpload(...args),
   requeueSilentUploads: (...args: unknown[]) => mockRequeueSilentUploads(...args),
+  removeUnownedCopies: vi.fn(),
 }));
 
 // Mock SIEM delivery worker (dynamically imported by queue-manager)

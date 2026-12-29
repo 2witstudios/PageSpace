@@ -162,7 +162,18 @@ describe('sweepAbandonedMultipartUploads', () => {
 
     expect(await sweepAbandonedMultipartUploads(NOW)).toBe(2);
 
-    expect(storage.listUnfinishedStorageUploads).toHaveBeenLastCalledWith('uploads/staging/', next);
+    expect(storage.listUnfinishedStorageUploads).toHaveBeenNthCalledWith(2, 'uploads/staging/', next);
     expect(storage.abortStorageUpload.mock.calls.map(([, id]) => id)).toEqual(['s3-orphan-1', 's3-orphan-2']);
+  });
+
+  it('aborts a copy to the served key that was cut off, once it is a day old', async () => {
+    const served = `files/${'a'.repeat(64)}/original`;
+    storage.listUnfinishedStorageUploads.mockImplementation(async (prefix: string) => ({
+      uploads: prefix === 'files/' ? [{ key: served, storageUploadId: 'cut-off', initiatedAt: old }, { key: served, storageUploadId: 'copying', initiatedAt: fresh }] : [],
+      next: null,
+    }));
+    expect(await sweepAbandonedMultipartUploads(NOW)).toBe(1);
+    expect(storage.abortStorageUpload.mock.calls).toEqual([[served, 'cut-off']]);
+    expect(deleteStoredObject).not.toHaveBeenCalled();
   });
 });

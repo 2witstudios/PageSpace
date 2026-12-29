@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { S3Client } from '@aws-sdk/client-s3';
 import { UploadStore } from '../upload-store';
@@ -26,12 +26,20 @@ describe('inspect', () => {
   it('hashes the staged object and counts its bytes', async () => {
     const bytes = Buffer.from('the whole file, in chunks');
     const { store, sent } = storeWith({ GetObject: () => ({ Body: (async function* () { yield bytes.subarray(0, 5); yield bytes.subarray(5); })() }) });
-    expect(await store.inspect('up1')).toMatchObject({ contentHash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
+    expect(await store.inspect('up1', 10)).toMatchObject({ contentHash: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
     expect(sent[0].input).toEqual({ Bucket: 'bucket', Key: 'uploads/staging/up1' });
   });
 
+  it.each([[25, 7], [30, 10], [9, 9], [10, 3]])('works out the proof of the parts, however %i bytes arrive (%i at a time)', async (length, chunk) => {
+    const bytes = randomBytes(length);
+    const { store } = storeWith({ GetObject: () => ({ Body: (async function* () { for (let i = 0; i < length; i += chunk) yield bytes.subarray(i, i + chunk); })() }) });
+    const sha = (...parts: Array<string | Buffer>) => parts.reduce((hash, part) => hash.update(part), createHash('sha256')).digest('hex');
+    const digests = [0, 10, 20].filter((from) => from < length).map((from) => sha('up1', bytes.subarray(from, from + 10)));
+    expect((await store.inspect('up1', 10))?.proof).toBe(sha(digests.join('')));
+  });
+
   it('is null when there is no staged object', async () => {
-    expect(await storeWith({ GetObject: missing }).store.inspect('up1')).toBeNull();
+    expect(await storeWith({ GetObject: missing }).store.inspect('up1', 10)).toBeNull();
   });
 
   it('gives up on a download that stops sending', async () => {
@@ -43,7 +51,7 @@ describe('inspect', () => {
         })(),
       }),
     });
-    await expect(store.inspect('up1')).rejects.toThrow('Storage stopped sending the file');
+    await expect(store.inspect('up1', 10)).rejects.toThrow('Storage stopped sending the file');
   });
 });
 
