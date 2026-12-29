@@ -6,6 +6,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { getUserDrivePermissions } from '@pagespace/lib/permissions/permissions';
 import { getAppDriveAccessLevel } from '@pagespace/lib/permissions/app-permissions';
 import { chargeStorageForStore, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
+import { recordPublishing } from '@pagespace/lib/services/multipart-uploads';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
 import { buildS3Key } from '@pagespace/lib/services/upload-validation';
@@ -131,6 +132,7 @@ export async function POST(request: Request) {
   const VERIFY_FAILED = { error: 'Uploaded file failed integrity verification' };
   const logContext = { userId, driveId, jobId, contentHash };
   try {
+    await recordPublishing({ id: jobId, userId, fileSize, contentHash });
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: fileSize, servedKey: s3Key });
     if (promoted.status === 'mismatch') {
       loggers.security.warn('Upload verify: staged bytes do not match the declared hash', logContext);

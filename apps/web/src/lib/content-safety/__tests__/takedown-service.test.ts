@@ -285,6 +285,25 @@ describe('avatar takedown preservation', () => {
 });
 
 describe('avatar takedown verification', () => {
+  const deleteDetail = (id: string) => (cases.get(id)!.steps as ContentCaseStep[]).find((step) => step.step === 'delete_avatar')?.detail;
+
+  it('records it when storage may still keep the deleted avatar', async () => {
+    mocks.listAvatars.mockRejectedValueOnce(new Error('storage is down'));
+
+    const result = await executeTakedown({ action: 'avatar', userId: 'user-1', category: 'csam', reason: 'r' }, 'admin-1');
+
+    expect(result.status).toBe('actioned');
+    expect(deleteDetail(result.caseId!)).toMatch(/^processor_deleted kept_by_storage /);
+  });
+
+  it('records that copies deleted before the case ran are not covered by it', async () => {
+    mocks.listAvatars.mockResolvedValue({ Versions: [{ Key: 'avatars/user-1/avatar.gif', VersionId: 'v1', IsLatest: false }] });
+
+    const result = await executeTakedown({ action: 'avatar', userId: 'user-1', category: 'csam', reason: 'r' }, 'admin-1');
+
+    expect(deleteDetail(result.caseId!)).toMatch(/^processor_deleted earlier_copies_not_covered=1 /);
+  });
+
   it('does not call the case done while avatar objects are still in storage', async () => {
     mocks.listAvatars.mockResolvedValue({ Contents: [{ Key: 'avatars/user-1/avatar.png' }] });
 

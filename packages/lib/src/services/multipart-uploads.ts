@@ -17,7 +17,7 @@ import {
   fitsBesideReservations,
   multipartExpiresAt,
 } from './multipart-upload-core';
-import { canStartUpload } from './pending-uploads-core';
+import { canStartUpload, pendingUploadExpiresAt } from './pending-uploads-core';
 import type { DrizzleTx } from './storage-repository';
 import { buildS3Key } from './upload-validation';
 
@@ -237,10 +237,25 @@ export async function markUnownedCopy(id: string, contentHash: string): Promise<
   return (marked.rowCount ?? 0) > 0;
 }
 
+/** Notes on a single-PUT upload's row which file it is publishing. */
+export async function recordPublishing(
+  upload: { id: string; userId: string; fileSize: number; contentHash: string },
+  now: Date = new Date(),
+): Promise<void> {
+  const { contentHash } = upload;
+  const expiresAt = pendingUploadExpiresAt(now.getTime());
+  await db.transaction(async (tx) => {
+    await lockContent(tx, contentHash);
+    await tx.insert(pendingUploads).values({ ...upload, expiresAt })
+      .onConflictDoUpdate({ target: pendingUploads.id, set: { contentHash, expiresAt } });
+  });
+}
+
 /**
  * Remove the copy an upload made that came to nothing, unless something needs
  * the bytes by now, or another upload of the same file is being checked: that
- * one takes over the duty. Throws, leaving the mark, when `remove` fails. The
+ * one takes over the duty. The mark stays, for a later try, while a single-PUT
+ * upload publishes the file, and when `remove` fails, which throws. The
  * row may be gone with its user; then only what else needs the bytes counts.
  */
 export async function removeUnownedCopy(
@@ -261,8 +276,17 @@ export async function removeUnownedCopy(
       eq(pendingUploads.status, 'verifying'),
       gt(pendingUploads.expiresAt, now),
     ));
+    // Before asking what needs the bytes: an upload's row goes only after its `files` row can be seen.
+    const publishing = await tx.select({ id: pendingUploads.id }).from(pendingUploads).where(and(
+      isNull(pendingUploads.target),
+      eq(pendingUploads.contentHash, contentHash),
+      gt(pendingUploads.expiresAt, now),
+    )).limit(1);
     const { rows: [bytes] } = await tx.execute<{ needed: boolean }>(sql`SELECT ${bytesAreNeeded(contentHash)} AS needed`);
-    if (!others.rowCount && !bytes?.needed) await remove(tx);
+    if (!others.rowCount && !bytes?.needed) {
+      if (publishing.length > 0) return;
+      await remove(tx);
+    }
     await tx.update(pendingUploads).set({ unownedCopy: false }).where(eq(pendingUploads.id, id));
   });
 }

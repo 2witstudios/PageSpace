@@ -15,8 +15,11 @@ vi.mock('@pagespace/lib/services/storage-limits', () => ({
 }));
 
 const mockReleasePendingUpload = vi.fn();
+const recordPublishing = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/services/multipart-uploads', () => ({ recordPublishing }));
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({
   releasePendingUpload: (...a: unknown[]) => mockReleasePendingUpload(...a),
+  cancelPendingUpload: (...a: unknown[]) => mockReleasePendingUpload(...a),
 }));
 
 const mockAcquire = vi.fn();
