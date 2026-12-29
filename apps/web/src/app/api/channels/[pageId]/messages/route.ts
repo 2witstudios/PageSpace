@@ -246,9 +246,9 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
   });
   if (blockedAttachments) return blockedAttachments;
 
-  // A sender may attach only files they can open. The answer is the one for a
-  // file that doesn't exist.
-  if (!(await canAttachStoredFiles(actorFromAuth(auth), attachments.map((a) => a.fileId)))) {
+  // A sender may attach only files uploaded to this channel or ones they can open.
+  // The answer is the one for a file that doesn't exist.
+  if (!(await canAttachStoredFiles(actorFromAuth(auth), pageId, attachments.map((a) => a.fileId)))) {
     return NextResponse.json({ error: 'File not found' }, { status: 400 });
   }
 

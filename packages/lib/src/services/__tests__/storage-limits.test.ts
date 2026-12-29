@@ -9,7 +9,6 @@ vi.mock('../storage-repository', () => ({
     findLastFileCreatedAtForUser: vi.fn().mockResolvedValue(null),
     findUserDriveIds: vi.fn(),
     findFilesBilledToUser: vi.fn(),
-    userReferencesContentHash: vi.fn(),
     countFiles: vi.fn(),
     findDriveBillingFacts: vi.fn(),
     sumOrgFileBytes: vi.fn(),
@@ -77,7 +76,6 @@ import {
   getOrgStorageQuota,
   getUserFileCount,
   reconcileStorageUsage,
-  userReferencesContentHash,
   toByteCount,
   sumStorageBytes,
   shouldChargeForStore,
@@ -401,17 +399,6 @@ describe('storage-limits', () => {
 
       // The owner-drive query is the H4 bug; reconcile must not use it.
       expect(storageRepository.findUserDriveIds).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('userReferencesContentHash (H3)', () => {
-    it('delegates to the repository with user, hash, and drive', async () => {
-      vi.mocked(storageRepository.userReferencesContentHash).mockResolvedValue(true);
-
-      const result = await userReferencesContentHash('user-1', 'a'.repeat(64), 'drive-1');
-
-      expect(result).toBe(true);
-      expect(storageRepository.userReferencesContentHash).toHaveBeenCalledWith('user-1', 'a'.repeat(64), 'drive-1');
     });
   });
 

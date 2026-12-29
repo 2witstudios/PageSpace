@@ -20,7 +20,6 @@ vi.mock('@pagespace/lib/services/storage-limits', () => ({
   resolveUploadQuotaTarget: vi.fn(),
   checkUploadQuotaTarget: vi.fn(),
   reserveConcurrentUploadSlot: vi.fn(),
-  userReferencesContentHash: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({
@@ -44,10 +43,13 @@ vi.mock('@/lib/upload/s3-effects', () => ({
   issuePresignedPutUrl: vi.fn(),
 }));
 
+vi.mock('@/lib/upload/stored-file-access', () => ({ canReuseDriveFile: vi.fn() }));
+
 import { POST } from '../route';
+import { canReuseDriveFile } from '@/lib/upload/stored-file-access';
 import { authenticateRequestWithOptions, checkMCPCreateScope } from '@/lib/auth';
 import { getUserDrivePermissions } from '@pagespace/lib/permissions/permissions';
-import { resolveUploadQuotaTarget, checkUploadQuotaTarget, reserveConcurrentUploadSlot, userReferencesContentHash } from '@pagespace/lib/services/storage-limits';
+import { resolveUploadQuotaTarget, checkUploadQuotaTarget, reserveConcurrentUploadSlot } from '@pagespace/lib/services/storage-limits';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
 import { checkObjectExists, issuePresignedPutUrl } from '@/lib/upload/s3-effects';
 import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
@@ -94,9 +96,8 @@ beforeEach(() => {
   vi.mocked(issuePresignedPutUrl).mockResolvedValue(MOCK_URL);
   vi.mocked(uploadSemaphore.acquireUploadSlot).mockResolvedValue(MOCK_SLOT);
   vi.mocked(reserveConcurrentUploadSlot).mockResolvedValue(true);
-  // Default: caller already references the hash, so the dedup fast-path stays
-  // available for the existing dedup tests. H3-specific tests override this.
-  vi.mocked(userReferencesContentHash).mockResolvedValue(true);
+  // Default: the caller may reuse the stored file; the tests about who may not override this.
+  vi.mocked(canReuseDriveFile).mockResolvedValue(true);
   vi.mocked(isUploadBlocked).mockResolvedValue(false);
 });
 
@@ -258,16 +259,15 @@ describe('POST /api/upload/presign', () => {
       expect(typeof body.expiresAt).toBe('string');
     });
 
-    it('reserves an upload slot via acquireUploadSlot with the server-trusted H3 facts', async () => {
+    it('reserves an upload slot via acquireUploadSlot with the server-trusted parameters', async () => {
       vi.mocked(checkObjectExists).mockResolvedValue(false);
-      vi.mocked(userReferencesContentHash).mockResolvedValue(false);
+      vi.mocked(canReuseDriveFile).mockResolvedValue(false);
       await POST(makeRequest(VALID_BODY));
       expect(uploadSemaphore.acquireUploadSlot).toHaveBeenCalledWith('user-1', 'free', 1024, {
         contentHash: VALID_HASH,
         driveId: 'drive-1',
         fileSize: 1024,
         mimeType: 'image/jpeg',
-        callerAlreadyReferences: false,
       });
     });
 
@@ -280,7 +280,7 @@ describe('POST /api/upload/presign', () => {
   describe('H3 — cross-tenant file claim defense', () => {
     it('honors the dedup fast-path when the object exists AND the caller already references the hash', async () => {
       vi.mocked(checkObjectExists).mockResolvedValue(true);
-      vi.mocked(userReferencesContentHash).mockResolvedValue(true);
+      vi.mocked(canReuseDriveFile).mockResolvedValue(true);
       const res = await POST(makeRequest(VALID_BODY));
       expect(res.status).toBe(200);
       const body = await res.json();
@@ -288,20 +288,25 @@ describe('POST /api/upload/presign', () => {
       expect(issuePresignedPutUrl).not.toHaveBeenCalled();
     });
 
-    it('rejects (409) when the object exists but the caller does not reference the hash — no claim, no PUT URL', async () => {
-      vi.mocked(checkObjectExists).mockResolvedValue(true);
-      vi.mocked(userReferencesContentHash).mockResolvedValue(false);
-      const res = await POST(makeRequest(VALID_BODY));
-      expect(res.status).toBe(409);
-      // Never hand out a canonical-key PUT URL to a non-possessor (corruption risk).
-      expect(issuePresignedPutUrl).not.toHaveBeenCalled();
-      // Rejected before reserving a slot.
-      expect(uploadSemaphore.acquireUploadSlot).not.toHaveBeenCalled();
+    it('answers alike whether or not the file is stored, when the caller may not reuse it: send the bytes', async () => {
+      vi.mocked(canReuseDriveFile).mockResolvedValue(false);
+      const answers = [];
+      for (const stored of [true, false]) {
+        vi.mocked(checkObjectExists).mockResolvedValue(stored);
+        const res = await POST(makeRequest(VALID_BODY));
+        const { expiresAt: _expiresAt, ...body } = await res.json();
+        answers.push({ status: res.status, body });
+      }
+      expect(answers[0]).toEqual(answers[1]);
+      expect(answers[0]).toMatchObject({ status: 200, body: { url: MOCK_URL } });
+      // The bytes go to a key of this job's own, never to the stored file's.
+      expect(vi.mocked(issuePresignedPutUrl).mock.calls[0][0]).toMatch(/^uploads\/staging\//);
+      expect(checkObjectExists).not.toHaveBeenCalled();
     });
 
     it('issues a real PUT URL (no fast-path) when the object does not yet exist, even for a non-referencing caller', async () => {
       vi.mocked(checkObjectExists).mockResolvedValue(false);
-      vi.mocked(userReferencesContentHash).mockResolvedValue(false);
+      vi.mocked(canReuseDriveFile).mockResolvedValue(false);
       const res = await POST(makeRequest(VALID_BODY));
       expect(res.status).toBe(200);
       const body = await res.json();
@@ -312,7 +317,7 @@ describe('POST /api/upload/presign', () => {
     it('checks references against the canonicalized (lowercased) hash', async () => {
       vi.mocked(checkObjectExists).mockResolvedValue(false);
       await POST(makeRequest({ ...VALID_BODY, contentHash: 'A'.repeat(64) }));
-      expect(userReferencesContentHash).toHaveBeenCalledWith('user-1', 'a'.repeat(64), 'drive-1');
+      expect(canReuseDriveFile).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }), 'a'.repeat(64), 'drive-1');
     });
   });
 
@@ -361,7 +366,7 @@ describe('POST /api/upload/presign — content blocklist', () => {
   it('refuses a blocked hash even when the caller already references it (dedup fast-path)', async () => {
     vi.mocked(isUploadBlocked).mockResolvedValue(true);
     vi.mocked(checkObjectExists).mockResolvedValue(true);
-    vi.mocked(userReferencesContentHash).mockResolvedValue(true);
+    vi.mocked(canReuseDriveFile).mockResolvedValue(true);
 
     const res = await POST(makeRequest(VALID_BODY));
 

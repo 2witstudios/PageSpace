@@ -8,13 +8,15 @@ export type UploadSigningKey =
   | { kind: 'shared' }
   | { kind: 'misconfigured'; reason: string };
 
+const SHARING_ENVIRONMENTS: ReadonlySet<string | undefined> = new Set(['development', 'test']);
+
 /**
  * Which storage key signs the upload URLs handed to clients.
  *
  * A signed URL carries the rights of the key that signed it, so uploads get a key
- * of their own that may only write under `uploads/staging/`. Production refuses to
- * sign without one unless UPLOAD_SIGNING_ALLOW_SHARED_KEY=true says that sharing
- * the app's key is intended; development shares it.
+ * of their own that may only write under `uploads/staging/`. Without one the app
+ * refuses to sign, unless it runs in development or tests, or
+ * UPLOAD_SIGNING_ALLOW_SHARED_KEY=true says that sharing its key is intended.
  */
 export function resolveUploadSigningKey(env: Env): UploadSigningKey {
   const accessKeyId = env.UPLOAD_SIGNING_ACCESS_KEY_ID;
@@ -27,7 +29,7 @@ export function resolveUploadSigningKey(env: Env): UploadSigningKey {
   if (accessKeyId || secretAccessKey) {
     return { kind: 'misconfigured', reason: 'only one of UPLOAD_SIGNING_ACCESS_KEY_ID and UPLOAD_SIGNING_SECRET_ACCESS_KEY is set' };
   }
-  if (env.NODE_ENV !== 'production' || env.UPLOAD_SIGNING_ALLOW_SHARED_KEY === 'true') return { kind: 'shared' };
+  if (SHARING_ENVIRONMENTS.has(env.NODE_ENV) || env.UPLOAD_SIGNING_ALLOW_SHARED_KEY === 'true') return { kind: 'shared' };
   return { kind: 'misconfigured', reason: 'UPLOAD_SIGNING_ACCESS_KEY_ID and UPLOAD_SIGNING_SECRET_ACCESS_KEY are not set' };
 }
 
