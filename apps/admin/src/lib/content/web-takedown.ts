@@ -59,9 +59,9 @@ export async function callWebTakedown(request: TakedownRequest, adminUserId: str
         ran: 'unknown',
         status: 504,
         error: `This is taking longer than three minutes. It goes on without this page. ${
-          // Restoring a user's sites opens no case: asking again is how it is resumed.
+          // Restoring a user's sites opens no case, and the admin page offers Unsuspend only for a suspended user.
           request.action === 'restore_user_sites'
-            ? 'If the sites are not back in an hour, unsuspend the user again.'
+            ? 'If the sites are not back in an hour, suspend the user and then unsuspend them again.'
             : 'Follow it in the case list, and resume the case if it is still open in an hour.'
         }`,
       };

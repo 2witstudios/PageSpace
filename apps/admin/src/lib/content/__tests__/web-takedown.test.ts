@@ -58,7 +58,7 @@ describe('callWebTakedown', () => {
     expect(result.ok === false && result.error).toContain('resume the case');
 
     const restoring = await callWebTakedown({ action: 'restore_user_sites', userId: 'user-1' }, 'admin-1');
-    expect(restoring.ok === false && restoring.error).toContain('unsuspend the user again');
+    expect(restoring.ok === false && restoring.error).toContain('suspend the user and then unsuspend them again');
   });
 
   it('treats a success with no readable body as a failure', async () => {
