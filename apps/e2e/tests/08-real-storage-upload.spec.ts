@@ -220,7 +220,7 @@ test.describe.serial('Large uploads', () => {
 
   /** A signed-in person on a plan that allows the file, with a drive of their own open. */
   async function personInTheirDrive(browser: Browser, baseURL: string | undefined) {
-    const user = await factories.createUser({ subscriptionTier: 'business', storageUsedBytes: 0, emailVerified: new Date() });
+    const user = await factories.createUser({ subscriptionTier: 'pro', storageUsedBytes: 0, emailVerified: new Date() });
     const drive = await factories.createDrive(user.id);
     const token = await sessionService.createSession({
       authentication: ceremonyAuthentication({ method: 'magic_link' }, Date.now()),
