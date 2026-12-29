@@ -1,5 +1,6 @@
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
+import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
 import { readImageTextInChild } from '../services/ocr-reader';
 import type { OCRJobData, OCRResult } from '../types';
 
@@ -34,7 +35,7 @@ export async function processOCR(data: OCRJobData): Promise<OCRResult> {
   }
 
   // Get original image
-  const imageBuffer = await contentStore.getOriginal(contentHash);
+  const imageBuffer = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!imageBuffer) {
     throw new Error(`Original file not found: ${contentHash}`);
   }
@@ -92,7 +93,7 @@ async function performAIVisionOCR(contentHash: string): Promise<string> {
   // For now, return a placeholder or fall back to Tesseract
   loggers.processor.warn('AI Vision OCR not yet implemented, falling back to Tesseract', { contentHash });
   
-  const imageBuffer = await contentStore.getOriginal(contentHash);
+  const imageBuffer = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!imageBuffer) {
     throw new Error('Image not found for AI Vision OCR');
   }

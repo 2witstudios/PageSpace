@@ -81,7 +81,7 @@ describe('ContentStore originals encryption (#966)', () => {
     expect(isEnvelope(stored)).toBe(true);
     expect(stored.equals(plain)).toBe(false);
 
-    const read = await store.getOriginal(contentHash);
+    const read = await store.getOriginal(contentHash, 1_000);
     expect(read!.equals(plain)).toBe(true);
   });
 
@@ -129,7 +129,7 @@ describe('ContentStore decrypts when the flag is turned OFF after encrypting', (
     // object — it must NOT return the raw PSE1 envelope.
     const disabled = createStore({ enabled: false, masterKey: KEY });
     disabled.objects.set(`files/${contentHash}/original`, envelope);
-    const read = await disabled.store.getOriginal(contentHash);
+    const read = await disabled.store.getOriginal(contentHash, 1_000);
     expect(read!.equals(plain)).toBe(true);
   });
 });
@@ -139,7 +139,7 @@ describe('ContentStore legacy plaintext reads', () => {
     const { store, objects } = createStore({ enabled: true, masterKey: KEY });
     const hash = 'd'.repeat(64);
     objects.set(`files/${hash}/original`, Buffer.from('legacy plaintext'));
-    const read = await store.getOriginal(hash);
+    const read = await store.getOriginal(hash, 1_000);
     expect(read!.toString()).toBe('legacy plaintext');
   });
 });

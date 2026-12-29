@@ -16,7 +16,9 @@ import type {
   TextExtractResult,
   IngestResult,
 } from '../types';
-import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcessed, setPageVisual } from '../db';
+import { setPageCompleted, setPageFailed, setPageProcessing, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../db';
+import { OriginalTooLargeError } from '../cache/content-store';
+import { extractionLimitFor } from '../services/extraction-limits';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
 import { toStorableError } from '../utils/storable-text';
@@ -43,13 +45,16 @@ export function mapJobState(state: string): ProcessingJob['status'] {
 
 /**
  * A throw is what makes pg-boss try again, and a file that ran out of time would
- * take as long again, holding up the ones behind it each time.
+ * take as long again, holding up the ones behind it each time. One that is too
+ * large stays too large.
  */
-async function withoutRetryAfterTimeLimit<T>(work: () => Promise<T>): Promise<T | { success: false; error: string }> {
+async function withoutPointlessRetry<T>(work: () => Promise<T>): Promise<T | { success: false; error: string }> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof FileTimeLimitError) return { success: false, error: error.message };
+    if (error instanceof FileTimeLimitError || error instanceof OriginalTooLargeError) {
+      return { success: false, error: error.message };
+    }
     throw error;
   }
 }
@@ -185,8 +190,9 @@ export class QueueManager {
           // PDFs → the same handler uploads use, so a reprocessed scan is
           // marked visual and gets page images rather than an empty text body.
           if (mimeType === 'application/pdf') {
-            const bytes = await fetchObjectFromS3(contentHash);
-            const status = await processPdfPage(fileId, contentHash, bytes);
+            const status = await processPdfPage(fileId, contentHash, () =>
+              fetchObjectFromS3(contentHash, extractionLimitFor(mimeType)),
+            );
             if (status === 'visual' && process.env.ENABLE_OCR === 'true') {
               await this.addJob('ocr-process', { contentHash, fileId });
             }
@@ -224,6 +230,10 @@ export class QueueManager {
           return { success: true, status: 'visual' } satisfies IngestResult;
 
         } catch (error) {
+          if (error instanceof OriginalTooLargeError && fileId) {
+            await setPageTooLargeToExtract(fileId, error.sizeBytes, error.limitBytes);
+            return { success: true, status: 'visual' } satisfies IngestResult;
+          }
           console.error(`ingest-file job failed for page ${fileId}:`, error);
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
@@ -241,7 +251,7 @@ export class QueueManager {
     await this.boss.work('image-optimize',
       async ([job]) => {
         console.log(`Processing image job: ${job.id}`);
-        return await withoutRetryAfterTimeLimit(() => processImage(job.data as ImageOptimizeJobData));
+        return await withoutPointlessRetry(() => processImage(job.data as ImageOptimizeJobData));
       }
     );
 
@@ -249,7 +259,7 @@ export class QueueManager {
     await this.boss.work('ocr-process',
       async ([job]) => {
         console.log(`Processing OCR job: ${job.id}`);
-        return await withoutRetryAfterTimeLimit(() => processOCR(job.data as OCRJobData));
+        return await withoutPointlessRetry(() => processOCR(job.data as OCRJobData));
       }
     );
 

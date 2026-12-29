@@ -1,0 +1,93 @@
+name: Processor large files
+
+# Puts files at the processor's size limits, and a 10 GB one, through the real image with the
+# memory of the machine it is deployed on (1280 MB, one CPU). See
+# apps/processor/src/__tests__/large-files/measure.ts. It runs when something that decides how much
+# memory a file takes changes, not on every pull request: it builds the image and takes minutes.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/processor-large-files.yml
+      - apps/processor/Dockerfile
+      - apps/processor/src/__tests__/large-files/**
+      - apps/processor/src/cache/content-store.ts
+      - apps/processor/src/services/extraction-limits.ts
+      - apps/processor/src/services/file-child.ts
+      - apps/processor/src/services/video-reader.ts
+
+permissions:
+  contents: read
+
+concurrency:
+  group: processor-large-files-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    name: Processor large files
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/pagespace_test
+      AWS_ENDPOINT_URL_S3: http://localhost:9000
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: localtest
+      AWS_SECRET_ACCESS_KEY: localtest-secret
+      BUCKET_NAME: pagespace-large
+      PROCESSOR_CONTAINER: processor
+      PROCESSOR_HEALTH_URL: http://localhost:3003/health
+    services:
+      postgres:
+        image: postgres:17.5-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: pagespace_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+
+      - name: Setup Node.js (22 — processor runtime)
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
+        with:
+          node-version: '22'
+
+      # The buckets in presigned URLs are host names, so each needs to resolve.
+      - name: Start object storage
+        run: |
+          echo "127.0.0.1 $BUCKET_NAME.localhost" | sudo tee -a /etc/hosts
+          docker run -d --name minio --network host \
+            -e MINIO_ROOT_USER="$AWS_ACCESS_KEY_ID" -e MINIO_ROOT_PASSWORD="$AWS_SECRET_ACCESS_KEY" -e MINIO_DOMAIN=localhost \
+            bitnamilegacy/minio:2025.5.24-debian-12-r5
+
+      - name: Install dependencies and migrate the database
+        run: |
+          bun install --frozen-lockfile
+          bunx turbo run build --filter='@pagespace/db' --filter='@pagespace/lib'
+          bun run --filter '@pagespace/db' db:migrate
+
+      - name: Build the processor image
+        run: docker build -f apps/processor/Dockerfile -t processor .
+
+      - name: Start the processor with the memory of its machine
+        run: |
+          docker run -d --name processor --network host --add-host "$BUCKET_NAME.localhost:127.0.0.1" \
+            --memory 1280m --memory-swap 1280m --cpus 1 \
+            -e NODE_ENV=production -e DEPLOYMENT_MODE=onprem -e PORT=3003 \
+            -e DATABASE_URL -e AWS_ENDPOINT_URL_S3 -e AWS_REGION -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e BUCKET_NAME \
+            processor
+
+      - name: Measure
+        working-directory: apps/processor
+        run: bunx tsx src/__tests__/large-files/measure.ts
+
+      - name: Processor log
+        if: ${{ failure() }}
+        run: docker logs --tail 200 processor

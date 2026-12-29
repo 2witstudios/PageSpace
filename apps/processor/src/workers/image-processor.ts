@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 import { contentStore } from '../server';
+import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
 import { renderImageInChild } from '../services/image-renderer';
 import { IMAGE_PRESETS } from '../types';
 import type { ImageOptimizeJobData, ImageProcessResult } from '../types';
@@ -28,7 +29,7 @@ export async function processImage(data: ImageOptimizeJobData): Promise<ImagePro
   }
 
   // Load original image
-  const originalBuffer = await contentStore.getOriginal(contentHash);
+  const originalBuffer = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!originalBuffer) {
     throw new Error(`Original file not found: ${contentHash}`);
   }
@@ -101,7 +102,7 @@ export async function prepareImageForAI(
   }
 
   // If not cached or too large, process it
-  const original = await contentStore.getOriginal(contentHash);
+  const original = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!original) {
     throw new Error(`Original file not found: ${contentHash}`);
   }

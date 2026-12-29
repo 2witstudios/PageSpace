@@ -1,6 +1,6 @@
 import { Readable } from 'stream';
 import { createReadStream, createWriteStream } from 'fs';
-import { stat, mkdir, readFile } from 'fs/promises';
+import { stat, mkdir, readFile, rm } from 'fs/promises';
 import { pipeline } from 'stream/promises';
 import path from 'path';
 import crypto from 'crypto';
@@ -15,8 +15,17 @@ import {
   type GetObjectCommandOutput,
 } from '@aws-sdk/client-s3';
 import { Upload } from '@aws-sdk/lib-storage';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { CacheEntry } from '../types';
-import { maybeEncryptBuffer, maybeDecryptBuffer } from './envelope-crypto';
+import { HeadTailSample, SAMPLE_BLOCK_BYTES, joinSample } from '../services/head-tail-sample';
+import {
+  ENVELOPE_HEADER_LENGTH,
+  createEnvelopeDecipher,
+  hasEnvelopeMagic,
+  isEnvelope,
+  maybeDecryptBuffer,
+  maybeEncryptBuffer,
+} from './envelope-crypto';
 
 /**
  * At-rest encryption policy for stored objects (GDPR #966 / #973).
@@ -95,7 +104,6 @@ export interface SaveOriginalOptions {
 }
 
 const METADATA_MAX_BYTES = 50 * 1024 * 1024;      // 50 MB — JSON metadata & cached variants
-const ORIGINAL_MAX_BYTES = 2 * 1024 * 1024 * 1024; // 2 GB — ceiling for original file reads
 
 async function streamToBuffer(
   body: GetObjectCommandOutput['Body'],
@@ -123,6 +131,58 @@ function isS3NotFound(err: unknown): boolean {
     e['name'] === 'NoSuchKey' ||
     (e['$metadata'] as Record<string, unknown> | undefined)?.['httpStatusCode'] === 404
   );
+}
+
+/** The same bytes as a Buffer, not a copy. */
+const asBuffer = (chunk: Uint8Array): Buffer =>
+  Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+
+/** The file is larger than the caller can hold in memory. Trying again would not help. */
+export class OriginalTooLargeError extends Error {
+  constructor(
+    readonly sizeBytes: number,
+    readonly limitBytes: number,
+  ) {
+    super(`File is ${sizeBytes} bytes, over the ${limitBytes}-byte limit for this kind of processing`);
+    this.name = 'OriginalTooLargeError';
+  }
+}
+
+/** An original being read, decrypted if it was stored encrypted. */
+export interface OpenedOriginal {
+  /** Size of the file itself, without the encryption header. */
+  size: number;
+  /** Stored encrypted, so a presigned URL to it would hand out ciphertext. */
+  encrypted: boolean;
+  /** Throws at the end, before the last bytes, if an encrypted file was tampered with. */
+  stream: AsyncIterable<Buffer>;
+  /** Ends the download. Needed only when `stream` is never read. */
+  close: () => Promise<void>;
+}
+
+/** What one read of an original tells about it, without keeping it. */
+export interface OriginalInspection {
+  contentHash: string;
+  size: number;
+  /** Its two ends, enough to detect its type (see HeadTailSample). */
+  sample: Buffer;
+  encrypted: boolean;
+}
+
+/**
+ * Decrypts a stream one chunk behind, so the last bytes are only handed over
+ * once the GCM tag has proved all of them.
+ */
+async function* decryptStream(header: Buffer, rest: AsyncIterable<Buffer>, masterKey: string): AsyncIterable<Buffer> {
+  const decipher = createEnvelopeDecipher(header, masterKey);
+  let held: Buffer | null = null;
+  for await (const chunk of rest) {
+    if (held) yield held;
+    held = decipher.update(chunk);
+  }
+  const end = decipher.final();
+  if (held) yield held;
+  if (end.length > 0) yield end;
 }
 
 export class ContentStore {
@@ -523,7 +583,7 @@ export class ContentStore {
   /**
    * HEAD-probe an original object and return its size in bytes, or `null` if it
    * is definitively absent (not-found) or the hash is malformed. Unlike
-   * {@link getOriginal} — which swallows every error into `null` — this RE-THROWS
+   * {@link getOriginal} — which swallows storage errors into `null` — this RE-THROWS
    * genuine infrastructure failures (network, auth, 5xx) so callers can tell a
    * transient outage apart from an absent object. Used by the verify endpoint to
    * gate the synchronous download on size without first buffering the bytes.
@@ -558,50 +618,158 @@ export class ContentStore {
     });
   }
 
-  // Loads the entire file into memory (up to ORIGINAL_MAX_BYTES = 2 GB).
-  // Avoid for large files; use streamOriginalToFile instead.
-  async getOriginal(contentHash: string, abortSignal?: AbortSignal): Promise<Buffer | null> {
-    let normalizedHash: string;
-    try {
-      normalizedHash = this.normalizeContentHash(contentHash);
-    } catch (error) {
-      if (error instanceof InvalidContentHashError) return null;
-      throw error;
-    }
+  /**
+   * Start reading an original without holding it. Null when there is no such
+   * object (or the hash is malformed); any other storage failure throws.
+   */
+  async openOriginal(contentHash: string, abortSignal?: AbortSignal): Promise<OpenedOriginal | null> {
+    if (!isValidContentHash(contentHash)) return null;
 
+    let resp: GetObjectCommandOutput;
     try {
-      const resp = await this.s3.send(
-        new GetObjectCommand({ Bucket: this.bucket, Key: this.originalKey(normalizedHash) }),
+      resp = await this.s3.send(
+        new GetObjectCommand({ Bucket: this.bucket, Key: this.originalKey(this.normalizeContentHash(contentHash)) }),
         { abortSignal },
       );
-      return this.decryptBytes(await streamToBuffer(resp.Body, ORIGINAL_MAX_BYTES));
-    } catch {
+    } catch (err) {
+      if (isS3NotFound(err)) return null;
+      throw err;
+    }
+
+    const body = ((resp.Body ?? []) as AsyncIterable<Uint8Array>)[Symbol.asyncIterator]();
+    const close = async () => void (await body.return?.());
+
+    // The first bytes say whether the object is an encryption envelope.
+    const first: Buffer[] = [];
+    let firstLength = 0;
+    let ended = false;
+    while (firstLength < ENVELOPE_HEADER_LENGTH && !ended) {
+      const next = await body.next();
+      if (next.done) {
+        ended = true;
+      } else {
+        first.push(asBuffer(next.value));
+        firstLength += next.value.length;
+      }
+    }
+    const start = Buffer.concat(first);
+    // Without a key nothing here was ever encrypted, so the bytes are the file.
+    const encrypted = this.hasKey() && isEnvelope(start);
+
+    async function* from(offset: number): AsyncIterable<Buffer> {
+      try {
+        if (start.length > offset) yield start.subarray(offset);
+        while (!ended) {
+          const next = await body.next();
+          if (next.done) return;
+          yield asBuffer(next.value);
+        }
+      } finally {
+        await close();
+      }
+    }
+
+    const storedSize = resp.ContentLength ?? firstLength;
+    if (!encrypted) return { size: storedSize, encrypted, stream: from(0), close };
+    return {
+      size: storedSize - ENVELOPE_HEADER_LENGTH,
+      encrypted,
+      stream: decryptStream(start.subarray(0, ENVELOPE_HEADER_LENGTH), from(ENVELOPE_HEADER_LENGTH), this.encryption.masterKey),
+      close,
+    };
+  }
+
+  /**
+   * An original in memory, for the code that needs all of it at once.
+   *
+   * `maxBytes` is what the caller can afford to hold: a larger file is refused
+   * with OriginalTooLargeError before it is downloaded. Null when the object is
+   * absent or could not be read.
+   */
+  async getOriginal(contentHash: string, maxBytes: number, abortSignal?: AbortSignal): Promise<Buffer | null> {
+    try {
+      const original = await this.openOriginal(contentHash, abortSignal);
+      if (!original) return null;
+      if (original.size > maxBytes) {
+        await original.close();
+        throw new OriginalTooLargeError(original.size, maxBytes);
+      }
+      const chunks: Buffer[] = [];
+      let total = 0;
+      for await (const chunk of original.stream) {
+        total += chunk.length;
+        if (total > maxBytes) throw new OriginalTooLargeError(total, maxBytes);
+        chunks.push(chunk);
+      }
+      return Buffer.concat(chunks);
+    } catch (err) {
+      if (err instanceof OriginalTooLargeError) throw err;
       return null;
     }
   }
 
+  /** Read an original once, for its hash, its size and the bytes its type is detected from. Null when absent. */
+  async inspectOriginal(contentHash: string): Promise<OriginalInspection | null> {
+    const original = await this.openOriginal(contentHash);
+    if (!original) return null;
+
+    const hash = crypto.createHash('sha256');
+    const sample = new HeadTailSample();
+    for await (const chunk of original.stream) {
+      hash.update(chunk);
+      sample.add(chunk);
+    }
+    return { contentHash: hash.digest('hex'), size: sample.size, sample: sample.bytes(), encrypted: original.encrypted };
+  }
+
+  /**
+   * Only the bytes an original's type is detected from. A file stored as it is
+   * needs two short range reads; an encrypted one has to be read through.
+   */
+  async sampleOriginal(contentHash: string): Promise<{ sample: Buffer; encrypted: boolean } | null> {
+    const size = await this.headOriginalSize(contentHash);
+    if (size === null) return null;
+    if (size === 0) return { sample: Buffer.alloc(0), encrypted: false };
+
+    const range = async (from: number, to: number): Promise<Buffer> => {
+      const resp = await this.s3.send(
+        new GetObjectCommand({
+          Bucket: this.bucket,
+          Key: this.originalKey(this.normalizeContentHash(contentHash)),
+          Range: `bytes=${from}-${to}`,
+        }),
+      );
+      return streamToBuffer(resp.Body, SAMPLE_BLOCK_BYTES);
+    };
+    const head = await range(0, Math.min(size, SAMPLE_BLOCK_BYTES) - 1);
+    if (this.hasKey() && hasEnvelopeMagic(head)) {
+      const inspected = await this.inspectOriginal(contentHash);
+      return inspected && { sample: inspected.sample, encrypted: inspected.encrypted };
+    }
+    const tail = await range(Math.max(0, size - SAMPLE_BLOCK_BYTES), size - 1);
+    return { sample: joinSample(head, tail, size), encrypted: false };
+  }
+
+  /** A short-lived URL to read an original directly from storage. Useless for an encrypted one. */
+  async presignOriginal(contentHash: string, expiresInSeconds: number): Promise<string> {
+    const Key = this.originalKey(this.normalizeContentHash(contentHash));
+    return getSignedUrl(this.s3, new GetObjectCommand({ Bucket: this.bucket, Key }), { expiresIn: expiresInSeconds });
+  }
+
+  /** Copy an original to disk, decrypted, without holding it in memory. */
   async streamOriginalToFile(contentHash: string, destPath: string): Promise<void> {
-    const normalizedHash = this.normalizeContentHash(contentHash);
+    this.normalizeContentHash(contentHash);
     await mkdir(path.dirname(destPath), { recursive: true });
 
-    // Whenever a key is configured, buffer-and-decrypt (objects are content-
-    // addressed and size-capped) so previously-enveloped originals decrypt
-    // correctly EVEN IF FILE_ENCRYPTION_ENABLED was later turned off — otherwise
-    // the raw PSE1 envelope would be streamed to disk. getOriginal() decrypts
-    // envelopes and passes legacy plaintext through. Only raw-stream when no key
-    // exists (nothing could be encrypted).
-    if (this.hasKey()) {
-      const buf = await this.getOriginal(normalizedHash);
-      if (!buf) throw new Error(`File not found in S3: ${contentHash}`);
-      await pipeline(Readable.from(buf), createWriteStream(destPath));
-      return;
+    const original = await this.openOriginal(contentHash);
+    if (!original) throw new Error(`File not found in S3: ${contentHash}`);
+    try {
+      await pipeline(Readable.from(original.stream), createWriteStream(destPath));
+    } catch (err) {
+      // What was written is incomplete, or did not pass decryption.
+      await rm(destPath, { force: true });
+      throw err;
     }
-
-    const resp = await this.s3.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: this.originalKey(normalizedHash) }),
-    );
-    if (!resp.Body) throw new Error(`File not found in S3: ${contentHash}`);
-    await pipeline(Readable.from(resp.Body as AsyncIterable<Uint8Array>), createWriteStream(destPath));
   }
 
   async getCacheUrl(contentHash: string, preset: string): Promise<string> {

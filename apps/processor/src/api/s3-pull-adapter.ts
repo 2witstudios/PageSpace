@@ -6,26 +6,28 @@ import {
   setPageVisual,
   setPageVisualWithContent,
   setPageVisualVideo,
+  setPageTooLargeToExtract,
   setPageFailed,
 } from '../db';
+import { OriginalTooLargeError, type OriginalInspection } from '../cache/content-store';
 import {
-  verifyContentHash,
   detectContentType,
   isAllowedContentType,
   extractTextContent,
   generateImageVariants,
-  extractVideoMetadata,
-  extractVideoThumbnail,
 } from '../services/processing-pipeline';
 import { documentLine } from '../services/document-line';
+import { extractionLimitFor } from '../services/extraction-limits';
+import { readStoredVideo } from '../services/video-reader';
 import { pdfPagePreset, resolveMaxRasterizedPdfPages } from '../services/pdf-pipeline';
 import { readPdfInChild } from '../services/pdf-reader';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
- * S3 pull adapter — the only layer that performs I/O. It fetches the stored
- * object, runs the pure pipeline, and handles rejection/deletion. No processing
- * logic lives here; transformation is delegated to processing-pipeline.
+ * S3 pull adapter — reads the stored object through once to check it, runs the
+ * pure pipeline, and handles rejection/deletion. No processing logic lives here;
+ * transformation is delegated to processing-pipeline. A file is held in memory
+ * only to extract something from it, and only up to extractionLimitFor its type.
  */
 
 export interface PullJob {
@@ -41,20 +43,33 @@ interface FetchOptions {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * Fetch the object bytes, retrying on a not-yet-committed object. The object may
- * not be readable the instant the job fires (read-after-write lag), so retry up
- * to 3 times with a 1s backoff before giving up.
+ * Read an object, retrying on a not-yet-committed one. The object may not be
+ * readable the instant the job fires (read-after-write lag), and a long download
+ * can be cut off, so retry up to 3 times with a 1s backoff before giving up.
  */
-export async function fetchObjectFromS3(contentHash: string, opts: FetchOptions = {}): Promise<Buffer> {
+async function withRetries<T>(contentHash: string, opts: FetchOptions, read: () => Promise<T | null>): Promise<T> {
   const maxAttempts = opts.maxAttempts ?? 3;
   const delayMs = opts.delayMs ?? 1000;
 
+  let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    const bytes = await contentStore.getOriginal(contentHash);
-    if (bytes) return bytes;
+    try {
+      const found = await read();
+      if (found !== null) return found;
+      lastError = undefined;
+    } catch (err) {
+      if (err instanceof OriginalTooLargeError) throw err;
+      lastError = err;
+    }
     if (attempt < maxAttempts) await sleep(delayMs);
   }
+  if (lastError) throw lastError;
   throw new Error(`Object not found in S3 after ${maxAttempts} attempts: ${contentHash}`);
+}
+
+/** The object's bytes. Throws OriginalTooLargeError above `maxBytes`. */
+export function fetchObjectFromS3(contentHash: string, maxBytes: number, opts: FetchOptions = {}): Promise<Buffer> {
+  return withRetries(contentHash, opts, () => contentStore.getOriginal(contentHash, maxBytes));
 }
 
 // PDFs are processed on their own (processPdfPage): a scan is visual, not text.
@@ -70,10 +85,10 @@ const TEXT_EXTRACTABLE = new Set([
 export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}): Promise<void> {
   const { pageId, contentHash } = job;
 
-  let bytes: Buffer;
+  let stored: OriginalInspection;
   try {
     await setPageProcessing(pageId);
-    bytes = await fetchObjectFromS3(contentHash, fetchOpts);
+    stored = await withRetries(contentHash, fetchOpts, () => contentStore.inspectOriginal(contentHash));
   } catch (err) {
     loggers.processor.error('S3 pull failed', err instanceof Error ? err : undefined, { pageId, contentHash });
     await setPageFailed(pageId, err instanceof Error ? err.message : 'Failed to fetch object');
@@ -81,14 +96,14 @@ export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}
   }
 
   // Zero-trust: the stored bytes must hash to the declared content hash.
-  if (!verifyContentHash(bytes, contentHash)) {
+  if (stored.contentHash !== contentHash.toLowerCase()) {
     loggers.processor.warn('Content hash mismatch — deleting object', { pageId, contentHash });
     await rejectAndFail(pageId, contentHash, 'Stored content does not match the declared hash');
     return;
   }
 
   // Zero-trust: Magika on the actual bytes overrides the declared MIME type.
-  const detected = await detectContentType(bytes);
+  const detected = await detectContentType(stored.sample);
   if (!isAllowedContentType(detected)) {
     loggers.processor.warn('Disallowed content type — deleting object', { pageId, contentHash, label: detected.label });
     await rejectAndFail(pageId, contentHash, `Disallowed content type: ${detected.label}`);
@@ -96,8 +111,12 @@ export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}
   }
 
   try {
-    await dispatch(pageId, contentHash, bytes, detected.mimeType);
+    await dispatch(pageId, contentHash, stored, detected.mimeType, fetchOpts);
   } catch (err) {
+    if (err instanceof OriginalTooLargeError) {
+      await setPageTooLargeToExtract(pageId, err.sizeBytes, err.limitBytes);
+      return;
+    }
     loggers.processor.error('Processing failed', err instanceof Error ? err : undefined, { pageId, contentHash });
     await setPageFailed(pageId, err instanceof Error ? err.message : 'Processing failed');
   }
@@ -117,9 +136,17 @@ async function rejectAndFail(pageId: string, contentHash: string, reason: string
   await setPageFailed(pageId, reason);
 }
 
-async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mimeType: string): Promise<void> {
+async function dispatch(
+  pageId: string,
+  contentHash: string,
+  stored: OriginalInspection,
+  mimeType: string,
+  fetchOpts: FetchOptions,
+): Promise<void> {
+  const load = () => fetchObjectFromS3(contentHash, extractionLimitFor(mimeType), fetchOpts);
+
   if (mimeType.startsWith('image/')) {
-    const variants = await generateImageVariants(bytes);
+    const variants = await generateImageVariants(await load());
     await Promise.all(
       Object.entries(variants).map(([preset, variant]) =>
         contentStore.saveCache(contentHash, preset, variant.buffer, variant.mimeType),
@@ -130,22 +157,17 @@ async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mime
   }
 
   if (mimeType.startsWith('video/')) {
-    const [metadata, thumbnail] = await Promise.all([
-      extractVideoMetadata(bytes),
-      extractVideoThumbnail(bytes),
-    ]);
-    await contentStore.saveCache(contentHash, 'thumbnail.webp', thumbnail, 'image/webp');
-    await setPageVisualVideo(pageId, { ...metadata, thumbnailKey: `cache/${contentHash}/thumbnail.webp` });
+    await setPageVisualVideo(pageId, await readStoredVideo(contentHash, stored.encrypted));
     return;
   }
 
   if (mimeType === 'application/pdf') {
-    await processPdfPage(pageId, contentHash, bytes);
+    await processPdfPage(pageId, contentHash, load);
     return;
   }
 
   if (TEXT_EXTRACTABLE.has(mimeType)) {
-    const text = await extractTextContent(bytes, mimeType);
+    const text = await extractTextContent(await load(), mimeType);
     await setPageCompleted(pageId, text ?? '', { mimeType }, 'text');
     return;
   }
@@ -167,11 +189,13 @@ async function dispatch(pageId: string, contentHash: string, bytes: Buffer, mime
  * Shared by the upload pipeline and the ingest-file worker (Reprocess), so a
  * reprocessed file gets the same status and page images as a new upload.
  * Returns the status it recorded.
+ *
+ * The PDF is loaded only when its turn comes, so one that waits holds no memory.
  */
-export async function processPdfPage(pageId: string, contentHash: string, bytes: Buffer): Promise<'completed' | 'visual'> {
+export async function processPdfPage(pageId: string, contentHash: string, load: () => Promise<Buffer>): Promise<'completed' | 'visual'> {
   const mimeType = 'application/pdf';
-  const { text, pageCount, scan, renderedPages, renderError } = await documentLine.run(() =>
-    readPdfInChild(bytes, {
+  const { text, pageCount, scan, renderedPages, renderError } = await documentLine.run(async () =>
+    readPdfInChild(await load(), {
       maxPages: resolveMaxRasterizedPdfPages(),
       // Each page is cached as soon as it is rendered, and one at a time:
       // saveCache read-modify-writes the hash's cache metadata.

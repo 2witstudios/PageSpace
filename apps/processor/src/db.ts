@@ -174,6 +174,29 @@ export async function setPageVisual(pageId: string): Promise<void> {
   }
 }
 
+/**
+ * Settle a page whose file is over the processor's size limit for reading its
+ * kind of file. It is not a failure: the file is stored, opens and downloads.
+ * Whatever text the page already had stays.
+ */
+export async function setPageTooLargeToExtract(pageId: string, sizeBytes: number, limitBytes: number): Promise<void> {
+  const client = await getPool().connect();
+  try {
+    await client.query(
+      `UPDATE pages
+          SET "processingStatus" = 'visual',
+              "extractionMethod" = 'none',
+              "extractionMetadata" = $1::jsonb,
+              "processingError" = NULL,
+              "processedAt" = NOW()
+        WHERE id = $2`,
+      [JSON.stringify({ skippedReason: 'too_large', sizeBytes, limitBytes }), pageId],
+    );
+  } finally {
+    client.release();
+  }
+}
+
 export interface VideoMetadataRecord {
   duration?: number;
   width?: number;

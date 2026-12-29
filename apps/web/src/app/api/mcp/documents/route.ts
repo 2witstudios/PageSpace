@@ -1,3 +1,4 @@
+import { TOO_LARGE_TO_EXTRACT_MESSAGE, wasTooLargeToExtract } from '@/lib/files/extraction-skipped';
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '@pagespace/db/db'
 import { eq, asc, and } from '@pagespace/db/operators'
@@ -588,7 +589,9 @@ export async function POST(req: NextRequest) {
               pageTitle: page.title,
               pageType: 'FILE',
               status: page.processingStatus,
-              message: `This is a visual file (${page.mimeType || 'image'}). Vision-capable processing is required to interpret its content.`,
+              message: wasTooLargeToExtract(page.extractionMetadata)
+                ? TOO_LARGE_TO_EXTRACT_MESSAGE
+                : `This is a visual file (${page.mimeType || 'image'}). Vision-capable processing is required to interpret its content.`,
               fileMetadata: {
                 mimeType: page.mimeType,
                 fileSize: page.fileSize,

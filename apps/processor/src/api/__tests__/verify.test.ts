@@ -9,10 +9,12 @@ import { MAX_VERIFY_BYTES } from '../verify-core';
 
 const VALID_HASH = 'a'.repeat(64);
 
+/** What one read of the stored object finds. */
+const STORED = { contentHash: VALID_HASH, size: 11, sample: Buffer.from('hello world'), encrypted: false };
+
 const mockHeadOriginalSize = vi.fn();
-const mockGetOriginal = vi.fn();
+const mockInspectOriginal = vi.fn();
 const mockDeleteOriginal = vi.fn();
-const mockVerifyContentHash = vi.fn();
 const mockDetectContentType = vi.fn();
 const mockIsAllowedContentType = vi.fn();
 const mockIsValidContentHash = vi.fn();
@@ -20,7 +22,7 @@ const mockIsValidContentHash = vi.fn();
 vi.mock('../../server', () => ({
   contentStore: {
     headOriginalSize: (...args: unknown[]) => mockHeadOriginalSize(...args),
-    getOriginal: (...args: unknown[]) => mockGetOriginal(...args),
+    inspectOriginal: (...args: unknown[]) => mockInspectOriginal(...args),
     deleteOriginal: (...args: unknown[]) => mockDeleteOriginal(...args),
   },
 }));
@@ -30,7 +32,6 @@ vi.mock('../../cache/content-store', () => ({
 }));
 
 vi.mock('../../services/processing-pipeline', () => ({
-  verifyContentHash: (...args: unknown[]) => mockVerifyContentHash(...args),
   detectContentType: (...args: unknown[]) => mockDetectContentType(...args),
   isAllowedContentType: (...args: unknown[]) => mockIsAllowedContentType(...args),
 }));
@@ -69,8 +70,7 @@ describe('POST /verify', () => {
     vi.clearAllMocks();
     mockIsValidContentHash.mockReturnValue(true);
     mockHeadOriginalSize.mockResolvedValue(11);
-    mockGetOriginal.mockResolvedValue(Buffer.from('hello world'));
-    mockVerifyContentHash.mockReturnValue(true);
+    mockInspectOriginal.mockResolvedValue(STORED);
     mockDetectContentType.mockResolvedValue({ label: 'png', mimeType: 'image/png', score: 0.99, source: 'magika' });
     mockIsAllowedContentType.mockReturnValue(true);
     mockDeleteOriginal.mockResolvedValue(true);
@@ -103,7 +103,7 @@ describe('POST /verify', () => {
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: 'bad' });
     expect(response.status).toBe(400);
     expect(mockHeadOriginalSize).not.toHaveBeenCalled();
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockInspectOriginal).not.toHaveBeenCalled();
   });
 
   it('returns the detected MIME and size on a hash match', async () => {
@@ -114,7 +114,7 @@ describe('POST /verify', () => {
   });
 
   it('deletes the object and returns a definitive ok:false on a hash mismatch', async () => {
-    mockVerifyContentHash.mockReturnValue(false);
+    mockInspectOriginal.mockResolvedValue({ ...STORED, contentHash: 'b'.repeat(64) });
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ ok: false, reason: 'hash_mismatch' });
@@ -136,7 +136,7 @@ describe('POST /verify', () => {
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
     expect(response.status).toBe(200);
     expect(response.body).toEqual({ ok: false, reason: 'object_not_found' });
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockInspectOriginal).not.toHaveBeenCalled();
   });
 
   it('returns a retryable 503 when the HEAD probe hits an infra error (not masked as not-found)', async () => {
@@ -144,7 +144,7 @@ describe('POST /verify', () => {
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
     expect(response.status).toBe(503);
     expect(response.body).toEqual({ ok: false, reason: 'storage_error' });
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockInspectOriginal).not.toHaveBeenCalled();
   });
 
   it('rejects an oversize object with 413 before downloading it', async () => {
@@ -152,12 +152,29 @@ describe('POST /verify', () => {
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
     expect(response.status).toBe(413);
     expect(response.body.reason).toBe('object_too_large');
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockInspectOriginal).not.toHaveBeenCalled();
+  });
+
+  it('detects the type from the sample', async () => {
+    await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
+    expect(mockDetectContentType).toHaveBeenCalledWith(STORED.sample);
+  });
+
+  it('accepts an uppercase hash', async () => {
+    const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH.toUpperCase() });
+    expect(response.body.ok).toBe(true);
+  });
+
+  it('returns a retryable 503, and deletes nothing, when the download breaks off', async () => {
+    mockInspectOriginal.mockRejectedValue(new Error('aborted'));
+    const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
+    expect(response.status).toBe(503);
+    expect(mockDeleteOriginal).not.toHaveBeenCalled();
   });
 
   it('returns 503 when the object is present at HEAD but unreadable at GET', async () => {
     mockHeadOriginalSize.mockResolvedValue(11);
-    mockGetOriginal.mockResolvedValue(null);
+    mockInspectOriginal.mockResolvedValue(null);
     const response = await request(createApp(CONV_AUTH)).post('/verify').send({ contentHash: VALID_HASH });
     expect(response.status).toBe(503);
     expect(response.body).toEqual({ ok: false, reason: 'storage_error' });

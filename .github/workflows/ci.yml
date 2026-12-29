@@ -428,6 +428,12 @@ jobs:
         with:
           node-version: '22'
 
+      # The image installs ffmpeg and the runner has none. Without it the tests that a crafted
+      # video cannot make ffmpeg fetch other addresses would skip.
+      - name: Install ffmpeg
+        if: ${{ !cancelled() && steps.node22.outcome == 'success' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
+
       # Same reason: the audit hash-chainer, SIEM delivery and audit-backfill-flip
       # worker suites all gate on ADMIN_DATABASE_URL. Without it the audit
       # chain — the thing that makes the audit log tamper-evident — was

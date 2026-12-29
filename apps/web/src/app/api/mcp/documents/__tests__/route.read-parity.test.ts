@@ -406,6 +406,22 @@ describe('MCP Documents API — read parity (#1762)', () => {
       expect(data.status).toBe('visual');
       expect(data.message).toMatch(/visual file/);
     });
+
+    it('says a file over the size limit was not read, rather than asking for vision', async () => {
+      mockFindFirstPage.mockResolvedValue({
+        ...BASE_PAGE,
+        type: 'FILE',
+        content: '',
+        processingStatus: 'visual',
+        mimeType: 'text/plain',
+        extractionMetadata: { skippedReason: 'too_large' },
+      });
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.message).toMatch(/too large/);
+    });
   });
 
   describe('4. TASK_LIST sub-task counts and parent list', () => {

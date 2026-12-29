@@ -1,3 +1,4 @@
+import { TOO_LARGE_TO_EXTRACT_MESSAGE, wasTooLargeToExtract } from '@/lib/files/extraction-skipped';
 import { tool } from 'ai';
 import { describeToolsBackedByPage } from '@pagespace/lib/callable-tools/callable-tool-core';
 import { z } from 'zod';
@@ -538,6 +539,17 @@ export const pageReadTools = {
           const fileStatus = isUnmarkedScan || showsTextPdfImages
             ? 'visual'
             : readsTextLayer ? 'completed' : page.processingStatus;
+          if (fileStatus === 'visual' && !extractedText && wasTooLargeToExtract(page.extractionMetadata)) {
+            return {
+              success: true,
+              type: 'file_too_large_to_read',
+              pageId: page.id,
+              title: page.title,
+              mimeType: page.mimeType,
+              sizeBytes: page.fileSize ?? 0,
+              message: TOO_LARGE_TO_EXTRACT_MESSAGE,
+            };
+          }
           // Check processing status
           switch (fileStatus) {
             case 'pending':

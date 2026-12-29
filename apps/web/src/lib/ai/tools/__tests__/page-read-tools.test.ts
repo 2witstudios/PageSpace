@@ -1860,6 +1860,24 @@ describe('page-read-tools', () => {
         mockGetUserAccessLevel.mockResolvedValue(createMockAccessLevel('editor'));
       });
 
+      it('says a file over the size limit was not read, and fetches nothing', async () => {
+        mockDb.query.pages.findFirst = vi.fn().mockResolvedValue({
+          ...createMockVisualFilePage(),
+          mimeType: 'text/plain',
+          extractionMetadata: { skippedReason: 'too_large' },
+        });
+        mockFetchCachedImagePreset.mockClear();
+
+        const result = await pageReadTools.read_page.execute!(
+          { title: 'export.txt', pageId: 'page-1' },
+          createVisionAuthContext()
+        ) as { type: string; message: string };
+
+        expect(result.type).toBe('file_too_large_to_read');
+        expect(result.message).toMatch(/too large/);
+        expect(mockFetchCachedImagePreset).not.toHaveBeenCalled();
+      });
+
       it('returns delivered image content for a visual FILE page on a vision-capable model', async () => {
         mockDb.query.pages.findFirst = vi.fn().mockResolvedValue(createMockVisualFilePage());
         mockFetchCachedImagePreset.mockResolvedValue({

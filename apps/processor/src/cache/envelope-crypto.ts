@@ -4,8 +4,11 @@
  * is computed over the plaintext). Re-exported here for the processor's callers.
  */
 export {
+  ENVELOPE_HEADER_LENGTH,
+  createEnvelopeDecipher,
   decryptBuffer,
   encryptBuffer,
+  hasEnvelopeMagic,
   isEnvelope,
   maybeDecryptBuffer,
   maybeEncryptBuffer,

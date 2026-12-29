@@ -15,22 +15,25 @@ import { requireDbUrl } from '@pagespace/db/test/require-db';
 
 const mocks = vi.hoisted(() => ({
   getOriginal: vi.fn(),
+  inspectOriginal: vi.fn(),
   detectContentType: vi.fn(),
 }));
 
 vi.mock('../../server', () => ({
-  contentStore: { getOriginal: mocks.getOriginal, saveCache: vi.fn().mockResolvedValue({}) },
+  contentStore: { getOriginal: mocks.getOriginal, inspectOriginal: mocks.inspectOriginal, saveCache: vi.fn().mockResolvedValue({}) },
 }));
 
 vi.mock('../../services/processing-pipeline', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/processing-pipeline')>()),
-  verifyContentHash: () => true,
   detectContentType: mocks.detectContentType,
   generateImageVariants: async () => ({}),
-  extractVideoMetadata: async () => ({ duration: 10, width: 640, height: 480 }),
-  extractVideoThumbnail: async () => Buffer.from('thumb'),
 }));
 
+vi.mock('../../services/video-reader', () => ({
+  readStoredVideo: async () => ({ duration: 10, width: 640, height: 480 }),
+}));
+
+import { OriginalTooLargeError } from '../../cache/content-store';
 import { runPullPipeline } from '../../api/s3-pull-adapter';
 import { getPoolForWorker, setPageFailed, setPageVideoProcessed } from '../../db';
 import { toStorableError } from '../../utils/storable-text';
@@ -148,6 +151,7 @@ describe.skipIf(!url)('ingestion final status', () => {
   beforeEach(async () => {
     await exec('DELETE FROM pages WHERE "driveId" = $1', [driveId]);
     mocks.getOriginal.mockReset().mockResolvedValue(Buffer.from('stored bytes'));
+    mocks.inspectOriginal.mockReset().mockResolvedValue({ contentHash: HASH, size: 12, sample: Buffer.from('stored bytes'), encrypted: false });
     mocks.detectContentType.mockReset();
   });
 
@@ -164,6 +168,20 @@ describe.skipIf(!url)('ingestion final status', () => {
       await runPullPipeline({ pageId, contentHash: HASH }, NO_WAIT);
 
       expect((await readPage(pageId)).processingStatus).toBe(expected);
+    });
+
+    it('given a file too large to read, leaves the page usable and says why it has no text', async () => {
+      mocks.detectContentType.mockResolvedValue({ label: 'txt', mimeType: 'text/plain', score: 1, source: 'magika' });
+      mocks.getOriginal.mockRejectedValue(new OriginalTooLargeError(3_000_000_000, 50));
+      const pageId = await insertFilePage('text/plain');
+
+      await runPullPipeline({ pageId, contentHash: HASH }, NO_WAIT);
+
+      expect(await readPage(pageId)).toEqual({
+        processingStatus: 'visual',
+        processingError: null,
+        extractionMetadata: { skippedReason: 'too_large', sizeBytes: 3_000_000_000, limitBytes: 50 },
+      });
     });
 
     it('given a video, keeps its metadata and is never picked up by the reconciler', async () => {

@@ -32,6 +32,7 @@ vi.mock('../../db', () => ({
   setPageProcessing: vi.fn().mockResolvedValue(undefined),
   setPageCompleted: vi.fn().mockResolvedValue(undefined),
   setPageFailed: vi.fn().mockResolvedValue(undefined),
+  setPageTooLargeToExtract: vi.fn().mockResolvedValue(undefined),
   setPageVisual: vi.fn().mockResolvedValue(undefined),
   getPoolForWorker: vi.fn(),
 }));
@@ -78,9 +79,11 @@ vi.mock('../../api/s3-pull-adapter', () => ({
   processPdfPage: mockProcessPdfPage,
 }));
 
+import { OriginalTooLargeError } from '../../cache/content-store';
+import { extractionLimitFor } from '../../services/extraction-limits';
 import { FileTimeLimitError } from '../../services/file-child';
 import { QueueManager, mapJobState } from '../queue-manager';
-import { setPageProcessing, setPageCompleted, setPageFailed, setPageVisual } from '../../db';
+import { setPageProcessing, setPageCompleted, setPageFailed, setPageTooLargeToExtract, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
 import { processImage } from '../image-processor';
 import { processOCR } from '../ocr-processor';
@@ -567,9 +570,25 @@ describe('QueueManager', () => {
       };
 
       const result = await ingestWorker([job]);
-      expect(mockProcessPdfPage).toHaveBeenCalledWith('page-1', VALID_HASH, bytes);
+      expect(mockProcessPdfPage).toHaveBeenCalledWith('page-1', VALID_HASH, expect.any(Function));
+      expect(await mockProcessPdfPage.mock.calls[0][2]()).toBe(bytes);
+      expect(mockFetchObjectFromS3).toHaveBeenCalledWith(VALID_HASH, extractionLimitFor('application/pdf'));
       expect(extractText).not.toHaveBeenCalled();
       expect(setPageVisual).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, status: 'visual' });
+    });
+
+    it('settles a file over the size limit without failing or retrying it', async () => {
+      mockProcessPdfPage.mockRejectedValue(new OriginalTooLargeError(200, 100));
+      const qm = new QueueManager();
+      await qm.initialize();
+
+      const result = await mockBossWork.mock.calls[0][1]([
+        { id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf' } },
+      ]);
+
+      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', 200, 100);
+      expect(setPageFailed).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, status: 'visual' });
     });
 

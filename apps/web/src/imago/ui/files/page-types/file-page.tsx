@@ -6,13 +6,14 @@ import { ToolbarStrip } from '@/imago/ui/frame/toolbar-strip/toolbar-strip';
 import { usePageTree } from '@/hooks/usePageTree';
 import { findNodeAndParent } from '@/lib/tree/tree-utils';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { wasTooLargeToExtract } from '@/lib/files/extraction-skipped';
 import { formatBytes } from '@/lib/utils/utils';
 import { DownloadFile, type PageTypeProps } from './shared';
 
 const FileView = dynamic(() => import('@/imago/retained-adapters/file-view'), { ssr: false });
 
 /** The subset of GET /api/pages/[pageId]/processing-status this strip reads. */
-type ProcessingStatus = { readonly status?: string | null };
+type ProcessingStatus = { readonly status?: string | null; readonly metadata?: unknown };
 
 const fetchProcessingStatus = async (url: string): Promise<ProcessingStatus> => {
   const response = await fetchWithAuth(url, { headers: { Accept: 'application/json' } });
@@ -33,6 +34,13 @@ function ProcessingChip({ pageId }: { readonly pageId: string }) {
     refreshInterval: (latest) => (isSettled(latest?.status) ? 0 : POLL_MS),
   });
   const status = data?.status;
+  if (status === 'visual' && wasTooLargeToExtract(data?.metadata)) {
+    return (
+      <span className="inline-flex h-6 items-center rounded-full bg-fill px-3 text-xs font-medium text-ink-muted">
+        Too large to search
+      </span>
+    );
+  }
   if (!status || status === 'visual') return null;
   if (status === 'completed') {
     return (

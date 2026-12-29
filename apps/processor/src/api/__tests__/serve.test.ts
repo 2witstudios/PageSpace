@@ -6,7 +6,18 @@ import request from 'supertest';
 const VALID_HASH = 'a'.repeat(64);
 
 // Mocks
-const mockGetOriginal = vi.fn();
+const mockOpenOriginal = vi.fn();
+const mockClose = vi.fn().mockResolvedValue(undefined);
+
+/** An original as the content store hands it out. */
+const opened = (...chunks: string[]) => ({
+  size: chunks.join('').length,
+  encrypted: false,
+  stream: (async function* () {
+    for (const chunk of chunks) yield Buffer.from(chunk);
+  })(),
+  close: mockClose,
+});
 const mockGetCache = vi.fn();
 const mockGetCacheMetadata = vi.fn();
 const mockAssertFileAccess = vi.fn();
@@ -20,7 +31,7 @@ const mockIsDangerousMimeType = vi.fn().mockReturnValue(false);
 
 vi.mock('../../server', () => ({
   contentStore: {
-    getOriginal: (...args: unknown[]) => mockGetOriginal(...args),
+    openOriginal: (...args: unknown[]) => mockOpenOriginal(...args),
     getCache: (...args: unknown[]) => mockGetCache(...args),
     getCacheMetadata: (...args: unknown[]) => mockGetCacheMetadata(...args),
   },
@@ -103,7 +114,7 @@ describe('GET /files/:contentHash/original', () => {
     mockIsValidPreset.mockReturnValue(true);
     mockAuthorizeFileAccess.mockResolvedValue({ allowed: true, context: { pageId: 'page-1' } });
     mockAssertFileAccess.mockResolvedValue({ allowed: true });
-    mockGetOriginal.mockResolvedValue(Buffer.from('file-data'));
+    mockOpenOriginal.mockImplementation(async () => opened('file-', 'data'));
     mockFilesQuery.mockResolvedValue({ sizeBytes: 1024, mimeType: 'application/pdf' });
     mockPagesQuery.mockResolvedValue({ originalFileName: 'test.pdf', title: 'Test', mimeType: 'application/pdf' });
     mockSanitizeFilename.mockReturnValue('test.pdf');
@@ -139,7 +150,7 @@ describe('GET /files/:contentHash/original', () => {
   });
 
   it('returns 404 when original not found', async () => {
-    mockGetOriginal.mockResolvedValue(null);
+    mockOpenOriginal.mockResolvedValue(null);
     const app = createApp({ userId: 'user-1' });
     const response = await request(app).get(`/files/${VALID_HASH}/original`);
     expect(response.status).toBe(404);
@@ -197,7 +208,7 @@ describe('GET /files/:contentHash/original', () => {
   });
 
   it('returns 500 for unexpected errors', async () => {
-    mockGetOriginal.mockRejectedValue(new Error('Storage error'));
+    mockOpenOriginal.mockRejectedValue(new Error('Storage error'));
     const app = createApp({ userId: 'user-1' });
     const response = await request(app).get(`/files/${VALID_HASH}/original`);
     expect(response.status).toBe(500);
@@ -210,13 +221,68 @@ describe('GET /files/:contentHash/original', () => {
     expect(response.status).toBe(200);
   });
 
-  it('returns 400 when InvalidContentHashError is thrown during getOriginal (lines 163-165)', async () => {
+  it('returns 400 when InvalidContentHashError is thrown while opening the original', async () => {
     const { InvalidContentHashError } = await import('../../cache/content-store');
-    mockGetOriginal.mockRejectedValue(new InvalidContentHashError('bad'));
+    mockOpenOriginal.mockRejectedValue(new InvalidContentHashError('bad'));
     const app = createApp({ userId: 'user-1' });
     const response = await request(app).get(`/files/${VALID_HASH}/original`);
     expect(response.status).toBe(400);
     expect(response.body.error).toContain('Invalid content hash');
+  });
+});
+
+describe('GET /files/:contentHash/original — streaming', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsValidContentHash.mockReturnValue(true);
+    mockAuthorizeFileAccess.mockResolvedValue({ allowed: true, context: { pageId: 'page-1' } });
+    mockFilesQuery.mockResolvedValue({ sizeBytes: 1024, mimeType: 'application/pdf' });
+    mockPagesQuery.mockResolvedValue({ originalFileName: 'test.pdf', title: 'Test', mimeType: 'application/pdf' });
+    mockSanitizeFilename.mockReturnValue('test.pdf');
+    mockIsDangerousMimeType.mockReturnValue(false);
+  });
+
+  it('sends every chunk, with the length of what is stored rather than what the row says', async () => {
+    mockOpenOriginal.mockResolvedValue(opened('one ', 'two ', 'three'));
+    const response = await request(createApp({ userId: 'user-1' })).get(`/files/${VALID_HASH}/original`).buffer(true).parse((res, done) => {
+      const chunks: Buffer[] = [];
+      res.on('data', (chunk: Buffer) => chunks.push(chunk));
+      res.on('end', () => done(null, Buffer.concat(chunks)));
+    });
+    expect(response.body.toString()).toBe('one two three');
+    expect(response.headers['content-length']).toBe('13');
+  });
+
+  it('cuts the connection when reading fails part way, so nobody takes the file for complete', async () => {
+    mockOpenOriginal.mockResolvedValue({
+      size: 100,
+      encrypted: true,
+      stream: (async function* () {
+        yield Buffer.from('some bytes');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        throw new Error('tampered with');
+      })(),
+      close: mockClose,
+    });
+    await expect(request(createApp({ userId: 'user-1' })).get(`/files/${VALID_HASH}/original`)).rejects.toThrow();
+  });
+
+  it('answers HEAD without downloading the file', async () => {
+    const stream = { [Symbol.asyncIterator]: vi.fn() };
+    mockOpenOriginal.mockResolvedValue({ size: 5_000_000_000, encrypted: false, stream, close: mockClose });
+    const response = await request(createApp({ userId: 'user-1' })).head(`/files/${VALID_HASH}/original`);
+    expect(response.headers['content-length']).toBe('5000000000');
+    expect(stream[Symbol.asyncIterator]).not.toHaveBeenCalled();
+    expect(mockClose).toHaveBeenCalled();
+  });
+
+  it('drops the file headers and ends the download when a lookup fails', async () => {
+    mockOpenOriginal.mockResolvedValue(opened('file-data'));
+    mockFilesQuery.mockRejectedValue(new Error('db down'));
+    const response = await request(createApp({ userId: 'user-1' })).get(`/files/${VALID_HASH}/original`);
+    expect(response.status).toBe(500);
+    expect(response.headers['cache-control']).toBeUndefined();
+    expect(mockClose).toHaveBeenCalled();
   });
 });
 
@@ -418,7 +484,7 @@ describe('GET /files/:contentHash/original — content-type lockdown', () => {
     mockIsValidContentHash.mockReturnValue(true);
     mockAuthorizeFileAccess.mockResolvedValue({ allowed: true, context: { pageId: 'page-1' } });
     mockAssertFileAccess.mockResolvedValue({ allowed: true });
-    mockGetOriginal.mockResolvedValue(Buffer.from('file-data'));
+    mockOpenOriginal.mockImplementation(async () => opened('file-', 'data'));
     mockSanitizeFilename.mockImplementation((f: string) => f || 'file');
     mockIsDangerousMimeType.mockImplementation((mime: string) => {
       if (typeof mime !== 'string') return false;
@@ -516,7 +582,7 @@ describe('content that was taken down', () => {
     expect(response.status).toBe(410);
     expect(response.body).toEqual({ error: 'This file has been removed' });
     expect(mockIsHashBlocked).toHaveBeenCalledWith(VALID_HASH);
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockOpenOriginal).not.toHaveBeenCalled();
     expect(mockGetCache).not.toHaveBeenCalled();
     expect(mockGetCacheMetadata).not.toHaveBeenCalled();
   });
@@ -528,12 +594,12 @@ describe('content that was taken down', () => {
     const response = await request(app).get(`/files/${VALID_HASH}/original`);
 
     expect(response.status).toBe(500);
-    expect(mockGetOriginal).not.toHaveBeenCalled();
+    expect(mockOpenOriginal).not.toHaveBeenCalled();
   });
 
   it('serves a hash that is not blocked as before', async () => {
     mockIsHashBlocked.mockResolvedValue(false);
-    mockGetOriginal.mockResolvedValue(Buffer.from('file-data'));
+    mockOpenOriginal.mockImplementation(async () => opened('file-', 'data'));
     mockFilesQuery.mockResolvedValue({ sizeBytes: 1024, mimeType: 'application/pdf' });
     mockPagesQuery.mockResolvedValue({ originalFileName: 'test.pdf', title: 'Test', mimeType: 'application/pdf' });
     const app = createApp({ userId: 'user-1' });

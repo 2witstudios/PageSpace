@@ -4,9 +4,10 @@ import { isHashBlocked } from '@pagespace/lib/content-safety/blocklist';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import { getPageForIngestion } from '../db';
-import { isValidContentHash } from '../cache/content-store';
+import { OriginalTooLargeError, isValidContentHash } from '../cache/content-store';
 import { rateLimitRead } from '../middleware/rate-limit';
 import { assertFileAccess } from '../services/authorization';
+import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
 import { FileTimeLimitError } from '../services/file-child';
 import { DocumentLineBusyError, convertStoredWord } from '../services/word-renderer';
 
@@ -14,7 +15,7 @@ const router = Router();
 
 /**
  * A page's Word file as HTML, for the web server's "Convert to document". It
- * takes a token bound to that very page. The `error` of a 503 or 504 is written
+ * takes a token bound to that very page. The `error` of a 413, 503 or 504 is written
  * for the person waiting.
  */
 router.post('/word/:pageId', rateLimitRead, async (req, res) => {
@@ -60,7 +61,7 @@ router.post('/word/:pageId', rateLimitRead, async (req, res) => {
       return res.status(410).json({ error: 'This file has been removed' });
     }
 
-    const converted = await convertStoredWord((signal) => contentStore.getOriginal(contentHash, signal), gone.signal);
+    const converted = await convertStoredWord((signal) => contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.word, signal), gone.signal);
     if (!converted) {
       return res.status(404).json({ error: 'Original file not found' });
     }
@@ -74,6 +75,10 @@ router.post('/word/:pageId', rateLimitRead, async (req, res) => {
     if (gone.signal.aborted) return;
     if (error instanceof DocumentLineBusyError) {
       return res.status(503).json({ error: error.message });
+    }
+    if (error instanceof OriginalTooLargeError) {
+      const limitMb = error.limitBytes / (1024 * 1024);
+      return res.status(413).json({ error: `Word documents over ${limitMb} MB can't be converted. You can still download the file.` });
     }
     if (error instanceof FileTimeLimitError) {
       return res.status(504).json({ error: error.message });

@@ -89,6 +89,12 @@ describe('FilePage processing status', () => {
     }
   });
 
+  it('says why a file over the size limit cannot be searched', async () => {
+    state.fetch.mockResolvedValue(jsonResponse({ status: 'visual', metadata: { skippedReason: 'too_large' } }));
+    renderFile('file-too-large');
+    expect(await screen.findByText('Too large to search')).toBeTruthy();
+  });
+
   it('shows no chip when the status cannot be read', async () => {
     state.fetch.mockResolvedValue(jsonResponse({}, false));
     renderFile('file-unreadable');

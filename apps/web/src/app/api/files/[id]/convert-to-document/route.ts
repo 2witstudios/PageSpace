@@ -133,8 +133,8 @@ export async function POST(
     });
 
     if (conversion.status === 410) return contentRemovedResponse();
-    // Busy, or out of time: these reasons are written for the person waiting.
-    if (conversion.status === 503 || conversion.status === 504) {
+    // Too large, busy, or out of time: these reasons are written for the person waiting.
+    if ([413, 503, 504].includes(conversion.status)) {
       const { error } = (await conversion.json()) as { error: string };
       return NextResponse.json({ error }, { status: conversion.status });
     }

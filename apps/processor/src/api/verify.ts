@@ -3,7 +3,7 @@ import { Router } from 'express';
 import type { Router as ExpressRouter, Response } from 'express';
 import { contentStore } from '../server';
 import { isValidContentHash } from '../cache/content-store';
-import { verifyContentHash, detectContentType, isAllowedContentType } from '../services/processing-pipeline';
+import { detectContentType, isAllowedContentType } from '../services/processing-pipeline';
 import { classifyObjectSize, verifyResponse } from './verify-core';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
@@ -22,9 +22,8 @@ const router = Router();
  * which the web /complete step stores instead of the client-declared type.
  *
  * The object size is probed with a cheap HEAD first: an object larger than
- * MAX_VERIFY_BYTES is rejected before any bytes are buffered onto this request
- * thread, and the HEAD distinguishes a genuinely absent object from a transient
- * S3 failure (getOriginal alone cannot — it collapses both into null).
+ * MAX_VERIFY_BYTES is rejected before any bytes are read, since the caller is
+ * waiting for the answer. The object is hashed as it streams, never held.
  *
  * Unlike /api/ingest this is NOT page-bound — it accepts a conversation- or
  * page-bound `files:write` token and verifies a hash supplied by the (trusted)
@@ -78,15 +77,19 @@ router.post('/', async (req, res) => {
       return send(res, verifyResponse({ kind: 'too_large', size: size as number }));
     }
 
-    const bytes = await contentStore.getOriginal(contentHash);
-    if (!bytes) {
+    // Read through once, keeping only the hash and the bytes detection needs.
+    const stored = await contentStore.inspectOriginal(contentHash).catch((err: unknown) => {
+      loggers.processor.error('Attachment verify: reading the object failed', err as Error, { contentHash });
+      return null;
+    });
+    if (!stored) {
       // The object was present at HEAD but unreadable now — treat as transient.
       loggers.processor.warn('Attachment verify: object readable at HEAD but not at GET', { contentHash });
       return send(res, verifyResponse({ kind: 'storage_error' }));
     }
 
     // Zero-trust: the stored bytes must hash to the declared content hash.
-    if (!verifyContentHash(bytes, contentHash)) {
+    if (stored.contentHash !== contentHash.toLowerCase()) {
       loggers.security.warn('Attachment verify: hash mismatch — deleting object', { contentHash });
       try {
         await deleteOriginalUnlessHeld(contentHash);
@@ -98,7 +101,7 @@ router.post('/', async (req, res) => {
 
     // Magika on the actual bytes — the true MIME type the web layer stores in
     // attachmentMeta, overriding the client-declared type.
-    const detected = await detectContentType(bytes);
+    const detected = await detectContentType(stored.sample);
 
     // Zero-trust content-type denylist (parity with the page-file ingest path,
     // s3-pull-adapter.ts): reject + delete browser-executable markup, scripts, and
@@ -118,7 +121,7 @@ router.post('/', async (req, res) => {
 
     return send(
       res,
-      verifyResponse({ kind: 'match', detectedMime: detected.mimeType, detectedLabel: detected.label, size: bytes.length }),
+      verifyResponse({ kind: 'match', detectedMime: detected.mimeType, detectedLabel: detected.label, size: stored.size }),
     );
   } catch (error) {
     loggers.processor.error('Attachment verify failed', error as Error);

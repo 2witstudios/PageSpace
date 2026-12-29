@@ -2,6 +2,7 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import type { TextExtractJobData, TextExtractResult } from '../types';
 import { readWordDocument } from '../services/word-reader';
+import { extractionLimitFor } from '../services/extraction-limits';
 import { cleanExtractedText, shouldPersistExtractedText } from './extracted-text-policy';
 
 export async function extractText(data: TextExtractJobData): Promise<TextExtractResult> {
@@ -10,7 +11,7 @@ export async function extractText(data: TextExtractJobData): Promise<TextExtract
   loggers.processor.info('Text extraction started', { contentHash, mimeType });
 
   // Get original file
-  const fileBuffer = await contentStore.getOriginal(contentHash);
+  const fileBuffer = await contentStore.getOriginal(contentHash, extractionLimitFor(mimeType));
   if (!fileBuffer) {
     throw new Error(`Original file not found: ${contentHash}`);
   }
