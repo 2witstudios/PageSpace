@@ -20,6 +20,7 @@ const makeDeps = (over: Partial<ComputeUsageReconcileDeps> = {}): ComputeUsageRe
   resolveConfig: () => ({ token: 'tok', baseUrl: 'https://api.sprites.dev' }),
   fetchUsage: async () => ({ outcome: 'ok', partial: false, machines: [] }),
   listRecordedUsage: async () => [],
+  listIdleTerminalSeconds: async () => new Map(),
   findMachineKinds: async () => new Map(),
   now: () => new Date('2026-12-23T00:40:00.000Z'),
   ...over,
@@ -123,5 +124,18 @@ describe('reconcileComputeUsage', () => {
     expect(run.differing).toBe(MAX_USAGE_REPORTS + 5);
     expect(run.reports).toHaveLength(MAX_USAGE_REPORTS);
     expect(run.reports[0]!.machine).toBe(`m-${MAX_USAGE_REPORTS + 4}`);
+  });
+});
+
+describe('hours a terminal was open with its clock stopped', () => {
+  it('stand beside the machine they belong to, and never count as recorded time', async () => {
+    const run = await reconcileComputeUsage(makeDeps({
+      listRecordedUsage: async () => ['idle', 'background'].map((machine) => ({ machine, activeSeconds: 3600, previewSeconds: 0, filesSeconds: 0, costDollars: 5 })),
+      listIdleTerminalSeconds: async () => new Map([['idle', 7200]]),
+    }));
+    if (run.outcome !== 'reconciled') throw new Error(run.outcome);
+    const named = (machine: string) => run.reports.find((report) => report.machine === machine);
+    expect(named('idle')).toMatchObject({ idleTerminalHours: 2, recorded: { activeHours: 1 } });
+    expect(named('background')).toMatchObject({ idleTerminalHours: 0, recorded: { activeHours: 1 } });
   });
 });

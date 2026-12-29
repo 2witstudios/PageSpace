@@ -231,7 +231,24 @@ async function authorize(
   return NextResponse.json({ error: 'This session has no sandbox yet', reason: 'not_started' }, { status: 404 });
 }
 
-function mutateFailureResponse(result: Extract<MutateMachinePathResult, { ok: false }>, notFoundMessage: string): NextResponse {
+/** What to look at after an operation was cut, by what was asked for. */
+const TIMED_OUT_MESSAGE = {
+  move: 'Moving this took too long and was stopped. It may be half done: look in both places before you go on.',
+  copy: 'Copying this took too long and was stopped. What was copied may be incomplete: check it before you use it or copy again.',
+  delete: 'Deleting this took too long and was stopped. Part of it may already be gone. Delete it again to remove the rest.',
+  save: 'Saving this took too long and was stopped. Look at what is there before you go on.',
+} as const;
+
+type MutationName = keyof typeof TIMED_OUT_MESSAGE;
+
+function mutateFailureResponse(
+  result: Extract<MutateMachinePathResult, { ok: false }>,
+  notFoundMessage: string,
+  mutation: MutationName,
+): NextResponse {
+  if (result.reason === 'timed_out') {
+    return NextResponse.json({ error: TIMED_OUT_MESSAGE[mutation], reason: 'timed_out' }, { status: 504 });
+  }
   if (result.reason === 'already_exists') {
     return NextResponse.json({ error: 'Something already has that name', reason: 'already_exists' }, { status: 409 });
   }
@@ -244,7 +261,16 @@ function mutateFailureResponse(result: Extract<MutateMachinePathResult, { ok: fa
   );
 }
 
-function auditWrite(request: Request, userId: string, workspaceId: string, details: Record<string, unknown>): void {
+/** Records a change to the files, also one cut at the time limit: part of it may have happened. */
+function auditWrite(
+  request: Request,
+  userId: string,
+  workspaceId: string,
+  result: MutateMachinePathResult,
+  operation: Record<string, unknown>,
+): void {
+  if (!result.ok && result.reason !== 'timed_out') return;
+  const details = result.ok ? operation : { ...operation, outcome: 'timed_out' };
   auditRequest(request, {
     eventType: 'data.write',
     userId,
@@ -359,9 +385,12 @@ export async function GET(request: Request, context: RouteContext) {
         { status: 404 },
       );
     }
+    if (result.reason === 'timed_out') {
+      return NextResponse.json({ error: 'Opening this folder took too long. Try again.', reason: 'timed_out' }, { status: 504 });
+    }
     return NextResponse.json(
       { error: 'Failed to list the sandbox directory', reason: result.reason, detail: result.detail },
-      { status: result.reason === 'exec_failed' ? 502 : 500 },
+      { status: 502 },
     );
   }
   return NextResponse.json({ entries: result.entries });
@@ -400,8 +429,8 @@ export async function POST(request: Request, context: RouteContext) {
     const escape = await requireSandboxPathsWithinScope(resolved.handle, scope.value, [{ field: 'path', path }]);
     if (escape) return escape;
     const result = await createMachineDirectory({ handle: resolved.handle, path });
-    if (!result.ok) return mutateFailureResponse(result, 'The parent folder could not be found');
-    auditWrite(request, auth.userId, workspaceId, { op: 'create_directory', path: rawPath.value });
+    auditWrite(request, auth.userId, workspaceId, result, { op: 'create_directory', path: rawPath.value });
+    if (!result.ok) return mutateFailureResponse(result, 'The parent folder could not be found', 'save');
     return NextResponse.json({ ok: true });
   }
 
@@ -425,8 +454,8 @@ export async function POST(request: Request, context: RouteContext) {
     content: decoded.content,
     noClobber: body.overwrite === false,
   });
-  if (!result.ok) return mutateFailureResponse(result, 'The parent folder could not be found');
-  auditWrite(request, auth.userId, workspaceId, { op: 'write_file', path: rawPath.value });
+  auditWrite(request, auth.userId, workspaceId, result, { op: 'write_file', path: rawPath.value });
+  if (!result.ok) return mutateFailureResponse(result, 'The parent folder could not be found', 'save');
   return NextResponse.json({ ok: true });
 }
 
@@ -475,9 +504,8 @@ export async function PATCH(request: Request, context: RouteContext) {
     op.value === 'move'
       ? await moveMachinePath({ handle: resolved.handle, fromPath: fromPath.value, toPath: toPath.value })
       : await copyMachinePath({ handle: resolved.handle, fromPath: fromPath.value, toPath: toPath.value });
-  if (!result.ok) return mutateFailureResponse(result, notFoundMessage);
-
-  auditWrite(request, auth.userId, workspaceId, { op: op.value, fromPath: rawFromPath.value, toPath: rawToPath.value });
+  auditWrite(request, auth.userId, workspaceId, result, { op: op.value, fromPath: rawFromPath.value, toPath: rawToPath.value });
+  if (!result.ok) return mutateFailureResponse(result, notFoundMessage, op.value);
   return NextResponse.json({ ok: true });
 }
 
@@ -512,8 +540,7 @@ export async function DELETE(request: Request, context: RouteContext) {
   if (escape) return escape;
 
   const result = await deleteMachinePath({ handle: resolved.handle, path });
-  if (!result.ok) return mutateFailureResponse(result, 'The item to delete could not be found');
-
-  auditWrite(request, auth.userId, workspaceId, { op: 'delete', path: rawPath.value });
+  auditWrite(request, auth.userId, workspaceId, result, { op: 'delete', path: rawPath.value });
+  if (!result.ok) return mutateFailureResponse(result, 'The item to delete could not be found', 'delete');
   return NextResponse.json({ ok: true });
 }

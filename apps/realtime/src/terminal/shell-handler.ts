@@ -1,9 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 import type { TerminalSessionMap, TerminalSession, TerminalViewer } from './terminal-session-map';
 import { DETACHED_IDLE_MS, appendScrollback, broadcastOutput, broadcastClosed, broadcastApproval } from './terminal-session-map';
 import { localLaunch, type OpenLocalShellFn } from './local-pty-shell';
 import type { OpenPtyShellArgs, PtyShell } from './sprites-shell';
 import type { SpriteInstanceLike } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
+import type { IdleTerminalStretch } from '@pagespace/lib/services/sandbox/activity/idle-terminal';
 import type { TaskHoldController } from '@pagespace/lib/services/sandbox/sandbox-client/sprite-tasks';
 import type { SandboxBillingDeps } from '@pagespace/lib/services/sandbox/tool-runners';
 import { inProcessWindowClaimLock, type WindowClaimLock, type WindowClaimLockResult } from './window-claim-lock';
@@ -213,6 +215,8 @@ export type PersistColdTailFn = (args: PersistColdTailArgs) => Promise<void>;
 export type SessionEndDeps = {
   billing?: SandboxBillingDeps;
   persistColdTail?: PersistColdTailFn;
+  /** Records time a terminal was open with its clock stopped, for the daily usage report. Absent: not recorded. */
+  recordIdleTerminal?: (stretch: IdleTerminalStretch) => Promise<void>;
 };
 
 /**
@@ -281,6 +285,8 @@ export type ShellSessionDeps = {
    * cold tail is ever persisted.
    */
   persistColdTail?: PersistColdTailFn;
+  /** Records time a terminal was open with its clock stopped, for the daily usage report. Absent: not recorded. */
+  recordIdleTerminal?: (stretch: IdleTerminalStretch) => Promise<void>;
   /** Best-effort: records who opened a LOCAL terminal, the moment it opens. The live session decides until it ends. */
   persistOpened?: (args: { shellId: string; openedBy: TerminalOpener; openedAt: Date }) => Promise<void>;
   /**
@@ -411,6 +417,7 @@ function endShellSession(
     session.taskHold.end();
     session.taskHold = undefined;
   }
+  if (session.idle) noteIdleTime(deps, session);
   if (deps.billing && session.charge && session.connectedAt !== undefined) {
     const activeSeconds = Math.max(0, (Date.now() - session.connectedAt) / 1000);
     // Fire-and-forget by necessity: teardown has no next tick to retry on, so this
@@ -677,7 +684,7 @@ export async function settleAccruedWindow(
   sessionMap: TerminalSessionMap,
   session: TerminalSession,
   sessionKey: string,
-  { stopClock = false }: { stopClock?: boolean } = {},
+  { stopClock = () => false }: { stopClock?: () => boolean } = {},
 ): Promise<boolean> {
   if (!session.charge || session.connectedAt === undefined) return true;
   const charge = session.charge;
@@ -783,7 +790,8 @@ export async function settleAccruedWindow(
   // at the instant of resume. That is the same bounded exposure any mid-window
   // insolvency already carries, not a new one: the settle cadence, not this
   // branch, is what bounds it.
-  if (stopClock) {
+  // Asked now and not before the settle: a keystroke may have brought the shell back while it ran.
+  if (stopClock()) {
     session.connectedAt = undefined;
     return true;
   }
@@ -895,7 +903,7 @@ async function claimBillingWindowLocked(
     if (held.holdId) void billing.releaseHold(held.holdId).catch(() => {});
   };
   if (session.connectedAt !== undefined) {
-    await settleAccruedWindow(billing, sessionMap, session, sessionKey, { stopClock: true });
+    await settleAccruedWindow(billing, sessionMap, session, sessionKey, { stopClock: () => true });
     // A failed settle rolled the window back onto its actor; keep it there, and do NOT pass
     // this typist's input — it would run on someone else's window (re-review P2-1).
     if (session.connectedAt !== undefined) {
@@ -911,6 +919,7 @@ async function claimBillingWindowLocked(
   session.actorId = actorId;
   session.holdId = held.holdId;
   session.connectedAt = Date.now();
+  if (session.idle) session.idle.to ??= session.connectedAt;
   return { ok: true };
 }
 
@@ -929,6 +938,7 @@ export function resumeBillingClock(session: TerminalSession): boolean {
   if (!session.charge) return false;
   if (session.connectedAt !== undefined) return false;
   session.connectedAt = Date.now();
+  if (session.idle) session.idle.to ??= session.connectedAt;
   return true;
 }
 
@@ -985,20 +995,18 @@ function startSettleHeartbeat(
   sessionKey: string,
   persistColdTail: PersistColdTailFn | undefined,
 ): ReturnType<typeof setInterval> {
-  let settling = false;
   const interval = setInterval(async () => {
     if (sessionMap.getByKey(sessionKey) !== session) { clearInterval(interval); return; }
-    if (settling) return;
-    settling = true;
+    if (session.settling) return;
+    session.settling = true;
     try {
-      const quiesced = session.command.isQuiesced();
       // A backstop for the precise `resumeBillingClock` calls at the resume
       // sites: if a socket came back through some path that did not restart the
       // clock, this beat notices and restarts it rather than letting the session
       // run on free forever.
-      if (!quiesced && resumeBillingClock(session)) await regateResumedWindow({ billing, persistColdTail }, sessionMap, session, sessionKey);
+      if (!mayStopClock(session) && resumeBillingClock(session)) await regateResumedWindow({ billing, persistColdTail }, sessionMap, session, sessionKey);
       if (sessionMap.getByKey(sessionKey) !== session) return;
-      const solvent = await settleAccruedWindow(billing, sessionMap, session, sessionKey, { stopClock: quiesced });
+      const solvent = await settleAccruedWindow(billing, sessionMap, session, sessionKey, { stopClock: () => mayStopClock(session) });
       if (!solvent && sessionMap.getByKey(sessionKey) === session) {
         loggers.realtime.info('Shell session ended (payer out of credits at heartbeat)', {
           sessionKey,
@@ -1007,10 +1015,60 @@ function startSettleHeartbeat(
         teardownShellSession({ billing, persistColdTail }, sessionMap, session, sessionKey, -2);
       }
     } finally {
-      settling = false;
+      session.settling = false;
     }
   }, SETTLE_HEARTBEAT_MS);
   return interval;
+}
+
+/**
+ * Whether the charging clock may stand still: the shell is quiet AND we no longer ask for the machine to stay up.
+ * With nobody watching, that request is kept while an agent may still be at work (`activityObservable`), so the clock
+ * runs with it, until the request is let go or the session is reaped (`DETACHED_IDLE_MS`).
+ */
+function mayStopClock(session: TerminalSession): boolean {
+  return session.command.isQuiesced() && session.taskHold?.holding !== true;
+}
+
+/**
+ * Stops the clock once it may stand still, right after the stay-awake request was let go rather than at the next
+ * settle, which can be ten minutes later. While it stands, the stretch is recorded for the daily usage report.
+ */
+async function stopIdleClock(
+  deps: Pick<SessionEndDeps, 'billing' | 'recordIdleTerminal'>,
+  sessionMap: TerminalSessionMap,
+  session: TerminalSession,
+  sessionKey: string,
+): Promise<void> {
+  if (!deps.billing || !session.charge || session.settling) return;
+  if (session.connectedAt !== undefined && mayStopClock(session)) {
+    session.settling = true;
+    try {
+      await settleAccruedWindow(deps.billing, sessionMap, session, sessionKey, { stopClock: () => mayStopClock(session) });
+    } finally {
+      session.settling = false;
+    }
+    if (sessionMap.getByKey(sessionKey) !== session) return;
+  }
+  noteIdleTime(deps, session);
+}
+
+/** Records how long the clock has stood still so far, and starts or ends the stretch as the clock does. */
+function noteIdleTime(deps: Pick<SessionEndDeps, 'recordIdleTerminal'>, session: TerminalSession): void {
+  if (!deps.recordIdleTerminal || !session.charge || session.workspaceId === undefined) return;
+  const standing = session.connectedAt === undefined;
+  if (standing && session.idle?.to === undefined) session.idle ??= { id: randomUUID(), from: Date.now() };
+  if (session.idle === undefined) return;
+  const { id, from, to } = session.idle;
+  if (to !== undefined) session.idle = undefined;
+  void deps
+    .recordIdleTerminal({
+      id, machine: session.sandboxId, workspaceId: session.workspaceId, driveId: session.driveId ?? null, charge: session.charge,
+      from: new Date(from), to: new Date(to ?? Date.now()),
+    })
+    .catch((error) => {
+      loggers.realtime.warn('Idle terminal time could not be recorded for the usage report', { error: error instanceof Error ? error.message : String(error) });
+    });
 }
 
 /**
@@ -1040,6 +1098,7 @@ export function latestActivityAt(
  * not the whole connect scope.
  */
 function startTaskHoldHeartbeat(
+  deps: Pick<SessionEndDeps, 'billing' | 'recordIdleTerminal'>,
   taskHold: TaskHoldController,
   sessionMap: TerminalSessionMap,
   session: TerminalSession,
@@ -1090,6 +1149,7 @@ function startTaskHoldHeartbeat(
   const interval = setInterval(() => {
     if (sessionMap.getByKey(sessionKey) !== session) { clearInterval(interval); return; }
     tick();
+    void stopIdleClock(deps, sessionMap, session, sessionKey);
   }, taskHold.tickIntervalMs);
   return interval;
 }
@@ -1239,12 +1299,12 @@ export async function ensureShellSession(
   deps: ShellSessionDeps,
   request: EnsureShellSessionRequest,
 ): Promise<EnsureShellSessionResult> {
-  const { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened } = deps;
+  const { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened, recordIdleTerminal } = deps;
   const { access, target, actor, cols, rows, viewer } = request;
   const { shellId } = target;
   const { sessionKey } = access;
   /** Bundled once — see `SessionEndDeps`. Every teardown-path call below threads this through instead of `billing` alone. */
-  const sessionEndDeps: SessionEndDeps = { billing, persistColdTail };
+  const sessionEndDeps: SessionEndDeps = { billing, persistColdTail, recordIdleTerminal };
 
   // A session discovered here was found or created by SOMEONE ELSE — never
   // awaited into existence by this call — but handing it back is still only
@@ -1617,7 +1677,7 @@ export async function ensureShellSession(
     // endShellSession).
     if (createTaskHold && sandbox.backend !== 'local') {
       session.taskHold = createTaskHold({ sprite: sandbox.sprite, sessionKey });
-      session.holdInterval = startTaskHoldHeartbeat(session.taskHold, sessionMap, session, sessionKey);
+      session.holdInterval = startTaskHoldHeartbeat({ billing, recordIdleTerminal }, session.taskHold, sessionMap, session, sessionKey);
     }
 
     // Heartbeat settle (see SETTLE_HEARTBEAT_MS): bill the accrued window and
@@ -1824,12 +1884,13 @@ export function buildShellHandlers({
   persistSpriteExecId,
   billing,
   createTaskHold,
+  recordIdleTerminal,
   persistColdTail,
   persistOpened,
   windowClaimLock,
 }: ShellHandlerDeps): ShellHandlers {
   /** Bundled once per handler build — see `SessionEndDeps`. Every teardown-path call threads this through instead of `billing` alone. */
-  const sessionEndDeps: SessionEndDeps = { billing, persistColdTail };
+  const sessionEndDeps: SessionEndDeps = { billing, persistColdTail, recordIdleTerminal };
 
   /**
    * Every connectionId this SOCKET currently has a live shell session under.
@@ -2115,7 +2176,7 @@ export function buildShellHandlers({
     // things only a socket has: the pane that will watch the result, and
     // whether that pane is still there by the time there is one.
     const outcome = await ensureShellSession(
-      { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened },
+      { sessionMap, openShell, openLocalShell, checkAuth, persistSpriteExecId, billing, createTaskHold, persistColdTail, persistOpened, recordIdleTerminal },
       {
         access: plan.access,
         target: { shellId },

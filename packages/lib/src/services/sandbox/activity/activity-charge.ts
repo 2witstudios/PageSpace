@@ -3,7 +3,7 @@
 import { eq } from '@pagespace/db/operators';
 import { db } from '@pagespace/db/db';
 import { driveEnvs } from '@pagespace/db/schema/drive-envs';
-import type { MachineActivityRow } from '@pagespace/db/schema/machine-activity';
+import { MACHINE_ACTIVITY_KINDS, type MachineActivityKind, type MachineActivityRow } from '@pagespace/db/schema/machine-activity';
 import { MACHINE_HOLD_ESTIMATE_CENTS, MACHINE_MARKUP_BPS } from '../../../billing/credit-pricing';
 import { chargeMillicents } from '../../../billing/credit-core';
 import { computeChargeFor, computeSpendKind, type ComputeCharge } from '../../../billing/compute-charge';
@@ -28,6 +28,8 @@ export async function resolveActivityCharge({ driveId, ownerId, envId }: Pick<Ma
   return payer === null ? null : computeChargeFor(payer, ownerId);
 }
 
+const isChargedKind = (kind: MachineActivityRow['kind']): kind is MachineActivityKind => (MACHINE_ACTIVITY_KINDS as readonly string[]).includes(kind);
+
 /** What to reserve: one command's worth, plus the time used and not yet charged. */
 export const activityHoldCents = (unsettledMs: number): number =>
   MACHINE_HOLD_ESTIMATE_CENTS + Math.ceil(chargeMillicents(calculateMachineCostDollars({ activeSeconds: unsettledMs / 1000 }), MACHINE_MARKUP_BPS) / 1000);
@@ -44,6 +46,8 @@ export const gateActivity = (charge: ComputeCharge, estCostCents: number): Promi
  * `no-payer`: the organization's pool is gone, and its charge never moves to a person.
  */
 export async function chargeActivity(row: MachineActivityRow, span: TimeSpan, ms: number): Promise<'charged' | 'not-recorded' | 'no-payer'> {
+  const { kind } = row;
+  if (!isChargedKind(kind)) throw new Error(`${kind} is only reported, never charged`);
   const charge = chargeOfRow(row);
   const walletId = await computeSettleWalletId(charge);
   if (walletId === null) return 'no-payer';
@@ -51,8 +55,8 @@ export async function chargeActivity(row: MachineActivityRow, span: TimeSpan, ms
     userId: charge.userId,
     walletId,
     provider: 'sprites',
-    model: MACHINE_ACTIVITY_MODELS[row.kind],
-    source: row.kind,
+    model: MACHINE_ACTIVITY_MODELS[kind],
+    source: kind,
     spendKind: computeSpendKind(charge),
     driveId: row.driveId ?? undefined,
     sessionId: row.holderId,
@@ -61,7 +65,7 @@ export async function chargeActivity(row: MachineActivityRow, span: TimeSpan, ms
     success: true,
     markupBpsOverride: MACHINE_MARKUP_BPS,
     costSource: 'list_price',
-    metadata: { type: 'machine_activity', activity: row.kind, machine: row.machine, holder: row.holderKind, from: span.from.toISOString(), to: span.to.toISOString() },
+    metadata: { type: 'machine_activity', activity: kind, machine: row.machine, holder: row.holderKind, from: span.from.toISOString(), to: span.to.toISOString() },
   });
   return outcome.persisted ? 'charged' : 'not-recorded';
 }

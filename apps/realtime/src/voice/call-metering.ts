@@ -74,7 +74,11 @@ export type MeterStopReason =
   | 'call_ended'
   | 'idle_timeout'
   | 'duration_cap'
-  | 'credit_exhausted';
+  | 'credit_exhausted'
+  | 'too_many_at_once';
+
+/** Said when a call is refused or ended only because too much AI is running at once: waiting clears it, credits do not. */
+export const TOO_MANY_CALLS_MESSAGE = 'Too many AI requests are running at once. Wait for one to finish, then try again.';
 
 export type CallMeter = {
   /** Fold one response's usage into the running total. */
@@ -319,12 +323,14 @@ export const startCallMeter = async (
       maxInFlight: REALTIME_MAX_INFLIGHT,
     });
     if (!next.allowed) {
-      loggers.realtime.info('Realtime voice call stopped: no credit for the next window', {
+      const tooMany = next.reason === 'too_many_in_flight';
+      loggers.realtime.info(`Realtime voice call stopped: ${tooMany ? 'too much running at once' : 'no credit'} for the next window`, {
         callId,
         userId,
         reason: next.reason,
       });
-      onLimit('credit_exhausted', 'This call ran out of credits.');
+      if (tooMany) onLimit('too_many_at_once', TOO_MANY_CALLS_MESSAGE);
+      else onLimit('credit_exhausted', 'This call ran out of credits.');
       return;
     }
     holdId = next.holdId;

@@ -39,6 +39,7 @@ import { computeTierForDrive } from '@pagespace/lib/billing/sandbox-eligibility'
 import { acquireCodeExecutionSlot, releaseCodeExecutionSlot } from '@pagespace/lib/services/sandbox/quota';
 import { createSpritesSandboxClient, createSpriteHandleCache, type SpritesSdk } from '@pagespace/lib/services/sandbox/sandbox-client/sprites';
 import { createSpriteSandboxHost } from '@pagespace/lib/services/sandbox/sandbox-client/sprite-sandbox-host';
+import { recordIdleTerminal } from '@pagespace/lib/services/sandbox/activity/idle-terminal';
 import {
   createSpriteTasksClient,
   createTaskHoldController,
@@ -560,6 +561,7 @@ const shellSessionDeps: ShellSessionDeps = {
   billing: defaultSandboxBillingDeps,
   // re-review P2-1: billing-window claims serialize per session ACROSS realtime instances.
   windowClaimLock: pgWindowClaimLock,
+  recordIdleTerminal,
   // Sprites Tasks API hold (leaf 5-1): while an agent is running or a
   // viewer attached, a short-expiry platform task (refreshed on a
   // heartbeat, deleted on exit) keeps the sprite from cold-pausing mid-run;

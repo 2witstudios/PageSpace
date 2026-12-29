@@ -13,7 +13,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
   },
 }));
 
-import {
+import { TOO_MANY_CALLS_MESSAGE,
   startCallMeter,
   type CallMeter,
   type CallMeterOptions,
@@ -292,6 +292,18 @@ describe('startCallMeter — settling', () => {
     expect(h.limits).toEqual([
       { reason: 'credit_exhausted', message: expect.any(String) },
     ]);
+  });
+
+  it('given too much running at once for the next window, should end the call saying that and not that credits ran out', async () => {
+    let calls = 0;
+    const gate = vi.fn(async () => (++calls === 1
+      ? { allowed: true, reason: 'ok' as const, holdId: 'hold-1' }
+      : { allowed: false, reason: 'too_many_in_flight' as const }));
+    const { options, h } = harness({ gate: gate as unknown as CallMeterOptions['gate'] });
+    const meter = await startedMeter(options);
+    meter.record(usage());
+    await meter.settle();
+    expect(h.limits).toEqual([{ reason: 'too_many_at_once', message: TOO_MANY_CALLS_MESSAGE }]);
   });
 
   it('given the settle sink throws, should keep the call up rather than take it down', async () => {

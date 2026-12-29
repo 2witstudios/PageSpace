@@ -28,6 +28,8 @@ import { ACTIVITY_HOLD_TTL_MS } from '../activity-core';
 import { createActivityMeter } from '../activity-meter';
 import { defaultActivitySettleDeps, settleMachineActivitySerialized } from '../activity-settle';
 import { dbActivityStore } from '../activity-store';
+import { idleTerminalSeconds, recordIdleTerminal } from '../idle-terminal';
+import { chargeActivity } from '../activity-charge';
 import { takeUnfundedAccess } from '../unfunded-access';
 import { rateLimitBuckets } from '@pagespace/db/schema/rate-limit-buckets';
 
@@ -270,5 +272,48 @@ describe('machine activity', () => {
     await db.insert(machineActivity).values({ kind: 'preview', machine: gone, holderKind: 'env', holderId: envId, userId: gone, startedAt: old, lastSeenAt: old });
     await db.delete(users).where(eq(users.id, gone));
     expect(await db.select().from(machineActivity).where(eq(machineActivity.machine, gone))).toEqual([]);
+  });
+});
+
+describe('time a terminal stood idle', () => {
+  const stretch = (id: string, from: number, to: number) => ({
+    id, machine, workspaceId: sessionId, driveId, charge: { kind: 'user' as const, userId }, from: minutesAgo(from), to: minutesAgo(to),
+  });
+  const chargedRows = () => db.select().from(aiUsageLogs).where(eq(aiUsageLogs.userId, userId));
+
+  it('is one row that grows, and is counted once per machine and only inside the window asked for', async () => {
+    if (!dbAvailable) return;
+    const [one, two] = [createId(), createId()];
+    await recordIdleTerminal(stretch(one, 60, 50));
+    await recordIdleTerminal(stretch(one, 60, 40));
+    await recordIdleTerminal(stretch(one, 60, 45)); // a late write does not take time back
+    await recordIdleTerminal(stretch(two, 50, 30)); // a second terminal on the same machine, ten minutes of it at once
+    expect(await db.select().from(machineActivity).where(eq(machineActivity.id, one))).toHaveLength(1);
+    const seconds = async (from: number, to: number) => (await idleTerminalSeconds({ start: minutesAgo(from), end: minutesAgo(to) })).get(machine);
+    expect(await seconds(120, 0)).toBeCloseTo(30 * 60, 0);
+    expect(await seconds(55, 35)).toBeCloseTo(20 * 60, 0);
+    expect(await seconds(20, 0)).toBeUndefined();
+  });
+
+  it('is never charged, not even when it is left unsettled', async () => {
+    if (!dbAvailable) return;
+    const id = createId();
+    await recordIdleTerminal(stretch(id, 60, 30));
+    await db.update(machineActivity).set({ settledAt: null, settledThrough: null }).where(eq(machineActivity.id, id));
+    await settleMachineActivitySerialized();
+    expect(await chargedRows()).toEqual([]);
+    const [row] = await db.select().from(machineActivity).where(eq(machineActivity.id, id));
+    await expect(chargeActivity(row, { from: row.startedAt, to: row.lastSeenAt }, 1000)).rejects.toThrow(/never charged/);
+    expect(await chargedRows()).toEqual([]);
+  });
+
+  it('does not count as paid: a preview at the same time is charged in full', async () => {
+    if (!dbAvailable) return;
+    await recordIdleTerminal(stretch(createId(), 60, 30));
+    await db.insert(machineActivity).values({ kind: 'preview', machine, holderKind: 'env', holderId: envId, driveId, userId, startedAt: minutesAgo(50), lastSeenAt: minutesAgo(40) });
+    await settleMachineActivitySerialized();
+    const rows = await chargedRows();
+    expect(rows).toHaveLength(1);
+    expect((rows[0].duration ?? 0) / 1000).toBeCloseTo(600, 0);
   });
 });

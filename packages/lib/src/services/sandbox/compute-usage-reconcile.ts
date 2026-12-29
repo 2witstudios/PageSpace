@@ -24,6 +24,7 @@ import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { aiUsageLogs } from '@pagespace/db/schema/monitoring';
 import { MACHINE_RATES } from '../../billing/credit-pricing';
 import { MACHINE_ACTIVITY_MODELS, TERMINAL_MACHINE_MODEL } from '../../monitoring/usage-source';
+import { idleTerminalSeconds } from './activity/idle-terminal';
 import {
   fetchProviderUsage,
   resolveProviderUsageConfig,
@@ -66,6 +67,8 @@ export interface ComputeUsageReconcileDeps {
   listRecordedUsage: (window: UsageWindow) => Promise<RecordedUsage[]>;
   /** Which of these machines our rows name, and as what. */
   findMachineKinds: (machines: string[]) => Promise<Map<string, MachineKind>>;
+  /** Per machine, the seconds a terminal was open with its clock stopped. Never charged. */
+  listIdleTerminalSeconds: (window: UsageWindow) => Promise<Map<string, number>>;
   now: () => Date;
 }
 
@@ -114,6 +117,8 @@ export const defaultComputeUsageReconcileDeps: ComputeUsageReconcileDeps = {
     return kinds;
   },
 
+  listIdleTerminalSeconds: idleTerminalSeconds,
+
   now: () => new Date(),
 };
 
@@ -127,6 +132,8 @@ export interface ComparedUsage {
 export interface MachineUsageReport extends ComparedUsage {
   machine: string;
   kind: MachineKind;
+  /** Hours a terminal was open here with its clock stopped. A difference beside a high figure points to an idle terminal, beside none to a program in the background. */
+  idleTerminalHours: number;
 }
 
 export interface ComputeUsageReport {
@@ -183,7 +190,7 @@ export async function reconcileComputeUsage(
   if (usage.outcome !== 'ok') return usage;
 
   // One row per machine: the query groups by it.
-  const recordedRows = await deps.listRecordedUsage(window);
+  const [recordedRows, idleSeconds] = await Promise.all([deps.listRecordedUsage(window), deps.listIdleTerminalSeconds(window)]);
   const recordedByMachine = new Map<string, RecordedUsage>();
   const recordedTotal = { activeSeconds: 0, previewSeconds: 0, filesSeconds: 0, costDollars: 0 };
   let recordedWithoutMachineDollars = 0;
@@ -212,7 +219,7 @@ export async function reconcileComputeUsage(
     providerCostByKind[kind] = round(providerCostByKind[kind] + compared.provider.costDollars);
     // Our browser rows name no machine, so a browser machine has nothing to be compared with one by one.
     if (kind !== 'browser' && Math.abs(compared.differenceDollars) >= MIN_REPORTED_DIFFERENCE_DOLLARS) {
-      differing.push({ machine, kind, ...compared });
+      differing.push({ machine, kind, idleTerminalHours: round((idleSeconds.get(machine) ?? 0) / SECONDS_PER_HOUR), ...compared });
     }
   }
   differing.sort((a, b) => Math.abs(b.differenceDollars) - Math.abs(a.differenceDollars));

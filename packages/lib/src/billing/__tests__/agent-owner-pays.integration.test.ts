@@ -331,7 +331,7 @@ describe('machine time of an agent whose owner pays (real gate and settle)', () 
     expect((await usageOf(agentId)).map((row) => row.walletId)).toEqual([ownerWalletId]);
   });
 
-  it("preview time, settled later without its hold, and storage are the owner's too", async () => {
+  it.each(['preview', 'files'] as const)("%s time, settled later without its hold, and storage are the owner's too", async (kind) => {
     if (!dbAvailable) return;
     const { ownerId, ownerWalletId, agentId, charge } = await seed();
     const agentBefore = await walletOf(agentId);
@@ -343,7 +343,7 @@ describe('machine time of an agent whose owner pays (real gate and settle)', () 
     const to = new Date();
     const from = new Date(to.getTime() - HOUR * 1000);
     const [row] = await db.insert(machineActivity)
-      .values({ kind: 'preview', machine: `m-${agentId}`, holderKind: 'session', holderId: 'ws-none', userId: agentId, startedAt: from, lastSeenAt: to })
+      .values({ kind, machine: `m-${agentId}`, holderKind: 'session', holderId: 'ws-none', userId: agentId, startedAt: from, lastSeenAt: to })
       .returning();
     expect(await chargeActivity(row, { from, to }, HOUR * 1000)).toBe('charged');
     expect(await defaultReconcileSandboxStorageDeps.chargeStorage({ charge, subjectKind: 'session', subjectId: 'ws-none', costDollars: 1, gbMonths: 1 }))
