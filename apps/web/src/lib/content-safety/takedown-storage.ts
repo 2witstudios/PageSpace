@@ -13,6 +13,7 @@ import {
 import { ENVELOPE_HEADER_LENGTH, createEnvelopeDecipher, hasEnvelopeMagic } from '@pagespace/lib/encryption/envelope-crypto';
 import { copyObject } from '@pagespace/lib/services/copy-object';
 import { normalizeContentHash } from '@pagespace/lib/content-safety/policy';
+import { deletePermanently } from '@pagespace/lib/services/permanent-delete';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
 import { deleteS3Keys, headS3Object, isS3NotFound, listS3Prefix, type S3ObjectInfo } from '@/lib/storage/s3-objects';
 import {
@@ -278,7 +279,8 @@ export function createTakedownStorage(): TakedownStorage {
 
     async deleteFromUploads(contentHash, caseId, isPreserved) {
       const hash = requireHash(contentHash);
-      const keys = (await listUploadsObjects(hash)).map((object) => object.key);
+      const objects = await listUploadsObjects(hash);
+      const keys = objects.map((object) => object.key);
       const holdKey = holdKeyFor(caseId, hash);
       const hold = await headS3Object(getS3Client(), getS3Bucket(), holdKey);
 
@@ -294,11 +296,21 @@ export function createTakedownStorage(): TakedownStorage {
         }
       }
 
-      await deleteS3Keys(getS3Client(), getS3Bucket(), keys);
-      // The hold copy goes last, and only here: by the planner's order this step
-      // runs after preservation is settled, so the copy has served its purpose.
-      if (hold) await getS3Client().send(new DeleteObjectCommand({ Bucket: getS3Bucket(), Key: holdKey }));
-      return keys.length + (hold ? 1 : 0);
+      const { purged, earlier } = await deletePermanently(
+        {
+          client: getS3Client(),
+          bucket: getS3Bucket(),
+          folders: [...uploadsPrefixesFor(hash), `content-hold/${caseId}/`],
+          objects: hold ? [...objects, hold] : objects,
+        },
+        async () => {
+          await deleteS3Keys(getS3Client(), getS3Bucket(), keys);
+          // The hold copy goes last, and only here: by the planner's order this step
+          // runs after preservation is settled, so the copy has served its purpose.
+          if (hold) await getS3Client().send(new DeleteObjectCommand({ Bucket: getS3Bucket(), Key: holdKey }));
+        },
+      );
+      return { deleted: keys.length + (hold ? 1 : 0), purged, earlier };
     },
 
     async listAvatarObjects(userId) {

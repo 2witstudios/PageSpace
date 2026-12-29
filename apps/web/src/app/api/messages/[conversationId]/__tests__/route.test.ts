@@ -432,14 +432,14 @@ describe('POST /api/messages/[conversationId]', () => {
 
   // ===== 2. Ownership + linkage =====
   describe('ownership and conversation linkage', () => {
-    it('returns 403 + authz.access.denied audit and does not persist when file is not owned by sender', async () => {
-      mockInsertDmMessageWithAttachment.mockResolvedValue({ kind: 'wrong_owner' });
+    it('returns 403 + authz.access.denied audit and does not persist when the file is not linked to the conversation', async () => {
+      mockInsertDmMessageWithAttachment.mockResolvedValue({ kind: 'not_linked' });
 
       const res = await callRoute({ fileId: FILE_ID, attachmentMeta: imageMeta });
 
       expect(res.status).toBe(403);
       const body = await res.json();
-      expect(body.error).toMatch(/do not own this file/i);
+      expect(body.error).toMatch(/not linked to this conversation/i);
       expect(mockCreateOrUpdateMessageNotification).not.toHaveBeenCalled();
       expect(mockAuditRequest).toHaveBeenCalledWith(
         expect.anything(),
@@ -1176,8 +1176,8 @@ describe('POST /api/messages/[conversationId] (thread reply)', () => {
     expect(body.error).toMatch(/file not found/i);
   });
 
-  it('returns 403 + authz.access.denied audit when the reply fileId is not owned by the sender', async () => {
-    mockInsertDmThreadReply.mockResolvedValueOnce({ kind: 'wrong_owner' });
+  it('returns 403 + authz.access.denied audit when the reply fileId is not linked to the conversation', async () => {
+    mockInsertDmThreadReply.mockResolvedValueOnce({ kind: 'not_linked' });
 
     const res = await callRoute({
       content: 'x',
@@ -1188,7 +1188,7 @@ describe('POST /api/messages/[conversationId] (thread reply)', () => {
 
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toMatch(/do not own this file/i);
+    expect(body.error).toMatch(/not linked to this conversation/i);
     expect(mockAuditRequest).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -1204,7 +1204,7 @@ describe('POST /api/messages/[conversationId] (thread reply)', () => {
     // The repository reports which check failed, not which file failed it.
     // Pinning resourceId to the first attachment would put an innocent file's
     // id in an authz.access.denied record.
-    mockInsertDmThreadReply.mockResolvedValueOnce({ kind: 'wrong_owner' });
+    mockInsertDmThreadReply.mockResolvedValueOnce({ kind: 'not_linked' });
     const meta = { originalName: 'a.png', size: 1, mimeType: 'image/png', contentHash: 'A'.repeat(64) };
 
     const res = await callRoute({

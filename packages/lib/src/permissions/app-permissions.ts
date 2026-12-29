@@ -314,18 +314,19 @@ export async function getAppDriveAccessLevel(
   actor: AccessActor,
   tokenId: string,
   driveId: string,
+  options: { throwOnError?: boolean } = {},
 ): Promise<PermissionLevel | null> {
   const membership = await fetchAppMembershipContext(actor, tokenId, driveId);
   if (!membership) return null;
 
   if (membership.role === null) {
-    return getUserAccessLevel(membership.owner, driveId);
+    return getUserAccessLevel(membership.owner, driveId, options);
   }
 
   const isAdminLike = membership.role === 'ADMIN' || membership.role === 'OWNER';
   return intersectPermissionLevels(
     { canView: true, canEdit: true, canShare: isAdminLike, canDelete: isAdminLike },
-    await getUserAccessLevel(membership.owner, driveId),
+    await getUserAccessLevel(membership.owner, driveId, options),
   );
 }
 

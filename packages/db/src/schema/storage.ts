@@ -115,7 +115,10 @@ export const pendingUploads = pgTable('pending_uploads', {
   payerOrgId: text('payerOrgId'),
   /** What the uploader said its bytes are (PROOF_PATTERN, multipart-upload-core). Set at finish. */
   proof: text('proof'),
-  /** Set by the processor once it has read the file through, so a retry doesn't read it again. */
+  /**
+   * Set by the processor once it has read the file through, so a retry doesn't read it again.
+   * On a single-PUT row: the file it is publishing.
+   */
   contentHash: text('contentHash'),
   detectedMimeType: text('detectedMimeType'),
   /**

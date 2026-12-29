@@ -64,6 +64,11 @@ export const pendingUploadsRepository = {
     await db.delete(pendingUploads).where(eq(pendingUploads.id, id));
   },
 
+  /** Release a reservation whose upload is not publishing its file yet: once it is, completing it releases the row. */
+  deleteUnlessPublishing: async (id: string): Promise<void> => {
+    await db.delete(pendingUploads).where(and(eq(pendingUploads.id, id), isNull(pendingUploads.contentHash)));
+  },
+
   /** Live (unexpired) reservations currently held by a user. */
   countLiveForUser: async (userId: string, now: Date): Promise<number> => {
     const result = await db
@@ -108,6 +113,11 @@ export async function reserveUploadSlot(
  */
 export async function releasePendingUpload(id: string): Promise<void> {
   await pendingUploadsRepository.deleteById(id);
+}
+
+/** Release a reservation on the uploader's request. */
+export async function cancelPendingUpload(id: string): Promise<void> {
+  await pendingUploadsRepository.deleteUnlessPublishing(id);
 }
 
 /** Live in-flight upload count for a user — the derived replacement for users.activeUploads. */

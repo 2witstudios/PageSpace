@@ -209,28 +209,6 @@ export const storageRepository = {
     }));
   },
 
-  /**
-   * H3: does the caller already legitimately reference this content hash?
-   * True when the caller uploaded the blob before (files.createdBy = userId, in
-   * any drive) OR a FILE page in the target drive already points at the hash.
-   * Only such callers may take the dedup fast-path / link a pre-existing object.
-   */
-  userReferencesContentHash: async (
-    userId: string,
-    contentHash: string,
-    driveId: string,
-  ): Promise<boolean> => {
-    const result = await db.execute(sql`
-      SELECT 1 WHERE EXISTS (
-        SELECT 1 FROM files WHERE id = ${contentHash} AND "createdBy" = ${userId}
-      ) OR EXISTS (
-        SELECT 1 FROM pages
-        WHERE "contentHash" = ${contentHash} AND "driveId" = ${driveId} AND type = 'FILE'
-      )
-    `);
-    return result.rows.length > 0;
-  },
-
   /** The drive's billing facts (owner, org); undefined when the drive does not exist. */
   findDriveBillingFacts: async (driveId: string, executor: DrizzleTx | typeof db = db): Promise<DriveBillingFacts | undefined> => {
     const [row] = await executor.select({ ownerId: drives.ownerId, orgId: drives.orgId }).from(drives).where(eq(drives.id, driveId)).limit(1);

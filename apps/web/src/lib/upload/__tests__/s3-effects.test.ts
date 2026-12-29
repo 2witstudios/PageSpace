@@ -52,6 +52,8 @@ vi.mock('@/lib/presigned-url', () => ({
   getS3Bucket: () => 'test-bucket',
 }));
 
+vi.mock('../upload-signing', () => ({ getUploadSigningClient: () => ({}) }));
+
 import { createHash } from 'crypto';
 import { issuePresignedPutUrl, checkObjectExists, putObject, digestStoredObject, deleteStoredObject, copyStoredObject } from '../s3-effects';
 

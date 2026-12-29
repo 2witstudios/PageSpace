@@ -10,6 +10,7 @@ import { DeleteObjectsCommand, GetObjectCommand, HeadObjectCommand, ListObjectsV
 export interface S3ObjectInfo {
   key: string;
   size: number;
+  etag?: string;
 }
 
 /** Not-found from HeadObject / GetObject, in any of the shapes the SDK reports it. */
@@ -30,7 +31,7 @@ function isS3InvalidRange(err: unknown): boolean {
 export async function headS3Object(client: S3Client, bucket: string, key: string): Promise<S3ObjectInfo | null> {
   try {
     const head = await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
-    return { key, size: head.ContentLength ?? 0 };
+    return { key, size: head.ContentLength ?? 0, etag: head.ETag };
   } catch (err) {
     if (isS3NotFound(err)) return null;
     throw err;
@@ -45,7 +46,7 @@ export async function listS3Prefix(client: S3Client, bucket: string, prefix: str
     const listed = await client.send(
       new ListObjectsV2Command({ Bucket: bucket, Prefix: prefix, ContinuationToken: continuationToken }),
     );
-    for (const obj of listed.Contents ?? []) if (obj.Key) objects.push({ key: obj.Key, size: obj.Size ?? 0 });
+    for (const obj of listed.Contents ?? []) if (obj.Key) objects.push({ key: obj.Key, size: obj.Size ?? 0, etag: obj.ETag });
     continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
   } while (continuationToken);
   return objects;

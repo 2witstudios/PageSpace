@@ -6,6 +6,7 @@ import { pages } from '@pagespace/db/schema/core';
 import { getUserDrivePermissions } from '@pagespace/lib/permissions/permissions';
 import { getAppDriveAccessLevel } from '@pagespace/lib/permissions/app-permissions';
 import { chargeStorageForStore, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
+import { recordPublishing } from '@pagespace/lib/services/multipart-uploads';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
 import { buildS3Key } from '@pagespace/lib/services/upload-validation';
@@ -13,8 +14,9 @@ import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { contentBlockedResponse } from '@/lib/upload/content-blocked-response';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { enqueueProcessorJob } from '@/lib/upload/processor-effects';
-import { CrossTenantClaimError, createUploadedPageInTx, recordPageUpload } from '@/lib/upload/finalize-page-upload';
+import { createUploadedPageInTx, recordPageUpload } from '@/lib/upload/finalize-page-upload';
 import { digestStoredObject } from '@/lib/upload/s3-effects';
+import { canReuseDriveFile } from '@/lib/upload/stored-file-access';
 import { promoteStagedUpload } from '@/lib/upload/promote-staged-upload';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
@@ -58,12 +60,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid or expired jobId' }, { status: 403 });
   }
   const { contentHash, driveId, fileSize, mimeType } = reserved;
-  // H3 hint captured at presign (server-trusted). The authoritative anti-claim
-  // check is the atomic `files`-row ownership claim in the transaction below;
-  // this only short-circuits the legitimate-dedup case. Default to the safe
-  // (most restrictive) value if an older slot lacks it.
-  const callerAlreadyReferences = reserved.callerAlreadyReferences ?? false;
-
   // Scoped MCP tokens may only act on the drive they were granted for.
   const scopeError = checkMCPCreateScope(auth, driveId);
   if (scopeError) return scopeError;
@@ -120,9 +116,11 @@ export async function POST(request: Request) {
   // can keep rewriting. promoteStagedUpload copies staging to a server-only
   // holding key, hashes that copy, and publishes exactly it to the served key —
   // so only bytes this server hashed are ever written there. With no staging
-  // object (the dedup fast-path skipped the PUT), the existing served object is
-  // hashed instead; a mismatch there is refused but never deleted, since other
-  // completions may own that shared key. The blocklist check above ran on the
+  // object (the upload was skipped), the caller must be one who may reuse the
+  // stored file, asked again here and before storage is read, so the answer says
+  // nothing about what is stored. The served object is then hashed; a mismatch
+  // there is refused but never deleted, since other completions may own that
+  // shared key. The blocklist check above ran on the
   // declared hash; equal hashes mean it covered the verified bytes too.
   const s3Key = buildS3Key(contentHash);
   const refuse = async (body: { error: string }, status: number) => {
@@ -130,15 +128,18 @@ export async function POST(request: Request) {
     await releasePendingUpload(jobId).catch(() => undefined);
     return NextResponse.json(body, { status });
   };
+  const NOT_VERIFIED = { error: 'This file could not be verified for upload. Please re-upload the original file.' };
   const VERIFY_FAILED = { error: 'Uploaded file failed integrity verification' };
   const logContext = { userId, driveId, jobId, contentHash };
   try {
+    await recordPublishing({ id: jobId, userId, fileSize, contentHash });
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: fileSize, servedKey: s3Key });
     if (promoted.status === 'mismatch') {
       loggers.security.warn('Upload verify: staged bytes do not match the declared hash', logContext);
       return await refuse(VERIFY_FAILED, 422);
     }
     if (promoted.status === 'no_staging') {
+      if (!(await canReuseDriveFile(auth, contentHash, driveId))) return await refuse(NOT_VERIFIED, 409);
       const existing = await digestStoredObject(s3Key, fileSize);
       if (existing.status === 'missing') {
         return await refuse({ error: 'Uploaded object not found in storage' }, 409);
@@ -170,19 +171,12 @@ export async function POST(request: Request) {
       parentId: resolvedParentId,
       position,
       afterNodeId,
-      callerAlreadyReferences,
     }));
     newPage = result.page;
     fileWasInserted = result.fileWasInserted;
   } catch (err) {
     uploadSemaphore.releaseUploadSlot(jobId);
     await releasePendingUpload(jobId).catch(() => undefined);
-    if (err instanceof CrossTenantClaimError) {
-      return NextResponse.json(
-        { error: 'This file could not be verified for upload. Please re-upload the original file.' },
-        { status: 409 },
-      );
-    }
     throw err;
   }
 

@@ -23,7 +23,8 @@ export async function isUsableParent(parentId: string | null, driveId: string): 
  * Whether `actor` may still put a file where a multipart upload is going. Hours
  * can pass between its start and its end, so this is asked again at finish and
  * at finalization. A drive-scoped token is its own drive member: its role
- * decides, not its owner's.
+ * decides, not its owner's. A check that could not be made throws: saying no
+ * would throw the finished upload away.
  */
 export async function checkUploadTargetAccess(
   actor: AccessActor,
@@ -33,8 +34,8 @@ export async function checkUploadTargetAccess(
   switch (target.type) {
     case 'drive': {
       const access = scopedTokenId
-        ? await getAppDriveAccessLevel(actor, scopedTokenId, target.driveId)
-        : await getUserDrivePermissions(actor, target.driveId);
+        ? await getAppDriveAccessLevel(actor, scopedTokenId, target.driveId, { throwOnError: true })
+        : await getUserDrivePermissions(actor, target.driveId, { throwOnError: true });
       if (!access?.canEdit) return denied('You no longer have permission to upload to this drive');
       if (!(await isUsableParent(target.parentId, target.driveId))) return denied('The folder this file was going into no longer exists');
       return { ok: true };
@@ -42,7 +43,7 @@ export async function checkUploadTargetAccess(
     case 'page': {
       const channel = await db.query.pages.findFirst({ where: eq(pages.id, target.pageId), columns: { type: true, driveId: true } });
       if (channel?.type !== 'CHANNEL' || channel.driveId !== target.driveId) return denied('This channel no longer exists');
-      return (await canUserEditPage(actor, target.pageId)) ? { ok: true } : denied('You no longer have permission to upload files in this channel');
+      return (await canUserEditPage(actor, target.pageId, { throwOnError: true })) ? { ok: true } : denied('You no longer have permission to upload files in this channel');
     }
     case 'conversation': {
       const conversation = await db.query.dmConversations.findFirst({

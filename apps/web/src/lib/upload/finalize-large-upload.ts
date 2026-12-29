@@ -43,7 +43,8 @@ const done = (upload: { target: PendingUploadTarget; resultId: string | null }):
  * Runs with no one signed in: finish checked the uploader's credential, sign-in
  * policy included, and this asks again whether they may still write there. The
  * hash, type and size come from the upload's row, which only the processor and
- * finish write. The row's lock and its status make it happen once, however often
+ * finish write: a row with a hash is one whose uploader proved to have these bytes
+ * (PROOF_PATTERN, multipart-upload-core), so the file may be linked to them. The row's lock and its status make it happen once, however often
  * the job is retried.
  *
  * `published: false` means the processor found the hash on the blocklist and kept
@@ -59,8 +60,10 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
   }
 
   const refuse = async (error: string): Promise<FinalizeOutcome> => {
-    await failMultipartUpload(uploadId, error);
-    return { outcome: 'refused' };
+    if (await failMultipartUpload(uploadId, error)) return { outcome: 'refused' };
+    // Another finalization of the same upload settled it first, and may have made the page.
+    const settled = await findMultipartUpload(uploadId);
+    return settled?.status === 'done' ? done(settled) : { outcome: 'gone' };
   };
 
   const { target, userId, contentHash } = upload;
@@ -107,8 +110,6 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
           parentId: target.parentId,
           position: target.position,
           afterNodeId: target.afterNodeId,
-          callerAlreadyReferences: false,
-          serverHashedCallersBytes: true,
         });
         resultId = created.page.id;
         fileWasInserted = created.fileWasInserted;
@@ -117,7 +118,9 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
           fileRecord: buildAttachmentFileRecord({ contentHash, target, fileSize: upload.fileSize, mimeType, userId }),
           target,
           userId,
+          uploadedForThisJob: true,
         });
+        if (saved.kind !== 'saved') throw new Error('An uploaded attachment was not linked');
         resultId = contentHash;
         fileWasInserted = saved.inserted;
       }

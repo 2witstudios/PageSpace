@@ -100,7 +100,8 @@ export function validateUserMessageFileParts(
     // Already-persisted attachment echoed back by the client (e.g. resend/regenerate
     // resubmitting history that now carries a presigned chat-attachment GET URL instead
     // of the original data: URL) — it was validated when first uploaded, so skip the
-    // new-upload checks below rather than rejecting it as an invalid data URL.
+    // new-upload checks below rather than rejecting it as an invalid data URL. Whether the
+    // sender may use it is a separate question, and the route's: see mayUseStoredImages.
     if (parseChatAttachmentStorageKey(url)) {
       continue;
     }

@@ -11,7 +11,7 @@ vi.mock('@pagespace/lib/services/upload-semaphore', () => ({
 }));
 
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({
-  releasePendingUpload: vi.fn(),
+  cancelPendingUpload: vi.fn(),
 }));
 
 vi.mock('@pagespace/lib/audit/audit-log', () => ({ auditRequest: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock('@/lib/upload/s3-effects', () => ({
 import { POST } from '../route';
 import { authenticateRequestWithOptions } from '@/lib/auth';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
-import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
+import { cancelPendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 
 const JOB_ID = 'user-1-slot-abc';
@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.mocked(authenticateRequestWithOptions).mockResolvedValue(makeAuth());
   vi.mocked(uploadSemaphore.verifySlotOwner).mockReturnValue(true);
   vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ contentHash: 'a'.repeat(64), driveId: 'drive-1', fileSize: 1024, mimeType: 'image/jpeg' });
-  vi.mocked(releasePendingUpload).mockResolvedValue(undefined);
+  vi.mocked(cancelPendingUpload).mockResolvedValue(undefined);
   mockDeleteStoredObject.mockResolvedValue(undefined);
 });
 
@@ -66,7 +66,7 @@ describe('POST /api/upload/cancel', () => {
     const res = await POST(makeRequest({ jobId: JOB_ID }));
     expect(res.status).toBe(200);
     expect(uploadSemaphore.releaseUploadSlot).toHaveBeenCalledWith(JOB_ID);
-    expect(releasePendingUpload).toHaveBeenCalledWith(JOB_ID);
+    expect(cancelPendingUpload).toHaveBeenCalledWith(JOB_ID);
     expect(auditRequest).toHaveBeenCalled();
   });
 

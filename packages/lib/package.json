@@ -313,6 +313,7 @@
     "./services/pending-uploads": "./dist/services/pending-uploads.js",
     "./services/pending-uploads-core": "./dist/services/pending-uploads-core.js",
     "./services/multipart-uploads": "./dist/services/multipart-uploads.js",
+    "./services/permanent-delete": "./dist/services/permanent-delete.js",
     "./services/multipart-upload-core": "./dist/services/multipart-upload-core.js",
     "./services/copy-object": "./dist/services/copy-object.js",
     "./services/quote-enrichment": "./dist/services/quote-enrichment.js",
@@ -1080,6 +1081,9 @@
       ],
       "services/multipart-uploads": [
         "./dist/services/multipart-uploads.d.ts"
+      ],
+      "services/permanent-delete": [
+        "./dist/services/permanent-delete.d.ts"
       ],
       "services/multipart-upload-core": [
         "./dist/services/multipart-upload-core.d.ts"

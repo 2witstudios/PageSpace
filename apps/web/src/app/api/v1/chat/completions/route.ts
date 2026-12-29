@@ -32,6 +32,7 @@ import { hasUsableLoginAccount } from '@/lib/agent-accounts/login-account-availa
 import { resolveSandboxToolEligibilityForConversation } from '@/lib/ai/core/sandbox-tool-eligibility';
 import { getModelCapabilities, hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/validate-image-parts';
+import { mayUseStoredImages, UNKNOWN_ATTACHMENT_ERROR } from '@/lib/upload/chat-attachment-access';
 import { contentBlockedResponse, contentBlockedResponseFor } from '@/lib/upload/content-blocked-response';
 import { applyToolExposureMode } from '@/lib/ai/tools/tool-exposure';
 import { repairDeferredToolCall } from '@/lib/ai/tools/execute-tool-envelope';
@@ -258,6 +259,12 @@ export async function POST(request: Request): Promise<Response> {
       isConversationShared = conv?.isShared === true;
       if (conv?.type === 'client') clientThreadDriveId = conv.contextId;
     }
+  }
+
+  // 5c'. An image named rather than sent has to be one this conversation already holds, in
+  // whichever message of the request it appears. Before anything is saved or reaches the model.
+  if (!(await mayUseStoredImages(messagesWithFileParts, incomingConversationId ?? null))) {
+    return NextResponse.json({ error: UNKNOWN_ATTACHMENT_ERROR }, { status: 400 });
   }
 
   // 5d. SPEND-7: the call spends in the drive of the session it runs in — a client thread's own

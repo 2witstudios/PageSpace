@@ -5,6 +5,7 @@
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createId } from '@paralleldrive/cuid2';
+import pg from 'pg';
 import { db } from '@pagespace/db/db';
 import { eq, inArray, like, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -15,8 +16,8 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { fileConversations, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
-import { MIN_PART_BYTES, PART_HEADERS, partLength } from '@pagespace/lib/services/multipart-upload-core';
-import { markUnownedCopy, recordVerifiedContent, removeUnownedCopy } from '@pagespace/lib/services/multipart-uploads';
+import { MIN_PART_BYTES, partLength } from '@pagespace/lib/services/multipart-upload-core';
+import { completeMultipartUploadInTx, markUnownedCopy, recordVerifiedContent, removeUnownedCopy } from '@pagespace/lib/services/multipart-uploads';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
 const storage = vi.hoisted(() => ({
@@ -133,7 +134,7 @@ describe('a large file into a drive', () => {
     const signed = await call(parts, { jobId, partNumbers: [1, 2], includeReceived: true });
     expect(signed.body.parts.map((p: { size: number }) => p.size)).toEqual([MIN_PART_BYTES, 100]);
     expect(signed.body.received).toEqual([]);
-    expect(signed.body.headers).toEqual(PART_HEADERS);
+    expect(signed.body.headers).toEqual({});
     sendAll(jobId);
 
     expect(await call(finish, { jobId, proof: PROOF })).toEqual({ status: 202, body: { status: 'verifying' } });
@@ -353,6 +354,45 @@ it('one that expires while it is being finalized makes no page', async () => {
   expect(await pagesIn(driveId)).toHaveLength(0);
 });
 
+/** Fails the queries that read whose drive it is, as a database that is briefly away would. */
+function failDriveLookups() {
+  const query = pg.Client.prototype.query as (this: unknown, ...args: unknown[]) => unknown;
+  return vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (this: unknown, ...args: unknown[]) {
+    const [config, ...rest] = args;
+    const asksForDrive = typeof config === 'object' && config !== null && 'text' in config && String(config.text).includes('"orgVisibility"');
+    return query.call(this, asksForDrive ? { ...config, text: 'SELECT away' } : config, ...rest);
+  } as typeof pg.Client.prototype.query);
+}
+
+it('a permission check that could not be made is asked again, not taken for a no', async () => {
+  const jobId = await uploaded();
+  await recordVerifiedContent(jobId, { contentHash: newHash(), detectedMimeType: 'video/mp4' });
+  const away = failDriveLookups();
+  try {
+    expect((await askToFinalize(jobId)).status).toBe(503);
+    expect(away).toHaveBeenCalled();
+  } finally {
+    away.mockRestore();
+  }
+  expect((await statusOf(jobId)).body).toEqual({ status: 'verifying' });
+  expect((await askToFinalize(jobId)).body.outcome).toBe('done');
+  expect(await pagesIn(driveId)).toHaveLength(1);
+});
+
+it('a refusal that comes after another finalization made the page answers with that page', async () => {
+  const jobId = await uploaded();
+  await recordVerifiedContent(jobId, { contentHash: newHash(), detectedMimeType: 'video/mp4' });
+  let late: ReturnType<typeof askToFinalize> | undefined;
+  const page = await factories.createPage(driveId, { type: 'FILE' });
+  await db.transaction(async (tx) => {
+    await completeMultipartUploadInTx(tx, jobId, page.id);
+    // Reads the row as it was, decides to refuse, then waits for this one.
+    late = askToFinalize(jobId, false);
+    await someoneWaitsFor(tx);
+  });
+  expect((await late)?.body).toEqual({ outcome: 'done', pageId: page.id });
+});
+
 it('many files finalized at once for one person do not lock each other out', async () => {
   const jobs: string[] = [];
   for (let i = 0; i < 8; i++) jobs.push(await uploaded());
@@ -424,4 +464,14 @@ it('a DM attachment is linked to its conversation, with the type found in its by
   expect((await statusOf(jobId)).body).toMatchObject({ status: 'done', file: { id: hash, originalName: 'film.bin', size: SIZE, mimeType: 'video/mp4', contentHash: hash } });
   expect(await db.select().from(fileConversations).where(eq(fileConversations.fileId, hash))).toMatchObject([{ conversationId: conversation.id }]);
   expect(await usedBytes(owner)).toBe(SIZE);
+});
+
+it('without an upload key, starting is refused before anything is reserved', async () => {
+  vi.stubEnv('UPLOAD_SIGNING_ACCESS_KEY_ID', 'only-half-of-a-key');
+  vi.stubEnv('UPLOAD_SIGNING_SECRET_ACCESS_KEY', '');
+  await expect(startMultipartUpload({
+    request: new Request('http://localhost'), userId: owner, target: { type: 'drive', driveId, title: 'Film', parentId: null, position: null, afterNodeId: null },
+    scopedTokenId: null, filename: 'film.mp4', mimeType: 'video/mp4', fileSize: SIZE,
+  })).rejects.toThrow('Uploads are not configured');
+  expect(await db.select().from(pendingUploads).where(eq(pendingUploads.userId, owner))).toEqual([]);
 });

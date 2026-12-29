@@ -66,6 +66,8 @@ vi.mock('@pagespace/lib/services/storage-limits', () => ({
   shouldChargeForStore: (inserted: boolean) => inserted,
 }));
 
+const recordPublishing = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/services/multipart-uploads', () => ({ recordPublishing }));
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({
   releasePendingUpload: vi.fn(),
 }));
@@ -110,9 +112,11 @@ vi.mock('@/lib/upload/promote-staged-upload', () => ({
 
 vi.mock('@pagespace/lib/services/upload-validation', () => ({
   buildS3Key: (hash: string) => `files/${hash}/original`,
-  // Real (pure) impl of the H3 atomic link gate.
-  canLinkExistingFileRow: ({ fileWasInserted, ownedByCaller, callerAlreadyReferences }: { fileWasInserted: boolean; ownedByCaller: boolean; callerAlreadyReferences: boolean }) =>
-    fileWasInserted || ownedByCaller || callerAlreadyReferences,
+}));
+
+const mockCanReuseDriveFile = vi.fn();
+vi.mock('@/lib/upload/stored-file-access', () => ({
+  canReuseDriveFile: (...args: unknown[]) => mockCanReuseDriveFile(...args),
 }));
 
 import { POST } from '../route';
@@ -183,9 +187,8 @@ const VALID_BODY = {
 };
 
 // Default: the common new-upload path. The files-row insert succeeds in the tx
-// (filesInsertReturning has a row → fileWasInserted=true), so the H3 link gate
-// allows it regardless of references.
-const SLOT_META = { contentHash: VALID_HASH, driveId: 'drive-1', fileSize: 2048, mimeType: 'image/jpeg', callerAlreadyReferences: false };
+// (filesInsertReturning has a row → fileWasInserted=true).
+const SLOT_META = { contentHash: VALID_HASH, driveId: 'drive-1', fileSize: 2048, mimeType: 'image/jpeg' };
 
 const MOCK_PAGE = { id: 'page-abc', title: 'photo.jpg', type: 'FILE', driveId: 'drive-1', contentHash: VALID_HASH };
 
@@ -209,6 +212,8 @@ beforeEach(() => {
   mockPromoteStagedUpload.mockResolvedValue({ status: 'promoted' });
   mockDigestStoredObject.mockResolvedValue({ status: 'missing' });
   mockDeleteStoredObject.mockResolvedValue(undefined);
+  // Asked only when nothing was uploaded for the job.
+  mockCanReuseDriveFile.mockResolvedValue(true);
 
   mockTransaction.mockImplementation(makeTxImpl());
 });
@@ -486,38 +491,49 @@ describe('POST /api/upload/complete', () => {
     });
   });
 
-  describe('H3 — atomic cross-tenant claim defense at finalize', () => {
-    it('rejects (409, rolled back) when an existing files row is owned by another tenant and the caller does not reference it', async () => {
-      // files insert conflicts (row already exists), owned by a different user,
-      // caller does not reference → the in-tx ownership claim throws → 409.
+  describe('who may use a file that is already stored', () => {
+    const storedBySomeoneElse = () => {
       filesInsertReturning = [];
-      mockFilesFindFirst.mockResolvedValue({ createdBy: 'other-tenant' });
-      vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ ...SLOT_META, callerAlreadyReferences: false });
+      mockFilesFindFirst.mockResolvedValue({ createdBy: 'someone-else' });
+    };
+
+    it("accepts an uploaded file whose record is someone else's, without charging for it again", async () => {
+      storedBySomeoneElse();
+      mockCanReuseDriveFile.mockResolvedValue(false);
 
       const res = await POST(makeRequest(VALID_BODY));
-      expect(res.status).toBe(409);
-      expect(uploadSemaphore.releaseUploadSlot).toHaveBeenCalledWith(MOCK_JOB_ID);
-      expect(releasePendingUpload).toHaveBeenCalledWith(MOCK_JOB_ID);
-      // No storage charge for a rejected claim.
+
+      expect(res.status).toBe(200);
       expect(chargeStorageForStore).not.toHaveBeenCalled();
     });
 
-    it('allows a referencing caller to link a pre-existing (foreign-owned) object (legit dedup)', async () => {
-      filesInsertReturning = [];
-      mockFilesFindFirst.mockResolvedValue({ createdBy: 'other-tenant' });
-      vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ ...SLOT_META, callerAlreadyReferences: true });
+    it.each([
+      ['stored', { status: 'ok', sha256: VALID_HASH, size: 2048 }],
+      ['not stored', { status: 'missing' }],
+    ])('answers the same 409, before reading storage, when nothing was uploaded and the file is %s', async (_label, digest) => {
+      mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+      mockDigestStoredObject.mockResolvedValue(digest);
+      mockCanReuseDriveFile.mockResolvedValue(false);
 
       const res = await POST(makeRequest(VALID_BODY));
-      expect(res.status).toBe(200);
+
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'This file could not be verified for upload. Please re-upload the original file.' });
+      expect(mockDigestStoredObject).not.toHaveBeenCalled();
+      expect(mockTransaction).not.toHaveBeenCalled();
+      expect(uploadSemaphore.releaseUploadSlot).toHaveBeenCalledWith(MOCK_JOB_ID);
+      expect(releasePendingUpload).toHaveBeenCalledWith(MOCK_JOB_ID);
     });
 
-    it('allows the caller to re-link a pre-existing object they own (createdBy === caller)', async () => {
-      filesInsertReturning = [];
-      mockFilesFindFirst.mockResolvedValue({ createdBy: 'user-1' });
-      vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ ...SLOT_META, callerAlreadyReferences: false });
+    it('accepts a skipped upload from a caller who may still reuse the file, asked again here', async () => {
+      storedBySomeoneElse();
+      mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+      mockDigestStoredObject.mockResolvedValue({ status: 'ok', sha256: VALID_HASH, size: 2048 });
 
       const res = await POST(makeRequest(VALID_BODY));
+
       expect(res.status).toBe(200);
+      expect(mockCanReuseDriveFile).toHaveBeenCalledWith(expect.objectContaining({ userId: 'user-1' }), VALID_HASH, 'drive-1');
     });
   });
 

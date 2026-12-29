@@ -27,11 +27,13 @@ import {
   markMultipartVerifying,
   markUnownedCopy,
   recordVerifiedContent,
+  recordPublishing,
   removeUnownedCopy,
   reserveMultipartUpload,
   reservedUploadBytes,
   touchMultipartUpload,
 } from '../multipart-uploads';
+import { cancelPendingUpload, releasePendingUpload } from '../pending-uploads';
 import { pendingUploadsRepository } from '../pending-uploads';
 
 const PROOF = 'c'.repeat(64);
@@ -334,6 +336,90 @@ describe('a copy that nothing owns', () => {
     await failMultipartUpload(second, 'no');
     await removeUnownedCopy(second, hash, remove);
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while a single upload publishes the file', async () => {
+    const id = await checking();
+    await markUnownedCopy(id, hash);
+    await failMultipartUpload(id, 'no');
+    const single = createId();
+    const remove = vi.fn();
+    const publish = () => recordPublishing({ id: single, userId, fileSize: 1, contentHash: hash });
+
+    await publish();
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+    expect(await waiting()).toContain(id);
+
+    await db.update(pendingUploads).set({ expiresAt: new Date(Date.now() - HOUR) }).where(eq(pendingUploads.id, single));
+    await publish();
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+
+    await releasePendingUpload(single);
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('is still waited for when the single upload is cancelled while publishing', async () => {
+    const [publishing, idle] = [createId(), createId()];
+    await recordPublishing({ id: publishing, userId, fileSize: 1, contentHash: hash });
+    await db.insert(pendingUploads).values({ id: idle, userId, fileSize: 1, expiresAt: new Date(Date.now() + HOUR) });
+    await cancelPendingUpload(publishing);
+    await cancelPendingUpload(idle);
+    expect((await db.select().from(pendingUploads).where(inArray(pendingUploads.id, [publishing, idle]))).map((r) => r.id)).toEqual([publishing]);
+  });
+
+  it('stays when a single upload finishes between two of the questions asked', async () => {
+    const id = await checking();
+    await markUnownedCopy(id, hash);
+    await failMultipartUpload(id, 'no');
+    const single = createId();
+    await recordPublishing({ id: single, userId, fileSize: 1, contentHash: hash });
+
+    // The reads that follow the one update decide. The upload finishes before the second of them.
+    const real = db.transaction.bind(db);
+    const spy = vi.spyOn(db, 'transaction').mockImplementationOnce((run) => real(async (tx) => {
+      let reads = -1;
+      const beforeRead = async () => {
+        if (reads >= 0) reads += 1;
+        if (reads !== 2) return;
+        await db.insert(files).values({ id: hash, sizeBytes: 1, createdBy: userId });
+        await releasePendingUpload(single);
+      };
+      return run(new Proxy(tx, {
+        get(target, name, receiver) {
+          if (name === 'update') { reads = Math.max(reads, 0); return target.update.bind(target); }
+          if (name === 'execute') return async (query: Parameters<typeof target.execute>[0]) => { await beforeRead(); return target.execute(query); };
+          if (name === 'select') return (fields: { id: typeof pendingUploads.id }) => ({ from: (table: typeof pendingUploads) => ({ where: (where: ReturnType<typeof eq>) => {
+            const rows = beforeRead().then(() => target.select(fields).from(table).where(where));
+            return Object.assign(rows, { limit: (n: number) => rows.then((all) => all.slice(0, n)) });
+          } }) });
+          return Reflect.get(target, name, receiver);
+        },
+      }));
+    }));
+    // Counted, not recorded: a failure would print the whole transaction.
+    let removals = 0;
+    await removeUnownedCopy(id, hash, async () => { removals += 1; });
+    spy.mockRestore();
+    expect(await db.select().from(files).where(eq(files.id, hash))).toHaveLength(1);
+    expect(removals).toBe(0);
+  });
+
+  it('is removed before a single upload can publish the file again', async () => {
+    const id = await checking();
+    await markUnownedCopy(id, hash);
+    await failMultipartUpload(id, 'no');
+    const order: string[] = [];
+    let publishing: Promise<unknown> = Promise.resolve();
+    await removeUnownedCopy(id, hash, async () => {
+      publishing = recordPublishing({ id: createId(), userId, fileSize: 1, contentHash: hash }).then(() => order.push('published'));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      order.push('removed');
+    });
+    await publishing;
+    expect(order).toEqual(['removed', 'published']);
   });
 
   it('of an upload whose row is gone is removed by its job, unless something else needs it', async () => {

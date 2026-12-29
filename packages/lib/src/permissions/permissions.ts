@@ -103,9 +103,9 @@ export async function canUserViewPage(actor: AccessActor, pageId: string, option
   return perms?.canView ?? false;
 }
 
-/** Check if the actor can edit a page */
-export async function canUserEditPage(actor: AccessActor, pageId: string): Promise<boolean> {
-  const perms = await getUserAccessLevel(actor, pageId);
+/** Check if the actor can edit a page. `throwOnError` as for canUserViewPage. */
+export async function canUserEditPage(actor: AccessActor, pageId: string, options: { throwOnError?: boolean } = {}): Promise<boolean> {
+  const perms = await getUserAccessLevel(actor, pageId, options);
   return perms?.canEdit ?? false;
 }
 
@@ -157,11 +157,14 @@ export async function getUserDriveAccess(
   return resolveDriveAccess(actor.userId, driveId, options);
 }
 
-/** The actor's granular drive-level permissions; page collaborators are not drive members (null) */
+/**
+ * The actor's granular drive-level permissions; page collaborators are not drive members (null).
+ * `throwOnError` as for canUserViewPage.
+ */
 export async function getUserDrivePermissions(
   actor: AccessActor,
   driveId: string,
-  options: { silent?: boolean } = {}
+  options: { silent?: boolean; throwOnError?: boolean } = {}
 ): Promise<DrivePermissionLevel | null> {
   if (!(await checkActorDriveAuthentication(actor, driveId)).allowed) return null;
   return resolveDrivePermissions(actor.userId, driveId, options);
@@ -1010,7 +1013,7 @@ async function resolveDriveAccess(
 async function resolveDrivePermissions(
   userId: string,
   driveId: string,
-  options: { silent?: boolean } = {}
+  options: { silent?: boolean; throwOnError?: boolean } = {}
 ): Promise<DrivePermissionLevel | null> {
   const { silent = true } = options;
 
@@ -1096,6 +1099,7 @@ async function resolveDrivePermissions(
       driveId,
       error: error instanceof Error ? error.message : String(error),
     });
+    if (options.throwOnError) throw error;
     return null;
   }
 }

@@ -16,8 +16,10 @@ import {
   type OpenTakedownCaseInput,
 } from '@pagespace/lib/content-safety/case-store';
 import { normalizeContentHash } from '@pagespace/lib/content-safety/policy';
+import { deletePermanently } from '@pagespace/lib/services/permanent-delete';
 import {
   avatarTakedownPlan,
+  keptByStorage,
   resweepGlobalTakedown,
   runGlobalTakedown,
   runLinearCase,
@@ -26,6 +28,7 @@ import {
   type LinearStep,
   type PublicSweepResult,
   type TakedownDeps,
+  type TakedownOriginal,
   type TakedownRunResult,
 } from '@pagespace/lib/content-safety/takedown';
 import type { TakedownRequest, TakedownResponse } from '@pagespace/lib/content-safety/takedown-request';
@@ -104,14 +107,19 @@ function createTakedownDeps(actorUserId: string | null): TakedownDeps {
  * processor's delete does not report per-object failures, and "done" on a case
  * has to mean the objects are gone.
  */
-async function deleteAvatarObjects(userId: string): Promise<string> {
+async function deleteAvatarObjects(userId: string, objects: TakedownOriginal[]): Promise<string> {
   const { token } = await createSystemAvatarDeleteToken({ userId });
-  const response = await fetch(`${PROCESSOR_URL}/api/avatar/${encodeURIComponent(userId)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) throw new Error(`Processor refused the avatar delete (${response.status})`);
+  const kept = await deletePermanently(
+    { client: getS3Client(), bucket: getS3Bucket(), folders: [`avatars/${userId}/`], objects },
+    async () => {
+      const response = await fetch(`${PROCESSOR_URL}/api/avatar/${encodeURIComponent(userId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) throw new Error(`Processor refused the avatar delete (${response.status})`);
+    },
+  );
 
   const remaining = await getS3Client().send(
     new ListObjectsV2Command({ Bucket: getS3Bucket(), Prefix: `avatars/${userId}/`, MaxKeys: 1 }),
@@ -119,7 +127,7 @@ async function deleteAvatarObjects(userId: string): Promise<string> {
   if ((remaining.Contents ?? []).length > 0) {
     throw new Error('Avatar objects are still present after the processor delete');
   }
-  return 'processor_deleted';
+  return `processor_deleted${keptByStorage(kept)}`;
 }
 
 /**
@@ -183,7 +191,7 @@ async function runCase(row: ContentCase, deps: TakedownDeps): Promise<CaseRun> {
       // Preserved to evidence before anything is deleted; CSAM with no evidence storage stops at awaiting_evidence.
       return linear(
         avatarTakedownPlan(row, deps, {
-          deleteAvatar: () => deleteAvatarObjects(row.targetId),
+          deleteAvatar: (listed) => deleteAvatarObjects(row.targetId, listed),
           clearProfileImage: () => clearProfileImage(row.targetId),
         }),
       );

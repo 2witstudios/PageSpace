@@ -3,11 +3,15 @@
  * against a throwaway bucket, never the production one:
  *
  *   STORAGE_CHECK_BUCKET=my-test-bucket AWS_ENDPOINT_URL_S3=… AWS_ACCESS_KEY_ID=… AWS_SECRET_ACCESS_KEY=… \
+ *     UPLOAD_SIGNING_ACCESS_KEY_ID=… UPLOAD_SIGNING_SECRET_ACCESS_KEY=… \
  *     bun apps/web/scripts/check-multipart-storage.ts [--large]
+ *
+ * The upload key needs the one policy in infrastructure/UPGRADE.md, "Uploads use
+ * their own storage key", for the same bucket.
  *
  * --large also copies an object above 5 GB, the most one CopyObject may copy. It
  * uploads one 16 MB part from this machine and builds the rest inside storage.
- * Everything it writes is under storage-check/ and deleted at the end.
+ * Everything it writes is under storage-check/ and uploads/staging/, and deleted at the end.
  */
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
@@ -20,12 +24,13 @@ import {
   HeadObjectCommand,
   ListMultipartUploadsCommand,
   ListPartsCommand,
+  PutObjectCommand,
   S3Client,
+  type S3ClientConfig,
   UploadPartCommand,
   UploadPartCopyCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { PART_HEADERS } from '@pagespace/lib/services/multipart-upload-core';
 
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
@@ -33,20 +38,28 @@ const Bucket = process.env.STORAGE_CHECK_BUCKET;
 if (!Bucket) throw new Error('STORAGE_CHECK_BUCKET is not set');
 if (Bucket === process.env.BUCKET_NAME || /prod/i.test(Bucket)) throw new Error(`Refusing to run against ${Bucket}`);
 
-const s3 = new S3Client({
+const uploadKey = { accessKeyId: process.env.UPLOAD_SIGNING_ACCESS_KEY_ID ?? '', secretAccessKey: process.env.UPLOAD_SIGNING_SECRET_ACCESS_KEY ?? '' };
+if (!uploadKey.accessKeyId || !uploadKey.secretAccessKey) throw new Error('UPLOAD_SIGNING_ACCESS_KEY_ID and UPLOAD_SIGNING_SECRET_ACCESS_KEY are not set');
+
+const config: S3ClientConfig = {
   region: process.env.AWS_REGION ?? 'auto',
   endpoint: process.env.AWS_ENDPOINT_URL_S3,
   forcePathStyle: process.env.STORAGE_CHECK_PATH_STYLE === '1',
   // As the web app's client: a checksum in the signature would bind the URL to bytes nobody has yet.
   requestChecksumCalculation: 'WHEN_REQUIRED',
   responseChecksumValidation: 'WHEN_REQUIRED',
-});
+};
+const s3 = new S3Client(config);
+/** Signs what clients are given, as the web app's upload-signing.ts does. */
+const signer = new S3Client({ ...config, credentials: uploadKey });
 
-const prefix = `storage-check/${randomUUID()}`;
+const run = randomUUID();
+const prefix = `uploads/staging/storage-check-${run}`;
+const outside = `storage-check/${run}`;
 const keys = new Set<string>();
 const uploads = new Map<string, string>();
-const key = (name: string) => {
-  const full = `${prefix}/${name}`;
+const key = (name: string, under = prefix) => {
+  const full = `${under}/${name}`;
   keys.add(full);
   return full;
 };
@@ -68,23 +81,20 @@ async function finish(Key: string, UploadId: string, etags: string[]): Promise<v
   uploads.delete(UploadId);
 }
 
-const signPart = (Key: string, UploadId: string, PartNumber: number, ContentLength: number) => {
-  const command = new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, ContentLength });
-  command.middlewareStack.add(
-    (next) => (args) => {
-      Object.assign((args.request as { headers: Record<string, string> }).headers, PART_HEADERS);
-      return next(args);
-    },
-    { step: 'build', name: 'partHeaders' },
-  );
-  const names = new Set(Object.keys(PART_HEADERS));
-  return getSignedUrl(s3, command, { expiresIn: 300, signableHeaders: new Set(['host', 'content-length', ...names]), unhoistableHeaders: names });
-};
+const signPart = (Key: string, UploadId: string, PartNumber: number, ContentLength: number) =>
+  getSignedUrl(signer, new UploadPartCommand({ Bucket, Key, UploadId, PartNumber, ContentLength }), { expiresIn: 300, signableHeaders: new Set(['host', 'content-length']) });
 
-const put = async (url: string, body: Buffer, headers: Record<string, string> = PART_HEADERS) => {
-  const res = await fetch(url, { method: 'PUT', body: new Uint8Array(body), headers });
-  await res.arrayBuffer();
-  return res;
+const signPut = (Key: string, ContentLength: number) => getSignedUrl(signer, new PutObjectCommand({ Bucket, Key, ContentLength }), { expiresIn: 300 });
+
+/** Tigris may answer a request it refuses by dropping the connection. The callers check that nothing was stored. */
+const put = async (url: string, body: Buffer, headers: Record<string, string> = {}): Promise<{ ok: boolean; status: number | 'dropped'; etag: string }> => {
+  try {
+    const res = await fetch(url, { method: 'PUT', body: new Uint8Array(body), headers });
+    await res.arrayBuffer();
+    return { ok: res.ok, status: res.status, etag: res.headers.get('etag') ?? '' };
+  } catch {
+    return { ok: false, status: 'dropped', etag: '' };
+  }
 };
 
 let failures = 0;
@@ -101,12 +111,13 @@ async function uploading(): Promise<void> {
   const url = await signPart(Key, UploadId, 1, parts[0].length);
   const short = await put(url, parts[0].subarray(1));
   const long = await put(url, Buffer.concat([parts[0], Buffer.alloc(1)]));
-  check('a part of another length than was signed is refused', !short.ok && !long.ok, `shorter ${short.status}, longer ${long.status}`);
+  const kept = (await s3.send(new ListPartsCommand({ Bucket, Key, UploadId }))).Parts ?? [];
+  check('a part of another length than was signed is refused', !short.ok && !long.ok && kept.length === 0, `shorter ${short.status}, longer ${long.status}, stored ${kept.length}`);
 
   const etags: string[] = [];
   for (const [i, part] of parts.entries()) {
     const res = await put(await signPart(Key, UploadId, i + 1, part.length), part);
-    etags.push(res.headers.get('etag') ?? '');
+    etags.push(res.etag);
   }
   check('signed parts upload and return an ETag', etags.every(Boolean), `${etags.length} parts`);
 
@@ -128,26 +139,36 @@ async function uploading(): Promise<void> {
   check('a part URL is dead once the upload is finished', !late.ok && sha(after) === sha(stored), String(late.status));
 }
 
-/** See PART_HEADERS. A store that fails this lets anyone who may upload read other people's files. */
-async function copyingWithAPartUrl(): Promise<void> {
-  const Key = key('filled-by-copy');
+/** The upload key may add what its holder sends, and nothing else. */
+async function uploadKeyLimits(): Promise<void> {
+  const bytes = randomBytes(4096);
+  const kept = [key('kept'), key('kept', outside)];
+  for (const Key of kept) await s3.send(new PutObjectCommand({ Bucket, Key, Body: bytes }));
+  const exists = (Key: string) => s3.send(new HeadObjectCommand({ Bucket, Key })).then(() => true, () => false);
+
+  const Key = key('limited');
   const UploadId = await start(Key);
-  const source = `${prefix}/object`;
-  const { ContentLength: size } = await s3.send(new HeadObjectCommand({ Bucket, Key: source }));
-  const url = await signPart(Key, UploadId, 1, size!);
-  const copy = { 'x-amz-copy-source': `${Bucket}/${source}` };
-  const attempts: Array<[string, Record<string, string>]> = [
-    ['whole', { ...PART_HEADERS, ...copy }],
-    ['a few bytes', { ...PART_HEADERS, ...copy, 'x-amz-copy-source-range': 'bytes=0-2' }],
-    ['without the signed header', copy],
-    ['with another value for it', { ...copy, 'x-amz-copy-source-if-match': '*' }],
-  ];
-  const statuses: number[] = [];
-  for (const [, headers] of attempts) {
-    for (const body of [Buffer.alloc(size!), Buffer.alloc(0)]) statuses.push((await put(url, body, headers)).status);
+  const statuses: Array<number | 'dropped'> = [];
+  for (const source of kept) {
+    for (const extra of [{}, { 'x-amz-copy-source-range': 'bytes=0-2' }, { 'x-tigris-rename': 'true' }] as Array<Record<string, string>>) {
+      const headers: Record<string, string> = { 'x-amz-copy-source': `${Bucket}/${source}`, ...extra };
+      statuses.push((await put(await signPart(Key, UploadId, 1, bytes.length), bytes, headers)).status);
+      statuses.push((await put(await signPut(Key, bytes.length), bytes, headers)).status);
+    }
   }
   const { Parts } = await s3.send(new ListPartsCommand({ Bucket, Key, UploadId }));
-  check('a part URL cannot be made to copy another object', statuses.every((status) => status >= 400) && !Parts?.length, statuses.join());
+  const untouched = (await Promise.all(kept.map(exists))).every(Boolean);
+  check(
+    'an upload URL adds only what is sent with it',
+    statuses.every((status) => status === 'dropped' || status >= 400) && !Parts?.length && !(await exists(Key)) && untouched,
+    statuses.join(),
+  );
+
+  const elsewhere = key('elsewhere', outside);
+  const refused = await put(await signPut(elsewhere, bytes.length), bytes);
+  check('the upload key writes nowhere else', !refused.ok && !(await exists(elsewhere)), String(refused.status));
+  const single = await put(await signPut(Key, bytes.length), bytes);
+  check('a single upload works', single.ok && (await exists(Key)), String(single.status));
 }
 
 async function aborting(): Promise<void> {
@@ -169,7 +190,7 @@ async function aborting(): Promise<void> {
 }
 
 /** Copy `source` onto the end of an upload, `count` times or range by range. */
-async function copyInto(Key: string, source: string, ranges: Array<string | undefined>, ifMatch?: string): Promise<void> {
+async function copyInto(Key: string, source: string, ranges: Array<string | undefined>): Promise<void> {
   const UploadId = await start(Key);
   const etags: string[] = new Array(ranges.length);
   let next = 0;
@@ -180,7 +201,7 @@ async function copyInto(Key: string, source: string, ranges: Array<string | unde
         const { CopyPartResult } = await s3.send(
           new UploadPartCopyCommand({
             Bucket, Key, UploadId, PartNumber: i + 1,
-            CopySource: `${Bucket}/${source}`, CopySourceRange: ranges[i], CopySourceIfMatch: ifMatch,
+            CopySource: `${Bucket}/${source}`, CopySourceRange: ranges[i],
           }),
         );
         etags[i] = CopyPartResult!.ETag!;
@@ -195,14 +216,11 @@ const rangesOf = (size: number, part: number) =>
 
 async function copying(): Promise<void> {
   const source = `${prefix}/object`;
-  const { ContentLength: size, ETag } = await s3.send(new HeadObjectCommand({ Bucket, Key: source }));
+  const { ContentLength: size } = await s3.send(new HeadObjectCommand({ Bucket, Key: source }));
   const Key = key('copied');
-  await copyInto(Key, source, rangesOf(size!, 5 * MIB), ETag);
+  await copyInto(Key, source, rangesOf(size!, 5 * MIB));
   const read = async (k: string) => Buffer.from(await (await s3.send(new GetObjectCommand({ Bucket, Key: k }))).Body!.transformToByteArray());
   check('ranges of an object copy into another', (await read(Key)).equals(await read(source)), `${size} bytes`);
-
-  const refused = await copyInto(key('refused'), source, [`bytes=0-${5 * MIB - 1}`], '"0123456789abcdef0123456789abcdef"').then(() => 'copied anyway', (e: Error) => e.name);
-  check('a copy is refused when the source changed', refused !== 'copied anyway', refused);
 }
 
 async function copyingLarge(): Promise<void> {
@@ -210,7 +228,7 @@ async function copyingLarge(): Promise<void> {
   const UploadId = await start(seed);
   const part = randomBytes(16 * MIB);
   const res = await put(await signPart(seed, UploadId, 1, part.length), part);
-  await finish(seed, UploadId, [res.headers.get('etag')!]);
+  await finish(seed, UploadId, [res.etag]);
   const block = key('block');
   await copyInto(block, seed, Array.from({ length: 64 }, () => undefined)); // 1 GB
   const large = key('large');
@@ -222,9 +240,8 @@ async function copyingLarge(): Promise<void> {
   console.log(`info  one CopyObject of 6 GB: ${single}`);
 
   const Key = key('large-copy');
-  const { ETag } = await s3.send(new HeadObjectCommand({ Bucket, Key: large }));
   const started = Date.now();
-  await copyInto(Key, large, rangesOf(6 * GIB, 512 * MIB), ETag);
+  await copyInto(Key, large, rangesOf(6 * GIB, 512 * MIB));
   const { ContentLength } = await s3.send(new HeadObjectCommand({ Bucket, Key }));
   const tail = await s3.send(new GetObjectCommand({ Bucket, Key, Range: `bytes=${6 * GIB - part.length}-${6 * GIB - 1}` }));
   const same = Buffer.from(await tail.Body!.transformToByteArray()).equals(part);
@@ -238,7 +255,7 @@ function leftBehind(what: string, error: Error): void {
 
 try {
   await uploading();
-  await copyingWithAPartUrl();
+  await uploadKeyLimits();
   await aborting();
   await copying();
   if (process.argv.includes('--large')) await copyingLarge();
