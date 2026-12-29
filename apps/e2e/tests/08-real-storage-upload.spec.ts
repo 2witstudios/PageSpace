@@ -245,7 +245,9 @@ test.describe.serial('Large uploads', () => {
   async function expectStored(page: Page, driveId: string) {
     await expect.poll(async () => (await db.select().from(pages).where(eq(pages.driveId, driveId))).length, { timeout: 3 * 60_000 }).toBe(1);
     const [stored] = await db.select().from(pages).where(eq(pages.driveId, driveId));
-    expect(stored).toMatchObject({ title: name, contentHash: hash, fileSize: SIZE });
+    expect(stored).toMatchObject({ title: name, contentHash: hash });
+    // A page's own fileSize is a rounded float; the file's is exact.
+    expect((await db.select().from(files).where(eq(files.id, hash)))[0].sizeBytes).toBe(SIZE);
     await expect(page.getByText(name).first()).toBeVisible();
     const view = await page.request.get(`/api/files/${stored.id}/view`, { maxRedirects: 0 });
     const bytes = await (await page.request.get(view.headers()['location'])).body();
