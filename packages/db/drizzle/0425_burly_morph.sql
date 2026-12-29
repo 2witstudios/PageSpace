@@ -1,0 +1,1 @@
+ALTER TABLE "drive_backup_files" ALTER COLUMN "sizeBytes" SET DATA TYPE bigint;

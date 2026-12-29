@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { TreePage } from '@/hooks/usePageTree';
 import { Loader2 } from 'lucide-react';
-import { fetchWithAuth } from '@/lib/auth/auth-fetch';
+import { DownloadButton } from '@/components/shared/DownloadButton';
+import { PDF_BY_RANGE_OPTIONS, openPdf, type PdfSource } from '@/lib/files/pdf-by-range';
 import { PdfControls } from './PdfControls';
 
 // Dynamically import react-pdf to avoid SSR issues
@@ -34,7 +35,7 @@ interface PDFViewerProps {
 }
 
 export default function PDFViewer({ page }: PDFViewerProps) {
-  const [pdfData, setPdfData] = useState<ArrayBuffer | null>(null);
+  const [file, setFile] = useState<PdfSource['file'] | null>(null);
   const [numPages, setNumPages] = useState<number | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
   const [scale, setScale] = useState(1);
@@ -48,31 +49,32 @@ export default function PDFViewer({ page }: PDFViewerProps) {
   }, []);
 
   useEffect(() => {
-    if (!isClient) return;
-    
-    const loadPdf = async () => {
-      try {
-        setIsLoading(true);
-        setError(null);
-        setPdfData(null);
-        const res = await fetchWithAuth(`/api/files/${page.id}/view`, {
-          headers: { Accept: 'application/json' },
-        });
-        if (!res.ok) throw new Error(`Failed to load PDF: ${res.status}`);
-        const { url } = await res.json() as { url: string };
-        const fileRes = await fetch(url);
-        if (!fileRes.ok) throw new Error(`Failed to fetch PDF bytes: ${fileRes.status}`);
-        const data = await fileRes.arrayBuffer();
-        setPdfData(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load PDF');
-      } finally {
-        setIsLoading(false);
-      }
+    if (!isClient || !pdfjs) return;
+    let left = false;
+    let source: PdfSource | null = null;
+    const fail = (err: unknown) => {
+      if (!left) setError(err instanceof Error ? err.message : 'Failed to load PDF');
     };
 
-    loadPdf();
-  }, [page.id, isClient]);
+    setIsLoading(true);
+    setError(null);
+    setFile(null);
+    openPdf(page.id, { fileSize: page.fileSize, Transport: pdfjs.PDFDataRangeTransport, onError: fail })
+      .then((opened) => {
+        source = opened;
+        if (left) opened.close();
+        else setFile(opened.file);
+      })
+      .catch(fail)
+      .finally(() => {
+        if (!left) setIsLoading(false);
+      });
+
+    return () => {
+      left = true;
+      source?.close();
+    };
+  }, [page.id, page.fileSize, isClient]);
 
   function onDocumentLoadSuccess({ numPages }: { numPages: number }) {
     setNumPages(numPages);
@@ -96,8 +98,9 @@ export default function PDFViewer({ page }: PDFViewerProps) {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-full">
-        <p className="text-muted-foreground">Error: {error}</p>
+      <div className="flex flex-col items-center justify-center gap-4 h-full p-8">
+        <p className="text-muted-foreground text-center">{error}</p>
+        <DownloadButton fileId={page.id} />
       </div>
     );
   }
@@ -123,9 +126,10 @@ export default function PDFViewer({ page }: PDFViewerProps) {
 
       {/* PDF Document */}
       <div className="flex-1 overflow-auto flex justify-center p-4">
-        {pdfData && (
+        {file && (
           <Document
-            file={pdfData}
+            file={file}
+            options={PDF_BY_RANGE_OPTIONS}
             onLoadSuccess={onDocumentLoadSuccess}
             onLoadError={(error) => {
               console.error('PDF load error:', error);

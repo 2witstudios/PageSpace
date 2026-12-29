@@ -1,10 +1,10 @@
 import 'dotenv/config';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DeleteObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -183,6 +183,26 @@ test.describe('Real storage file uploads', () => {
   });
 });
 
+/** A signed-in person on a plan that allows the file, with a drive of their own open. */
+async function personInTheirDrive(browser: Browser, baseURL: string | undefined) {
+  const user = await factories.createUser({ subscriptionTier: 'pro', storageUsedBytes: 0, emailVerified: new Date() });
+  const drive = await factories.createDrive(user.id);
+  const token = await sessionService.createSession({
+    authentication: ceremonyAuthentication({ method: 'magic_link' }, Date.now()),
+    userId: user.id,
+    type: 'user',
+    scopes: [],
+    expiresInMs: 60 * 60_000,
+  });
+  const url = new URL(baseURL ?? 'http://127.0.0.1:3000');
+  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
+  await context.addCookies([{ name: 'session', value: token, url: url.origin }, consentCookie(url)]);
+  const page = await context.newPage();
+  await page.goto(imagoPath(drive.id, 'files'));
+  await hydrated(page);
+  return { page, context, userId: user.id, driveId: drive.id };
+}
+
 /**
  * Files above 64 MB, dropped on a drive in a real browser, sent in parts to real storage and
  * checked by the real processor (.github/workflows/large-uploads.yml runs all of them).
@@ -217,26 +237,6 @@ test.describe.serial('Large uploads', () => {
     await rm(folder, { recursive: true, force: true });
     await deleteUploadedObjects(hash);
   });
-
-  /** A signed-in person on a plan that allows the file, with a drive of their own open. */
-  async function personInTheirDrive(browser: Browser, baseURL: string | undefined) {
-    const user = await factories.createUser({ subscriptionTier: 'pro', storageUsedBytes: 0, emailVerified: new Date() });
-    const drive = await factories.createDrive(user.id);
-    const token = await sessionService.createSession({
-      authentication: ceremonyAuthentication({ method: 'magic_link' }, Date.now()),
-      userId: user.id,
-      type: 'user',
-      scopes: [],
-      expiresInMs: 60 * 60_000,
-    });
-    const url = new URL(baseURL ?? 'http://127.0.0.1:3000');
-    const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-    await context.addCookies([{ name: 'session', value: token, url: url.origin }, consentCookie(url)]);
-    const page = await context.newPage();
-    await page.goto(imagoPath(drive.id, 'files'));
-    await hydrated(page);
-    return { page, context, userId: user.id, driveId: drive.id };
-  }
 
   const pick = (page: Page) => page.getByLabel('Upload files').first().setInputFiles(file);
   const partOf = (url: string) => Number(new URL(url).searchParams.get('partNumber'));
@@ -310,5 +310,136 @@ test.describe.serial('Large uploads', () => {
     expect(await db.select().from(pages).where(eq(pages.driveId, person.driveId))).toEqual([]);
     expect(await readStorageUsedBytes(person.userId)).toBe(0);
     await person.context.close();
+  });
+});
+
+/** Files too large for a tab to hold: only the parts looked at may be fetched, and URLs run out meanwhile. */
+test.describe('Large files, opened', () => {
+  test.skip(!hasRealStorageEnv(), 'Needs real storage.');
+  test.describe.configure({ timeout: 3 * 60_000 });
+  const MIB = 1024 * 1024;
+  const stored: string[] = [];
+
+  test.beforeAll(() => void assertSafeE2EBucket());
+  test.afterAll(async () => {
+    await Promise.all(stored.map(deleteUploadedObjects));
+  });
+
+  /** A file page as an upload leaves it, opened; `sent` adds up what storage sends the browser. */
+  async function openFile(browser: Browser, baseURL: string | undefined, name: string, mimeType: string, bytes: Buffer) {
+    const hash = createHash('sha256').update(bytes).digest('hex');
+    stored.push(hash);
+    await createS3Client().send(new PutObjectCommand({ Bucket: getBucketName(), Key: `files/${hash}/original`, Body: bytes }));
+    const person = await personInTheirDrive(browser, baseURL);
+    const file = await factories.createPage(person.driveId, {
+      type: 'FILE', title: name, content: '', originalFileName: name, mimeType, fileSize: bytes.length,
+      filePath: hash, contentHash: hash, processingStatus: 'visual',
+    });
+    const seen = { sent: 0, refused: 0 };
+    const expired = new Set<string>();
+    const signatures = new Set<string>();
+    const signature = (url: string) => new URL(url).searchParams.get('X-Amz-Signature') ?? '';
+    const isStored = (url: URL) => url.pathname.endsWith(`/files/${hash}/original`);
+    person.page.on('response', (response) => {
+      if (!isStored(new URL(response.url()))) return;
+      signatures.add(signature(response.url()));
+      seen.sent += Number(response.headers()['content-length'] ?? 0);
+    });
+    await person.page.route(isStored, async (route) => {
+      if (!expired.has(signature(route.request().url()))) return route.continue();
+      seen.refused++;
+      return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Request has expired' });
+    });
+    await person.page.goto(imagoPath(person.driveId, `files/${file.id}`));
+    return { ...person, seen, expireUrls: () => signatures.forEach((known) => expired.add(known)) };
+  }
+
+  /** `count` pages with a photo's worth of bytes before each page and before its text. */
+  function buildPdf(count: number, gap: number): Buffer {
+    const parts: Buffer[] = [];
+    const offsets: number[] = [];
+    let at = 0;
+    const add = (part: Buffer | string) => {
+      const bytes = Buffer.from(part);
+      parts.push(bytes);
+      at += bytes.length;
+    };
+    const object = (n: number, ...body: Array<Buffer | string>) => {
+      offsets[n] = at;
+      [`${n} 0 obj\n`, ...body, '\nendobj\n'].forEach(add);
+    };
+    const photo = Buffer.alloc(gap, 'x');
+    const filler = (n: number) => object(n, `<</Length ${gap}>>stream\n`, photo, '\nendstream');
+    const numbers = Array.from({ length: count }, (_, i) => i);
+    add('%PDF-1.4\n');
+    object(1, '<</Type/Catalog/Pages 2 0 R>>');
+    object(2, `<</Type/Pages/Kids[${numbers.map((i) => `${3 + i * 2} 0 R`).join(' ')}]/Count ${count}>>`);
+    for (const i of numbers) {
+      const text = `BT /F1 24 Tf 72 700 Td (This is page number ${i + 1}) Tj ET`;
+      filler(3 + (count + i) * 2);
+      object(3 + i * 2, `<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents ${4 + i * 2} 0 R/Resources<</Font<</F1<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>>>`);
+      filler(4 + (count + i) * 2);
+      object(4 + i * 2, `<</Length ${text.length}>>stream\n${text}\nendstream`);
+    }
+    const xref = at;
+    const table = offsets.slice(1).map((offset) => `${String(offset).padStart(10, '0')} 00000 n \n`).join('');
+    add(`xref\n0 ${offsets.length}\n0000000000 65535 f \n${table}trailer<</Size ${offsets.length}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF\n`);
+    return Buffer.concat(parts);
+  }
+
+  test('a PDF shows its pages without being fetched whole, after its URL ran out too', async ({ browser, baseURL }) => {
+    const bytes = buildPdf(8, 8 * MIB);
+    const { page, context, seen, expireUrls } = await openFile(browser, baseURL, 'atlas.pdf', 'application/pdf', bytes);
+    await expect(page.getByText('This is page number 1')).toBeVisible({ timeout: 30_000 });
+
+    expireUrls();
+    for (const n of [2, 3]) {
+      await page.getByRole('button', { name: 'Next page' }).click();
+      await expect(page.getByText(`This is page number ${n}`)).toBeVisible({ timeout: 30_000 });
+    }
+    expect(seen.refused).toBeGreaterThan(0);
+    expect(seen.sent).toBeGreaterThan(MIB);
+    expect(seen.sent).toBeLessThan(bytes.length / 10);
+    await context.close();
+  });
+
+  test('a video can be skipped through, and goes on when its URL runs out', async ({ browser, baseURL }) => {
+    const run = process.env.E2E_RUN_WITH_FFMPEG;
+    test.skip(!run, 'Set E2E_RUN_WITH_FFMPEG to a command that runs a program where ffmpeg is.');
+    const make = '-v error -f lavfi -i testsrc2=size=640x360:rate=30:duration=120,noise=alls=60:allf=t -c:v libvpx -b:v 4M -deadline realtime -cpu-used 8 -f webm -y /tmp/e2e-video.webm';
+    // The command runs a program where ffmpeg is, such as `docker exec processor`.
+    const bytes = execFileSync('bash', ['-c', `${run} ffmpeg ${make} && ${run} cat /tmp/e2e-video.webm`], { maxBuffer: 500 * MIB });
+    expect(bytes.length).toBeGreaterThan(20 * MIB);
+    const { page, context, seen, expireUrls } = await openFile(browser, baseURL, 'film.webm', 'video/webm', bytes);
+    const video = page.locator('video');
+    const at = () => video.evaluate((element: HTMLVideoElement) => ({ time: element.currentTime, ready: element.readyState >= 2 && !element.seeking }));
+    const seek = (time: number) => video.evaluate((element: HTMLVideoElement, to) => { element.currentTime = to; }, time);
+    await expect(video).toBeVisible({ timeout: 30_000 });
+
+    await seek(100);
+    await expect.poll(at, { timeout: 30_000 }).toEqual({ time: 100, ready: true });
+    expect(seen.sent).toBeGreaterThan(0);
+
+    expireUrls();
+    await seek(50);
+    await expect.poll(at, { timeout: 30_000 }).toEqual({ time: 50, ready: true });
+    expect(seen.refused).toBeGreaterThan(0);
+    await context.close();
+  });
+
+  test('a video the browser cannot play is offered as a download, under its own name', async ({ browser, baseURL }) => {
+    const bytes = Buffer.concat([Buffer.from('RIFF....AVI LIST'), Buffer.alloc(MIB, randomUUID())]);
+    const { page, context } = await openFile(browser, baseURL, 'holiday 2026.avi', 'video/x-msvideo', bytes);
+    await expect(page.getByText(/can’t play this video/)).toBeVisible({ timeout: 30_000 });
+
+    const downloading = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download' }).last().click();
+    const download = await downloading;
+    expect(download.suggestedFilename()).toBe('holiday 2026.avi');
+    const folder = await mkdtemp(path.join(tmpdir(), 'download-'));
+    await download.saveAs(path.join(folder, 'file'));
+    expect((await readFile(path.join(folder, 'file'))).equals(bytes)).toBe(true);
+    await rm(folder, { recursive: true, force: true });
+    await context.close();
   });
 });

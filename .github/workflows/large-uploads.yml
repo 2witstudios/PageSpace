@@ -1,8 +1,8 @@
 name: Large uploads
 
 # Large uploads against a real S3 server and the real processor image: a browser that drops a file
-# on a drive while a part fails and the web app restarts, and an object above the 5 GB one copy may
-# take. The ordinary E2E job has neither a processor nor real storage. It builds the web app and an
+# on a drive while a part fails and the web app restarts, one that opens a large PDF and video, and an
+# object above the 5 GB one copy may take. The ordinary E2E job has neither a processor nor real storage. It builds the web app and an
 # image, so it runs only when something large uploads depend on changes.
 on:
   workflow_dispatch:
@@ -17,6 +17,9 @@ on:
       - apps/web/scripts/check-multipart-storage.ts
       - apps/web/src/app/api/internal/uploads/**
       - apps/web/src/app/api/upload/multipart/**
+      - apps/web/src/components/layout/middle-content/page-views/file/**
+      - apps/web/src/components/shared/VideoPlayer.tsx
+      - apps/web/src/lib/files/**
       - apps/web/src/lib/presigned-url.ts
       - apps/web/src/lib/upload/**
       - packages/lib/src/services/multipart-upload*.ts
@@ -83,6 +86,7 @@ jobs:
       BUCKET_NAME: pagespace-e2e
       E2E_REAL_STORAGE: '1'
       E2E_RESTART_WEB_COMMAND: bash /tmp/start-web.sh
+      E2E_RUN_WITH_FFMPEG: docker exec processor
     services:
       postgres:
         image: mirror.gcr.io/library/postgres:17-alpine
@@ -150,7 +154,7 @@ jobs:
             processor
           timeout 60 bash -c 'until curl -sf http://127.0.0.1:3003/health > /dev/null; do sleep 1; done'
 
-      - name: Upload large files in a browser
+      - name: Upload and open large files in a browser
         run: bunx playwright test tests/08-real-storage-upload.spec.ts
         working-directory: apps/e2e
 
