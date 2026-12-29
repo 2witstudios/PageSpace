@@ -117,7 +117,7 @@ export const POST = withAdminAuth(async (adminUser, request) => {
               status: result.body.status,
               failedStep: result.body.failedStep,
             }
-          : { outcome: 'not_run', upstreamStatus: result.status }),
+          : { outcome: result.ran === false ? 'not_run' : 'unknown', upstreamStatus: result.status }),
       },
     });
 

@@ -36,6 +36,7 @@ Anyone who can edit the drive can publish a Canvas page to the public web. Hit *
 ## Good to know
 
 - **Your code runs, isolated.** Canvas executes your JavaScript in a sandboxed frame on a throwaway origin — it can't reach your session, your cookies, or any other page. Isolation by origin is what keeps it safe.
+- **Files up to 1 GB are published with the page.** A larger one that the page uses is left out, and you are told that it could not be published.
 - **Published pages live on a separate domain.** Public Canvas pages are served from \`*.pagespace.site\`, never the app's own origin, so putting a page on the web can't expose the workspace it came from.
 
 ## Related

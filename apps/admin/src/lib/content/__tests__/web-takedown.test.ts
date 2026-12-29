@@ -33,21 +33,29 @@ describe('callWebTakedown', () => {
     vi.stubEnv('SERVICE_API_SECRET', '');
     const result = await callWebTakedown(REQUEST, 'admin-1');
 
-    expect(result).toMatchObject({ ok: false, status: 503 });
+    expect(result).toMatchObject({ ok: false, ran: false, status: 503 });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('passes on the web app\'s refusal with its status and message', async () => {
     fetchMock.mockResolvedValue(Response.json({ error: 'Case not found' }, { status: 404 }));
-    expect(await callWebTakedown(REQUEST, 'admin-1')).toEqual({ ok: false, status: 404, error: 'Case not found' });
+    expect(await callWebTakedown(REQUEST, 'admin-1')).toEqual({ ok: false, ran: false, status: 404, error: 'Case not found' });
   });
 
   it('answers 502 and warns the takedown may not have run when the web app cannot be reached', async () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
     const result = await callWebTakedown(REQUEST, 'admin-1');
 
-    expect(result).toMatchObject({ ok: false, status: 502 });
+    expect(result).toMatchObject({ ok: false, ran: 'unknown', status: 502 });
     expect(result.ok === false && result.error).toContain('check the case list');
+  });
+
+  it('says a takedown that outlasts the wait is still going', async () => {
+    fetchMock.mockRejectedValue(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+    const result = await callWebTakedown(REQUEST, 'admin-1');
+
+    expect(result).toMatchObject({ ok: false, ran: 'unknown', status: 504 });
+    expect(result.ok === false && result.error).toContain('goes on without this page');
   });
 
   it('treats a success with no readable body as a failure', async () => {
