@@ -93,12 +93,14 @@ describe('the Home environment (Postgres)', { timeout: 20_000 }, () => {
   });
 
   it('given a database that fails, should log it and let sign-in go on', async () => {
+    const user = await person('free');
+    await factories.createDrive(user.id, { kind: 'HOME', name: 'Home', slug: 'home' });
     const failure = new Error('no connection');
     const select = vi.spyOn(db, 'select').mockImplementationOnce(() => { throw failure; });
     const logged = vi.spyOn(loggers.api, 'error').mockImplementation(() => undefined);
     try {
-      await expect(ensureHomeEnvOfUser('someone')).resolves.toBeUndefined();
-      expect(logged).toHaveBeenCalledWith(expect.stringContaining('Home environment'), failure, { userId: 'someone' });
+      await expect(ensureHomeEnvOfUser(user.id)).resolves.toBeUndefined();
+      expect(logged).toHaveBeenCalledWith(expect.stringContaining('Home environment'), failure, { userId: user.id });
     } finally {
       select.mockRestore();
       logged.mockRestore();

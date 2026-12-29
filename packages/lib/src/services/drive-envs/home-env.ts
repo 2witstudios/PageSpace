@@ -66,24 +66,25 @@ export async function resolveHomeEnvId(
  * whether the plan may run code there is still decided then (`can-run-code`).
  *
  * Called at sign-in and when Imago opens, so it never throws: a failure is logged and the
- * next call tries again. One indexed read when Home is already there. No Home drive, or an
+ * next call tries again. Two indexed reads when Home is already there. No Home drive, or an
  * organization policy against persistent environments: nothing to do.
  */
 export async function ensureHomeEnvOfUser(userId: string): Promise<void> {
   try {
-    const [{ db }, { and, eq }, { drives }, { driveEnvs }] = await Promise.all([
+    const [{ db }, { and, eq }, { driveEnvs }, { getHomeDrive }] = await Promise.all([
       import('@pagespace/db/db'),
       import('@pagespace/db/operators'),
-      import('@pagespace/db/schema/core'),
       import('@pagespace/db/schema/drive-envs'),
+      import('../drive-service'),
     ]);
-    const [home] = await db
-      .select({ driveId: drives.id, envId: driveEnvs.id })
-      .from(drives)
-      .leftJoin(driveEnvs, and(eq(driveEnvs.driveId, drives.id), eq(driveEnvs.isHome, true)))
-      .where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')))
+    const home = await getHomeDrive(userId);
+    if (!home) return;
+    const [present] = await db
+      .select({ id: driveEnvs.id })
+      .from(driveEnvs)
+      .where(and(eq(driveEnvs.driveId, home.id), eq(driveEnvs.isHome, true)))
       .limit(1);
-    if (!home || home.envId) return;
+    if (present) return;
 
     const [{ ensureHomeDriveEnv }, { createDbDriveEnvStore }, { getDrivePolicies }] = await Promise.all([
       import('./drive-envs'),
@@ -91,7 +92,7 @@ export async function ensureHomeEnvOfUser(userId: string): Promise<void> {
       import('../../organizations/policy-reader'),
     ]);
     await ensureHomeDriveEnv({
-      homeDriveId: home.driveId,
+      homeDriveId: home.id,
       ownerId: userId,
       deps: {
         store: await createDbDriveEnvStore(),

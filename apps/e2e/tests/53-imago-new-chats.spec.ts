@@ -64,6 +64,10 @@ async function startInConsole(driveId: string): Promise<{ id: string; workspaceI
   await hydrated(page);
   await page.getByRole('region', { name: 'Console: sessions', exact: true }).getByRole('button', { name: 'New session', exact: true }).click();
   await page.getByRole('dialog', { name: 'New session', exact: true }).getByRole('option', { name: 'Imago', exact: true }).click();
+  // Home has its environment from the start, so there the picker asks where to run; the default is first.
+  if (driveId === user.homeDriveId) {
+    await page.getByRole('dialog', { name: 'Where should it run?', exact: true }).getByRole('option', { name: 'Use assistant default', exact: true }).click();
+  }
   const created = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/agent-workspaces');
   await page.getByRole('textbox', { name: 'Session name', exact: true }).press('Enter');
   const response = await created;
