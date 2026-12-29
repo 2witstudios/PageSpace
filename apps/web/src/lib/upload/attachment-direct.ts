@@ -15,7 +15,8 @@ import {
   chargeStorageForStore,
   shouldChargeForStore,
 } from '@pagespace/lib/services/storage-limits';
-import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
+import { recordPublishing } from '@pagespace/lib/services/multipart-uploads';
+import { cancelPendingUpload, releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
 import { buildS3Key } from '@pagespace/lib/services/upload-validation';
 import { attachmentUploadRepository } from '@pagespace/lib/services/attachment-upload-repository';
@@ -220,6 +221,7 @@ export async function completeAttachment(args: CompleteAttachmentArgs): Promise<
   // object either way and supplies the true MIME type.
   let uploadedForThisJob: boolean;
   try {
+    await recordPublishing({ id: jobId, userId, fileSize: reservedSize, contentHash });
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: reservedSize, servedKey: buildS3Key(contentHash) });
     if (promoted.status === 'mismatch') {
       uploadSemaphore.releaseUploadSlot(jobId);
@@ -338,7 +340,7 @@ export async function cancelAttachment(args: { userId: string; jobId: string }):
   }
 
   uploadSemaphore.releaseUploadSlot(jobId);
-  await releasePendingUpload(jobId).catch(() => undefined);
+  await cancelPendingUpload(jobId).catch(() => undefined);
   // Whatever was PUT for this job is served by nothing; best-effort removal.
   await Promise.resolve().then(() => deleteStoredObject(buildUploadStagingKey(jobId))).catch(() => undefined);
   return { status: 200, body: { success: true } };

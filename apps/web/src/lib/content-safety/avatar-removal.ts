@@ -5,6 +5,7 @@ import { DeleteObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { db } from '@pagespace/db/db';
 import { and, eq } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
+import { deletePermanently } from '@pagespace/lib/services/permanent-delete';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
 import { isS3NotFound, readS3ObjectBounded } from '@/lib/storage/s3-objects';
 
@@ -121,7 +122,10 @@ export function createAvatarRemovalStore(): AvatarRemovalStore {
     },
     async deleteObjectIf(key, etag) {
       try {
-        await getS3Client().send(new DeleteObjectCommand({ Bucket: getS3Bucket(), Key: key, ...(etag ? { IfMatch: etag } : {}) }));
+        await deletePermanently(
+          { client: getS3Client(), bucket: getS3Bucket(), folders: [key.slice(0, key.lastIndexOf('/') + 1)], objects: [{ key, etag: etag ?? undefined }] },
+          () => getS3Client().send(new DeleteObjectCommand({ Bucket: getS3Bucket(), Key: key, ...(etag ? { IfMatch: etag } : {}) })),
+        );
         return 'deleted';
       } catch (err) {
         const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;

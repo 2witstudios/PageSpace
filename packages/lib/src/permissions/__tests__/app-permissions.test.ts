@@ -441,7 +441,16 @@ describe('getAppDriveAccessLevel', () => {
     vi.mocked(db.select).mockReturnValueOnce(stubSelectJoin([membershipRow(null)]));
     vi.mocked(getUserAccessLevel).mockResolvedValue(FULL);
     expect(await getAppDriveAccessLevel(OWNER, TOKEN_ID, DRIVE_ID)).toEqual(FULL);
-    expect(getUserAccessLevel).toHaveBeenCalledWith(OWNER, DRIVE_ID);
+    expect(getUserAccessLevel).toHaveBeenCalledWith(OWNER, DRIVE_ID, {});
+  });
+
+  it.each([null, 'MEMBER'] as const)('with throwOnError, role %s: a failed check throws instead of reading as no access', async (role) => {
+    vi.mocked(db.select).mockReturnValueOnce(stubSelectJoin([membershipRow(role)]));
+    vi.mocked(getUserAccessLevel).mockImplementationOnce(async (_actor, _id, options) => {
+      if (options?.throwOnError) throw new Error('database away');
+      return null;
+    });
+    await expect(getAppDriveAccessLevel(OWNER, TOKEN_ID, DRIVE_ID, { throwOnError: true })).rejects.toThrow('database away');
   });
 
   it('explicit MEMBER → view+edit (user drive-root parity: members create root pages/events)', async () => {

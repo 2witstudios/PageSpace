@@ -60,8 +60,10 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
   }
 
   const refuse = async (error: string): Promise<FinalizeOutcome> => {
-    await failMultipartUpload(uploadId, error);
-    return { outcome: 'refused' };
+    if (await failMultipartUpload(uploadId, error)) return { outcome: 'refused' };
+    // Another finalization of the same upload settled it first, and may have made the page.
+    const settled = await findMultipartUpload(uploadId);
+    return settled?.status === 'done' ? done(settled) : { outcome: 'gone' };
   };
 
   const { target, userId, contentHash } = upload;

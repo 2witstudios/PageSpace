@@ -68,6 +68,10 @@ export class FakeS3 {
   readonly puts: FakePut[] = [];
   /** Every command sent, in order, as `Name bucket key-or-prefix`. */
   readonly log: string[] = [];
+  /** What storage with soft delete keeps of deleted objects, as `bucket key`. Off until `softDelete` is set. */
+  softDelete = false;
+  readonly kept: Array<{ bucket: string; key: string; versionId: string }> = [];
+  private versions = 0;
   /** Throw this (once) from the next command whose log line contains the given text. */
   failOn: { match: string; error: Error } | null = null;
 
@@ -90,6 +94,12 @@ export class FakeS3 {
 
   has(bucket: string, key: string): boolean {
     return this.bucket(bucket).has(key);
+  }
+
+  private remove(bucketName: string, key: string): void {
+    if (this.bucket(bucketName).delete(key) && this.softDelete) {
+      this.kept.push({ bucket: bucketName, key, versionId: `v${++this.versions}` });
+    }
   }
 
   async send(command: unknown): Promise<Record<string, unknown>> {
@@ -148,13 +158,20 @@ export class FakeS3 {
         return {};
       }
       case 'DeleteObjectCommand': {
-        bucket.delete(key!);
+        if (input.VersionId) {
+          const at = this.kept.findIndex((v) => v.bucket === bucketName && v.key === key && v.versionId === input.VersionId);
+          if (at >= 0) this.kept.splice(at, 1);
+        } else this.remove(bucketName, key!);
         return {};
       }
       case 'DeleteObjectsCommand': {
         const objects = (input.Delete as { Objects: Array<{ Key: string }> }).Objects;
-        for (const object of objects) bucket.delete(object.Key);
+        for (const object of objects) this.remove(bucketName, object.Key);
         return { Deleted: objects };
+      }
+      case 'ListObjectVersionsCommand': {
+        const kept = this.kept.filter((v) => v.bucket === bucketName && v.key.startsWith(String(input.Prefix ?? '')));
+        return { Versions: kept.map((v) => ({ Key: v.key, VersionId: v.versionId, IsLatest: false })), IsTruncated: false };
       }
       case 'ListObjectsV2Command': {
         const prefix = String(input.Prefix ?? '');

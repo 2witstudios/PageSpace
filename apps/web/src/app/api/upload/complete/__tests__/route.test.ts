@@ -66,6 +66,8 @@ vi.mock('@pagespace/lib/services/storage-limits', () => ({
   shouldChargeForStore: (inserted: boolean) => inserted,
 }));
 
+const recordPublishing = vi.hoisted(() => vi.fn());
+vi.mock('@pagespace/lib/services/multipart-uploads', () => ({ recordPublishing }));
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({
   releasePendingUpload: vi.fn(),
 }));

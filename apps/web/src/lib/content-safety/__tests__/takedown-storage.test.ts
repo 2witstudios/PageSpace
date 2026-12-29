@@ -289,7 +289,7 @@ describe('deleteFromUploads', () => {
   it('deletes files/, cache/ and chat-attachments/ for the hash and nothing else', async () => {
     const deleted = await createTakedownStorage().deleteFromUploads(HASH, CASE);
 
-    expect(deleted).toBe(5);
+    expect(deleted).toEqual({ deleted: 5, purged: true, earlier: 0 });
     expect(s3.keys(UPLOADS)).toEqual([`avatars/u1/avatar.png`, `files/${OTHER}/original`]);
   });
 
@@ -297,7 +297,7 @@ describe('deleteFromUploads', () => {
     s3.put(UPLOADS, HOLD, 'original-bytes');
     s3.put(UPLOADS, `content-hold/another-case/${HASH}`, 'original-bytes');
 
-    expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toBe(6);
+    expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toMatchObject({ deleted: 6 });
     expect(s3.has(UPLOADS, HOLD)).toBe(false);
     expect(s3.has(UPLOADS, `content-hold/another-case/${HASH}`)).toBe(true);
   });
@@ -310,7 +310,7 @@ describe('deleteFromUploads', () => {
       s3.put(UPLOADS, HOLD, 'original-bytes');
       const isPreserved = accepting(sha('original-bytes'));
 
-      expect(await createTakedownStorage().deleteFromUploads(HASH, CASE, isPreserved)).toBe(6);
+      expect(await createTakedownStorage().deleteFromUploads(HASH, CASE, isPreserved)).toMatchObject({ deleted: 6 });
       expect(isPreserved).toHaveBeenCalledTimes(3);
       expect(s3.has(UPLOADS, HOLD)).toBe(false);
     });
@@ -329,14 +329,30 @@ describe('deleteFromUploads', () => {
 
     it('does not read anything when no check is asked for', async () => {
       s3.put(UPLOADS, `files/${HASH}/original`, 'anything');
-      expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toBe(5);
+      expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toMatchObject({ deleted: 5 });
     });
+  });
+
+  it('leaves nothing of what it deletes in storage that keeps deleted objects, and does not touch what was kept before', async () => {
+    s3.softDelete = true;
+    s3.put(UPLOADS, HOLD, 'original-bytes');
+    const earlier = { bucket: UPLOADS, key: `files/${HASH}/original`, versionId: 'earlier' };
+    s3.kept.push(earlier);
+
+    expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toEqual({ deleted: 6, purged: true, earlier: 1 });
+    expect(s3.kept).toEqual([earlier]);
+  });
+
+  it('says so when storage kept what it deleted', async () => {
+    s3.softDelete = true;
+    s3.failOn = { match: `DeleteObjectCommand ${UPLOADS} files/`, error: new Error('storage is down') };
+    expect(await createTakedownStorage().deleteFromUploads(HASH, CASE)).toEqual({ deleted: 5, purged: false, earlier: 0 });
   });
 
   it('is a no-op the second time', async () => {
     const storage = createTakedownStorage();
     await storage.deleteFromUploads(HASH, CASE);
-    expect(await storage.deleteFromUploads(HASH, CASE)).toBe(0);
+    expect(await storage.deleteFromUploads(HASH, CASE)).toMatchObject({ deleted: 0 });
   });
 
   it('never calls the processor', async () => {

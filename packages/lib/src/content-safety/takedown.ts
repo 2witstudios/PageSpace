@@ -55,6 +55,7 @@ export interface ObjectDigest {
 export interface TakedownOriginal {
   key: string;
   size: number;
+  etag?: string;
 }
 
 /**
@@ -98,7 +99,9 @@ export interface TakedownStorage {
   copyToEvidence(source: TakedownOriginal, evidenceKey: string): Promise<void>;
   /**
    * Delete `files/<hash>/*`, `cache/<hash>/*`, `chat-attachments/<hash>/*` and
-   * the case's hold copy. Returns the number deleted.
+   * the case's hold copy, for good. Returns the number deleted, whether what
+   * storage kept of them was removed as well, and how many copies that were
+   * deleted before this it still keeps.
    *
    * With `isPreserved`, every private original (`files/<hash>/original`,
    * `chat-attachments/<hash>/original` and the hold copy) is read and hashed
@@ -107,7 +110,7 @@ export interface TakedownStorage {
    * block can write an original after preservation settled; those bytes are
    * not deleted uncopied.
    */
-  deleteFromUploads(contentHash: string, caseId: string, isPreserved?: (digest: ObjectDigest) => boolean): Promise<number>;
+  deleteFromUploads(contentHash: string, caseId: string, isPreserved?: (digest: ObjectDigest) => boolean): Promise<{ deleted: number } & KeptByStorage>;
   /** Delete `assets/<hash>` and `assets/cache/<hash>/*`. Returns the number deleted. */
   deleteFromPublish(contentHash: string): Promise<number>;
   /**
@@ -218,6 +221,21 @@ function preservedCheck(row: ContentCase, contentHash: string): ((digest: Object
   const additional = new Set(row.snapshot?.additionalEvidenceKeys ?? []);
   return (digest) =>
     (primaryRecorded && digest.contentSha256 === contentHash) || additional.has(`${primaryKey}.${digest.sha256}`);
+}
+
+/** What a delete left in storage that keeps deleted objects for some days. See deletePermanently. */
+export interface KeptByStorage {
+  purged: boolean;
+  earlier: number;
+}
+
+/**
+ * For a step's detail, empty when nothing is left. `kept_by_storage`: what the step deleted may stay until
+ * storage's own retention ends. `earlier_copies_not_covered`: copies that were deleted before the step ran
+ * (or by an earlier attempt at it), which the case neither preserved nor removed.
+ */
+export function keptByStorage({ purged, earlier }: KeptByStorage): string {
+  return `${purged ? '' : ' kept_by_storage'}${earlier > 0 ? ` earlier_copies_not_covered=${earlier}` : ''}`;
 }
 
 /** Where a case's preserved copy lives in the evidence bucket. Includes the case ID. */
@@ -379,9 +397,11 @@ async function executeGlobalStep(
     }
     case 'preserve':
       return preserve(row, contentHash, deps);
-    case 'delete_uploads':
+    case 'delete_uploads': {
       // `row` is read fresh before every step, so this is what preservation recorded.
-      return { detail: `deleted=${await deps.storage.deleteFromUploads(contentHash, row.id, preservedCheck(row, contentHash))}` };
+      const { deleted, ...kept } = await deps.storage.deleteFromUploads(contentHash, row.id, preservedCheck(row, contentHash));
+      return { detail: `deleted=${deleted}${keptByStorage(kept)}` };
+    }
     case 'delete_public':
       return { detail: `deleted=${await deps.storage.deleteFromPublish(contentHash)}` };
     case 'record_references': {
@@ -710,7 +730,7 @@ async function preserveAvatarObjects(row: ContentCase, deps: Pick<TakedownDeps, 
 export function avatarTakedownPlan(
   row: ContentCase,
   deps: Pick<TakedownDeps, 'storage' | 'cases'>,
-  effects: { deleteAvatar(): Promise<string>; clearProfileImage(): Promise<string> },
+  effects: { deleteAvatar(listed: TakedownOriginal[]): Promise<string>; clearProfileImage(): Promise<string> },
 ): LinearStep[] {
   // Judged on the case as the run reads it under its lock, never on `row`: the case can be re-filed as CSAM
   // between building this plan and taking the lock.
@@ -732,8 +752,10 @@ export function avatarTakedownPlan(
       step: 'delete_avatar',
       halt,
       run: async () => {
+        // Listed first: only what preservation can have read may be removed for good.
+        const listed = await deps.storage.listAvatarObjects(row.targetId);
         const preserved = await preserveNow();
-        return `${await effects.deleteAvatar()} ${preserved}`;
+        return `${await effects.deleteAvatar(listed)} ${preserved}`;
       },
     },
     { step: 'clear_profile_image', run: effects.clearProfileImage },

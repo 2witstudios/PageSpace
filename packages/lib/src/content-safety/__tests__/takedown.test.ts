@@ -189,7 +189,7 @@ function createWorld(options: { category?: ContentCase['category']; evidence?: b
         }
         let deleted = 0;
         for (const key of [...uploads.keys()]) if (key.includes(hash) && uploads.delete(key)) deleted += 1;
-        return deleted;
+        return { deleted, purged: true, earlier: 0 };
       },
       findDerived: async (hash) =>
         [...uploads.keys()].filter((key) => key.startsWith(`cache/${hash}/`)).map((key) => ({ key, size: uploads.get(key)!.length })),
