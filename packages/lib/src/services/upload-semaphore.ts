@@ -21,12 +21,6 @@ export interface UploadSlotMetadata {
   fileSize: number;
   mimeType: string;
   attachmentTarget?: AttachmentTarget;
-  // H3 (page-file flow): server-trusted fact captured at presign so /complete can
-  // gate the dedup link without re-trusting the client. Optional — the attachment
-  // flow leaves it unset (it has its own verification path). The authoritative
-  // anti-claim check at /complete is the atomic `files`-row ownership claim, not
-  // this hint.
-  callerAlreadyReferences?: boolean;
 }
 
 interface UploadSlot {

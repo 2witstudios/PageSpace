@@ -15,9 +15,14 @@ describe('resolveUploadSigningKey', () => {
     expect(resolveUploadSigningKey({ NODE_ENV: 'production', UPLOAD_SIGNING_ALLOW_SHARED_KEY: '1' }).kind).toBe('misconfigured');
   });
 
-  it('shares the app key in production only when told to, and in development', () => {
+  it('shares the app key in production only when told to, and in development and tests', () => {
     expect(resolveUploadSigningKey({ NODE_ENV: 'production', UPLOAD_SIGNING_ALLOW_SHARED_KEY: 'true' })).toEqual({ kind: 'shared' });
     expect(resolveUploadSigningKey({ NODE_ENV: 'development' })).toEqual({ kind: 'shared' });
+    expect(resolveUploadSigningKey({ NODE_ENV: 'test' })).toEqual({ kind: 'shared' });
+  });
+
+  it.each([undefined, '', 'staging'])('treats an environment it does not know (%s) like production', (NODE_ENV) => {
+    expect(resolveUploadSigningKey({ NODE_ENV }).kind).toBe('misconfigured');
   });
 
   it.each([

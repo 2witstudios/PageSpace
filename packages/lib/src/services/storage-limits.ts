@@ -600,19 +600,6 @@ export async function calculateActualStorageUsage(userId: string): Promise<numbe
 }
 
 /**
- * H3: whether the caller already legitimately references a content hash (so the
- * dedup fast-path / linking a pre-existing object is safe for them). Delegates to
- * the repository; the routes consume this through the service layer.
- */
-export async function userReferencesContentHash(
-  userId: string,
-  contentHash: string,
-  driveId: string,
-): Promise<boolean> {
-  return storageRepository.userReferencesContentHash(userId, contentHash, driveId);
-}
-
-/**
  * Get count of user's files
  */
 export async function getUserFileCount(userId: string): Promise<number> {

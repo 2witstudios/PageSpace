@@ -891,7 +891,8 @@ describe('POST /api/channels/[pageId]/messages (top-level — existing path)', (
 
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: 'File not found' });
-    expect(mockCanAttachStoredFiles).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID }), ['file-1']);
+    // The credential itself, not just the person: a key may be limited to some drives.
+    expect(mockCanAttachStoredFiles).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID, tokenType: 'session' }), expect.any(String), ['file-1']);
     expect(mockInsertChannelMessageWithAttachment).not.toHaveBeenCalled();
     expect(mockInsertChannelThreadReply).not.toHaveBeenCalled();
   });

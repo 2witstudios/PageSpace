@@ -1,2 +1,3 @@
-- **More reliable checks on attached files.** Attaching a file to a channel or direct message now always uploads it, unless you added that file yourself or it is already in that conversation.
+- **More reliable checks on attached files.** Adding a file to a drive, channel or direct message now always uploads it, unless you added that file yourself or can already see it there.
+- **Uploading a file someone else already has.** Drive uploads and direct messages no longer refuse a file because another person stored the same one first.
 - **Self-hosting: uploads need their own storage key.** Set `UPLOAD_SIGNING_ACCESS_KEY_ID` and `UPLOAD_SIGNING_SECRET_ACCESS_KEY` before you upgrade, or file uploads are refused. The steps are in `infrastructure/UPGRADE.md`.

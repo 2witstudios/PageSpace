@@ -27,7 +27,7 @@ const AUTH_OPTIONS_WRITE = { allow: ['session'] as const, requireCSRF: true };
  */
 function attachmentValidationErrorResponse(
   request: Request,
-  kind: 'not_found' | 'wrong_owner' | 'not_linked' | 'too_many_attachments',
+  kind: 'not_found' | 'not_linked' | 'too_many_attachments',
   ctx: { userId: string; fileIds: string[]; conversationId: string }
 ): NextResponse {
   if (kind === 'not_found') {
@@ -39,7 +39,6 @@ function attachmentValidationErrorResponse(
       { status: 400 }
     );
   }
-  const isOwnerMismatch = kind === 'wrong_owner';
   auditRequest(request, {
     eventType: 'authz.access.denied',
     userId: ctx.userId,
@@ -51,13 +50,13 @@ function attachmentValidationErrorResponse(
     // statement of what the denied request referenced.
     resourceId: ctx.fileIds.length === 1 ? ctx.fileIds[0] : undefined,
     details: {
-      reason: isOwnerMismatch ? 'file_owner_mismatch' : 'file_not_linked_to_conversation',
+      reason: 'file_not_linked_to_conversation',
       conversationId: ctx.conversationId,
       fileIds: ctx.fileIds,
     },
   });
   return NextResponse.json(
-    { error: isOwnerMismatch ? 'You do not own this file' : 'File is not linked to this conversation' },
+    { error: 'File is not linked to this conversation' },
     { status: 403 }
   );
 }
@@ -385,7 +384,6 @@ export async function POST(
 
       if (
         result.kind === 'not_found' ||
-        result.kind === 'wrong_owner' ||
         result.kind === 'not_linked' ||
         result.kind === 'too_many_attachments'
       ) {
