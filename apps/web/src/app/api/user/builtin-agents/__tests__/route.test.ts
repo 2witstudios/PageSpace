@@ -48,6 +48,8 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 const { getHomeDrive, provisionImagoAgents } = vi.hoisted(() => ({ getHomeDrive: vi.fn(), provisionImagoAgents: vi.fn() }));
 vi.mock('@pagespace/lib/services/drive-service', () => ({ getHomeDrive }));
 vi.mock('@pagespace/lib/agents/provision-imago-agents', () => ({ provisionImagoAgents }));
+// Real behaviour: route.integration.test.ts.
+vi.mock('@pagespace/lib/services/drive-envs/home-env', () => ({ ensureHomeEnvOfUser: vi.fn() }));
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));

@@ -1,0 +1,2 @@
+- **Every account has its Home environment.** It is there when you open Imago, on the Free plan too, with nothing to set up. Before, it appeared only after Imago had first run code. Existing accounts get it the next time they sign in or open Imago. Its machine still starts only when it is first used.
+  - **Older chats use it too.** On the Free plan, an Imago chat started before Home environments existed now runs code in Home instead of being refused.

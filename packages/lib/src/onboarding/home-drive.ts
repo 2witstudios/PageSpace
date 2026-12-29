@@ -11,6 +11,7 @@ import { ensureHowToBuildPage } from './how-to-build-page'
 import { installStarterSkills } from '../commands/starter-skill-installer'
 import { ensureMemoryPages, moveProfileToMemoryPages } from '../memory/memory-pages'
 import { provisionImagoAgents } from '../agents/provision-imago-agents'
+import { ensureHomeEnvOfUser } from '../services/drive-envs/home-env'
 import { loggers } from '../logging/logger-config'
 
 type TransactionType = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -43,6 +44,9 @@ export interface ProvisionHomeDriveResult {
  * logged, not thrown: Home never depends on the agents (closing review F8 — a
  * persistent provisioning failure inside the Home transaction rolled Home back
  * at every sign-in). The next sign-in retries, through the existing-Home branch.
+ *
+ * Home environment: every call also gives Home its environment record, the one Imago
+ * runs code in (`ensureHomeEnvOfUser`), under the same rule. No machine is started.
  *
  * Memory pages: an existing Home without them (one that came with an import) gets
  * them here too, after its transaction and under the same rule: a failure is
@@ -144,5 +148,8 @@ export async function provisionHomeDriveIfNeeded(
   } catch (error) {
     loggers.ai.error('Imago agents: provisioning failed; retried at next sign-in', error as Error, { userId })
   }
+
+  // The Home environment, on every plan and on BOTH branches: the record only, no machine.
+  await ensureHomeEnvOfUser(userId)
   return result;
 }

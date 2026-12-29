@@ -1079,9 +1079,8 @@ export type EnsureSessionResult =
  * The owner's Home env — the ONE machine their auto-created sessions run in —
  * with the Home drive it lives in, minting either on first use.
  *
- * Lazy on purpose: it runs on the first sandbox/session tool call of a
- * conversation, never at sign-in (the sign-in routes call
- * `provisionHomeDriveIfNeeded` themselves and must stay free of env work).
+ * Sign-in and opening Imago normally made the record already
+ * (`ensureHomeEnvOfUser`); this is what a run relies on when they could not.
  *
  * Never throws. A refusal (the org turned persistent environments off) or a
  * fault comes back as `ok: false` and the caller falls back to an ephemeral

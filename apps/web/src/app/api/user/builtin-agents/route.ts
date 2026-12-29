@@ -3,6 +3,7 @@ import { authenticateRequestWithOptions, isAuthError } from '@/lib/auth';
 import { readBuiltinAgents } from '@/lib/agents/builtin-agent-pointers';
 import { provisionImagoAgents } from '@pagespace/lib/agents/provision-imago-agents';
 import { provisionHomeDriveIfNeeded } from '@pagespace/lib/onboarding/home-drive';
+import { ensureHomeEnvOfUser } from '@pagespace/lib/services/drive-envs/home-env';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
@@ -48,6 +49,8 @@ export async function GET(req: Request) {
       const imago = agents.find((agent) => agent.key === 'imago');
       if (pageId !== null && imago) imago.pageId = pageId;
     }
+    // Imago asks this when it opens, so a session that outlived the last sign-in gets its Home environment here.
+    await ensureHomeEnvOfUser(userId);
 
     return NextResponse.json({ agents });
   } catch (error) {

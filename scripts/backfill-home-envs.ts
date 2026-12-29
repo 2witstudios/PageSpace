@@ -6,12 +6,10 @@ import type { DriveEnvRecord } from '@pagespace/lib/services/drive-envs/drive-en
 /**
  * One-shot backfill: give every existing Home drive its "Home" env.
  *
- * Correctness does not depend on this. The Home env is created LAZILY, the
- * first time the owner's Global Assistant or Imago needs a sandbox
- * (`ensureHomeEnvForOwner` in the web runtime), so a user who never runs this
- * still gets one the moment it matters. What the backfill buys is visibility:
- * Home appears in every user's env list up front, as the default the spawn
- * picker preselects, instead of materialising on first use.
+ * New and returning users get it at sign-in, or when they open Imago
+ * (`ensureHomeEnvOfUser`), and a run that finds none makes it
+ * (`ensureHomeEnvForOwner` in the web runtime). This gives it to every account
+ * at once, on every plan, without waiting for either.
  *
  * For every drive with `kind = 'HOME'` it calls `ensureHomeDriveEnv` — the
  * SAME service the lazy path calls, with the real store and the real org

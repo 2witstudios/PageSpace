@@ -843,6 +843,26 @@ async function refuseUnavailableComputer(
   return reason && error ? { ok: false, error, unavailable: { reason, environment: { id: target.id, label: target.label } } } : null;
 }
 
+/**
+ * A Free assistant chat whose session dates from before Home: it is bound to no
+ * environment, the plan gives it no machine of its own, and it never had one. It
+ * runs in Home, like a new chat. Null leaves the chat's own sandbox as the target,
+ * always when that sandbox was ever started: its files are there, not in Home.
+ */
+async function homeForMachinelessSession(
+  ctx: SandboxActorContext,
+  actor: AccessActor,
+): Promise<Extract<Awaited<ReturnType<ResolveEnvironmentTarget>>, { ok: true }> | null> {
+  if (!isFreeHomeComputeEnabled() || isSandboxAvailable(ctx.tier)) return null;
+  const session = await findSessionForConversation(ctx.conversationId);
+  if (!session || session.envId || session.sandboxId || session.spriteTornDownAt) return null;
+  const home = await ensureHomeEnvForOwner(actor.userId, ctx.driveId ?? null);
+  if (!home.ok) return null;
+  const resolved = await resolveTarget({ ctx, actor, environmentId: home.envId });
+  // Naming the placement lists Home once, as this conversation's own machine (`list_environments`).
+  return resolved.ok ? { ...resolved, target: { ...resolved.target, preferredEnvironmentId: home.envId } } : null;
+}
+
 const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environmentId }) => {
   if (actor.userId !== ctx.userId) return { ok: false, error: ENV_UNREACHABLE_MESSAGE };
   const assistant = conversationMayReachPersistentEnvironments(ctx.conversationKind ?? 'page');
@@ -867,6 +887,10 @@ const resolveTarget: ResolveEnvironmentTarget = async ({ ctx, actor, environment
           payer: { driveId: home.homeDriveId, ownerId: actor.userId, tenantId: actor.userId, tier: ctx.tier, homeEnvId: home.envId, gateDriveId: home.homeDriveId },
         };
       }
+    }
+    if (assistant && !usesDefault) {
+      const atHome = await homeForMachinelessSession(ctx, actor);
+      if (atHome) return atHome;
     }
     return {
       ok: true,

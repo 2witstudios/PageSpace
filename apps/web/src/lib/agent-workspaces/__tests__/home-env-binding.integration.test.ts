@@ -809,4 +809,47 @@ describe('auto-created sessions bind to an env (single-sandbox model)', { timeou
     const team = await factories.createDrive(owner.id);
     expect(await canRun(home.envId, team.id)).toBe(false);
   });
+
+  it('given a Free owner, should run an Imago chat from before Home environments in Home, unless that chat had a machine', async () => {
+    if (!dbAvailable) return;
+    vi.stubEnv('CODE_EXECUTION_ENABLED', 'true');
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    const owner = await factories.createUser({ subscriptionTier: 'free' });
+    const actor = credentialActor(owner.id, null);
+    const agentPageId = await imagoPageOf(owner.id);
+    const homeDriveId = (await homeDriveIdOf(owner.id)) as string;
+    const conversationId = await imagoChat(owner.id);
+    // The session such a chat has: in the Home drive, in no environment.
+    const old = await spawnSession({ actor, driveId: homeDriveId, name: 'Imago' });
+    if (!old.ok) throw new Error('spawn failed');
+    expect(await claimConversationInSession({ conversationId, actor, workspaceId: old.session.id })).toBe('claimed');
+    expect(await findSessionForConversation(conversationId)).toMatchObject({ id: old.session.id, envId: null });
+
+    const resolveOwn = async () => {
+      const ctx = await resolveSandboxActorContext({ userId: owner.id, accessActor: actor, conversationId, chatSource: { type: 'page', agentPageId } });
+      if ('error' in ctx) throw new Error(ctx.error);
+      const resolved = await productionResolveEnvironmentTarget({ ctx, actor, environmentId: conversationId });
+      if (!resolved.ok) return { decision: 'unreachable' };
+      const { gateDriveId, ...payer } = resolved.payer;
+      const gate = await productionSandboxGate({ ...ctx, homeEnvId: undefined, ...payer, driveId: gateDriveId, environment: resolved.target }, actor);
+      return { target: resolved.target, decision: gate.ok ? 'allowed' : gate.reason };
+    };
+
+    const atHome = await resolveOwn();
+    const home = await ensureHomeEnvForOwner(owner.id);
+    if (!home.ok) throw new Error('expected Home');
+    expect(atHome).toMatchObject({ decision: 'allowed', target: { id: home.envId, kind: 'environment', label: 'Home' } });
+    expect(await resolveSandboxToolEligibilityForConversation(conversationId, { imagoHomeDriveId: homeDriveId }, actor)).toBe('home');
+
+    // A machine of its own, from a plan that covered it: its files are not in Home, so the chat is not moved unasked.
+    await db.update(agentWorkspaces).set({ sandboxId: 'sprite-old' }).where(eq(agentWorkspaces.id, old.session.id));
+    expect(await resolveOwn()).toMatchObject({ decision: 'tier_ineligible', target: { kind: 'conversation' } });
+    await db.update(agentWorkspaces).set({ sandboxId: null }).where(eq(agentWorkspaces.id, old.session.id));
+
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', undefined);
+    expect(await resolveOwn()).toMatchObject({ decision: 'tier_ineligible' });
+    vi.stubEnv('FREE_HOME_COMPUTE_ENABLED', 'true');
+    await db.update(users).set({ subscriptionTier: 'pro' }).where(eq(users.id, owner.id));
+    expect(await resolveOwn()).toMatchObject({ decision: 'allowed', target: { kind: 'conversation' } });
+  });
 });

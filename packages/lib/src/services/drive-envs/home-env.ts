@@ -12,6 +12,7 @@
  */
 
 import { isFreeHomeComputeEnabled, isSandboxAvailable } from '../../billing/sandbox-eligibility';
+import { loggers } from '../../logging/logger-config';
 import type { SubscriptionTier } from '../../billing/subscription-tiers';
 
 export interface HomeEnvRef {
@@ -57,4 +58,48 @@ export async function resolveHomeEnvId(
 ): Promise<string | undefined> {
   if (!isFreeHomeComputeEnabled() || isSandboxAvailable(run.tier) || !run.envId || !run.driveId) return undefined;
   return (await isHomeEnv({ envId: run.envId, driveId: run.driveId })) ? run.envId : undefined;
+}
+
+/**
+ * Make sure this person's Home drive has its Home env, whatever their plan. It writes the
+ * RECORD only: no machine starts and nothing is billed until a session first runs in it, and
+ * whether the plan may run code there is still decided then (`can-run-code`).
+ *
+ * Called at sign-in and when Imago opens, so it never throws: a failure is logged and the
+ * next call tries again. One indexed read when Home is already there. No Home drive, or an
+ * organization policy against persistent environments: nothing to do.
+ */
+export async function ensureHomeEnvOfUser(userId: string): Promise<void> {
+  try {
+    const [{ db }, { and, eq }, { drives }, { driveEnvs }] = await Promise.all([
+      import('@pagespace/db/db'),
+      import('@pagespace/db/operators'),
+      import('@pagespace/db/schema/core'),
+      import('@pagespace/db/schema/drive-envs'),
+    ]);
+    const [home] = await db
+      .select({ driveId: drives.id, envId: driveEnvs.id })
+      .from(drives)
+      .leftJoin(driveEnvs, and(eq(driveEnvs.driveId, drives.id), eq(driveEnvs.isHome, true)))
+      .where(and(eq(drives.ownerId, userId), eq(drives.kind, 'HOME')))
+      .limit(1);
+    if (!home || home.envId) return;
+
+    const [{ ensureHomeDriveEnv }, { createDbDriveEnvStore }, { getDrivePolicies }] = await Promise.all([
+      import('./drive-envs'),
+      import('./drive-envs-store'),
+      import('../../organizations/policy-reader'),
+    ]);
+    await ensureHomeDriveEnv({
+      homeDriveId: home.driveId,
+      ownerId: userId,
+      deps: {
+        store: await createDbDriveEnvStore(),
+        getDriveOrgPolicies: async (driveId) => (await getDrivePolicies(driveId))?.policies ?? null,
+        now: () => new Date(),
+      },
+    });
+  } catch (error) {
+    loggers.api.error('Home environment: could not be set up; retried at next sign-in', error as Error, { userId });
+  }
 }
