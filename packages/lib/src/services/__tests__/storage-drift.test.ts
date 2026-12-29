@@ -6,7 +6,6 @@ vi.mock('../storage-repository', () => ({
     findUserDriveIds: vi.fn(),
     findFilesByCreator: vi.fn(),
     findStorageDriftCandidates: vi.fn(),
-    userReferencesContentHash: vi.fn(),
     countFiles: vi.fn(),
     updateStorageInTx: vi.fn(),
     insertStorageEvent: vi.fn(),

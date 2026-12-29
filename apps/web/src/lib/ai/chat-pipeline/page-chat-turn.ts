@@ -167,6 +167,7 @@ import { locationContextToPageContext, pageContextToLocationContext } from '@/li
 import type { LocationContext } from '@/lib/ai/shared/chat-types';
 import type { ContextRef } from '@/lib/ai/shared/buildContextRef';
 import { validateUserMessageFileParts, hasFileParts } from '@/lib/ai/core/validate-image-parts';
+import { mayUseStoredImages, UNKNOWN_ATTACHMENT_ERROR } from '@/lib/upload/chat-attachment-access';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { deriveConversationTitle } from '@/lib/repositories/derive-conversation-title';
@@ -737,6 +738,13 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       conversationId,
       isNewConversation: !requestConversationId
     });
+
+    // An image named rather than uploaded has to be one this conversation already holds. Asked before
+    // the message is saved, so sending it can't be what puts it there.
+    if (userMessage && messageHasImages && !(await mayUseStoredImages([userMessage], requestConversationId ?? null))) {
+      loggers.ai.warn('AI Chat API: rejected a message naming an unknown stored image', { userId, conversationId });
+      return NextResponse.json({ error: UNKNOWN_ATTACHMENT_ERROR }, { status: 400 });
+    }
 
     // The same message sent again (IMX-3.65): the conversation is authorized above, so name the
     // reply it already has before the gate reserves anything.

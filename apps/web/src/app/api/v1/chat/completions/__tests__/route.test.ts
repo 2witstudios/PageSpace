@@ -156,6 +156,10 @@ vi.mock('@/lib/ai/core/model-capabilities', () => ({
   getToolMediaCapabilities: vi.fn().mockReturnValue({ hasVision: true, hasPdfInput: false, hasToolResultMedia: true }),
 }));
 
+vi.mock('@/lib/upload/chat-attachment-access', () => ({
+  mayUseStoredImages: vi.fn().mockResolvedValue(true),
+  UNKNOWN_ATTACHMENT_ERROR: 'unknown image',
+}));
 vi.mock('@/lib/ai/core/validate-image-parts', () => ({
   hasFileParts: vi.fn().mockReturnValue(false),
   validateUserMessageFileParts: vi.fn().mockReturnValue({ valid: true, filePartCount: 0 }),
@@ -228,6 +232,7 @@ import { releaseHold } from '@pagespace/lib/billing/credit-consume';
 import { conversationRepository } from '@/lib/repositories/conversation-repository';
 import { hasVisionCapability, getToolMediaCapabilities } from '@/lib/ai/core/model-capabilities';
 import { hasFileParts, validateUserMessageFileParts } from '@/lib/ai/core/validate-image-parts';
+import { mayUseStoredImages } from '@/lib/upload/chat-attachment-access';
 
 const mcpAuth = {
   userId: 'user-1',
@@ -710,6 +715,28 @@ describe('POST /api/v1/chat/completions', () => {
       should: 'return 400 from file-part validation instead of letting non-user roles bypass the gate',
       actual: { status: response.status, error: body.error, creditGateCalled: vi.mocked(canConsumeAI).mock.calls.length > 0 },
       expected: { status: 400, error: 'Image "x.png" is not a valid data URL', creditGateCalled: false },
+    });
+  });
+
+  test('refuses a request naming a stored image the caller may not use, in any of its messages', async () => {
+    vi.mocked(hasFileParts).mockImplementation((message: UIMessage) => message.id === 'msg-1');
+    vi.mocked(mayUseStoredImages).mockResolvedValueOnce(false);
+    const response = await POST(makeRequest({
+      model: 'ps-agent://page-123',
+      messages: [
+        { role: 'user', id: 'msg-1', content: '', parts: [{ type: 'file', url: `chat-attachments/${'a'.repeat(64)}/original`, mediaType: 'image/png' }] },
+        { role: 'user', id: 'msg-2', content: 'What is it?', parts: [{ type: 'text', text: 'What is it?' }] },
+      ],
+    }));
+    assert({
+      given: 'an earlier message of a stateless request naming a stored image that is not the caller\'s to use',
+      should: 'return 400 before the credit gate and the model',
+      actual: {
+        status: response.status,
+        asked: vi.mocked(mayUseStoredImages).mock.calls.at(-1)?.map((arg) => (Array.isArray(arg) ? arg.map((m) => m.id) : arg)),
+        creditGateCalled: vi.mocked(canConsumeAI).mock.calls.length > 0,
+      },
+      expected: { status: 400, asked: [['msg-1'], null], creditGateCalled: false },
     });
   });
 

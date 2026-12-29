@@ -105,6 +105,8 @@ vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
 vi.mock('@pagespace/lib/audit/audit-log', () => ({
   auditRequest: vi.fn(),
 }));
+const mockCanAttachStoredFiles = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+vi.mock('@/lib/upload/stored-file-access', () => ({ canAttachStoredFiles: mockCanAttachStoredFiles }));
 // Legacy (non-hash) file ids resolve through `files.storagePath`; no such rows here.
 vi.mock('@/lib/upload/stored-content-hash', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/upload/stored-content-hash')>()),
@@ -880,6 +882,19 @@ describe('POST /api/channels/[pageId]/messages (top-level — existing path)', (
 
     expect(res.status).toBe(400);
     expect(mockInsertChannelMessageWithAttachment).not.toHaveBeenCalled();
+  });
+
+  it.each([['a message', {}], ['a thread reply', { parentId: PARENT_ID }]])('refuses %s with a file the sender cannot open, as if it did not exist', async (_label, extra) => {
+    mockCanAttachStoredFiles.mockResolvedValueOnce(false);
+
+    const res = await callPost({ content: 'hi', fileId: 'file-1', attachmentMeta: IMAGE_META, ...extra });
+
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'File not found' });
+    // The credential itself, not just the person: a key may be limited to some drives.
+    expect(mockCanAttachStoredFiles).toHaveBeenCalledWith(expect.objectContaining({ userId: USER_ID, tokenType: 'session' }), expect.any(String), ['file-1']);
+    expect(mockInsertChannelMessageWithAttachment).not.toHaveBeenCalled();
+    expect(mockInsertChannelThreadReply).not.toHaveBeenCalled();
   });
 
   it('returns 400 when insertChannelMessageWithAttachment rejects with not_found (fileId vanished inside the tx)', async () => {

@@ -879,9 +879,10 @@ describe('dmMessageRepository.insertDmThreadReply', () => {
     });
   });
 
-  it('rejects with wrong_owner and inserts no reply when the fileId belongs to another user', async () => {
+  it('accepts a file linked to the conversation that someone else stored first', async () => {
     seedActiveParent();
     testDbState.seed('files', [{ id: 'file-1', createdBy: 'someone-else' }]);
+    testDbState.seed('fileConversations', [{ fileId: 'file-1', conversationId: baseInput.conversationId }]);
 
     const result = await dmMessageRepository.insertDmThreadReply({
       ...baseInput,
@@ -889,10 +890,10 @@ describe('dmMessageRepository.insertDmThreadReply', () => {
     });
 
     assert({
-      given: 'a fileId owned by a different user than the replier',
-      should: 'return wrong_owner without inserting a reply',
+      given: 'a file uploaded to this conversation whose bytes another user had already stored',
+      should: 'save the message',
       actual: { kind: result.kind, rowCount: testDbState.count('directMessages') },
-      expected: { kind: 'wrong_owner', rowCount: 1 },
+      expected: { kind: 'ok', rowCount: 2 },
     });
   });
 
@@ -1480,8 +1481,9 @@ describe('dmMessageRepository.insertDmMessageWithAttachment', () => {
     });
   });
 
-  it('rejects with wrong_owner and inserts nothing when the file belongs to another user', async () => {
+  it('accepts a file linked to the conversation that someone else stored first', async () => {
     testDbState.seed('files', [{ id: 'file-1', createdBy: 'someone-else' }]);
+    testDbState.seed('fileConversations', [{ fileId: 'file-1', conversationId: baseInput.conversationId }]);
 
     const result = await dmMessageRepository.insertDmMessageWithAttachment({
       ...baseInput,
@@ -1489,10 +1491,10 @@ describe('dmMessageRepository.insertDmMessageWithAttachment', () => {
     });
 
     assert({
-      given: 'a fileId owned by a different user than the sender',
-      should: 'return wrong_owner without inserting a message',
+      given: 'a file uploaded to this conversation whose bytes another user had already stored',
+      should: 'save the message',
       actual: { kind: result.kind, rowCount: testDbState.count('directMessages') },
-      expected: { kind: 'wrong_owner', rowCount: 0 },
+      expected: { kind: 'ok', rowCount: 1 },
     });
   });
 

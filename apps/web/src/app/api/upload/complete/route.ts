@@ -11,7 +11,7 @@ import { getAppDriveAccessLevel } from '@pagespace/lib/permissions/app-permissio
 import { chargeStorageForStore, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { uploadSemaphore } from '@pagespace/lib/services/upload-semaphore';
-import { buildS3Key, canLinkExistingFileRow } from '@pagespace/lib/services/upload-validation';
+import { buildS3Key } from '@pagespace/lib/services/upload-validation';
 import { auditRequest } from '@pagespace/lib/audit/audit-log';
 import { isUploadBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { contentBlockedResponse } from '@/lib/upload/content-blocked-response';
@@ -19,20 +19,11 @@ import { getActorInfo, logFileActivity } from '@pagespace/lib/monitoring/activit
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { enqueueProcessorJob } from '@/lib/upload/processor-effects';
 import { digestStoredObject } from '@/lib/upload/s3-effects';
+import { canReuseDriveFile } from '@/lib/upload/stored-file-access';
 import { promoteStagedUpload } from '@/lib/upload/promote-staged-upload';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 
 const AUTH_OPTIONS = { allow: ['session', 'mcp'] as const, requireCSRF: true };
-
-// Thrown inside the completion transaction to roll it back when the caller is
-// trying to link a content-addressed blob they neither uploaded nor reference
-// (H3 cross-tenant claim). Caught by the route and mapped to a 409.
-class CrossTenantClaimError extends Error {
-  constructor() {
-    super('Cross-tenant file claim rejected');
-    this.name = 'CrossTenantClaimError';
-  }
-}
 
 // The transaction executor passed to db.transaction's callback — also satisfied
 // by `db` itself. resolveUploadPosition takes this so the sibling reads run on
@@ -194,12 +185,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid or expired jobId' }, { status: 403 });
   }
   const { contentHash, driveId, fileSize, mimeType } = reserved;
-  // H3 hint captured at presign (server-trusted). The authoritative anti-claim
-  // check is the atomic `files`-row ownership claim in the transaction below;
-  // this only short-circuits the legitimate-dedup case. Default to the safe
-  // (most restrictive) value if an older slot lacks it.
-  const callerAlreadyReferences = reserved.callerAlreadyReferences ?? false;
-
   // Scoped MCP tokens may only act on the drive they were granted for.
   const scopeError = checkMCPCreateScope(auth, driveId);
   if (scopeError) return scopeError;
@@ -256,9 +241,11 @@ export async function POST(request: Request) {
   // can keep rewriting. promoteStagedUpload copies staging to a server-only
   // holding key, hashes that copy, and publishes exactly it to the served key —
   // so only bytes this server hashed are ever written there. With no staging
-  // object (the dedup fast-path skipped the PUT), the existing served object is
-  // hashed instead; a mismatch there is refused but never deleted, since other
-  // completions may own that shared key. The blocklist check above ran on the
+  // object (the upload was skipped), the caller must be one who may reuse the
+  // stored file, asked again here and before storage is read, so the answer says
+  // nothing about what is stored. The served object is then hashed; a mismatch
+  // there is refused but never deleted, since other completions may own that
+  // shared key. The blocklist check above ran on the
   // declared hash; equal hashes mean it covered the verified bytes too.
   const s3Key = buildS3Key(contentHash);
   const refuse = async (body: { error: string }, status: number) => {
@@ -266,6 +253,7 @@ export async function POST(request: Request) {
     await releasePendingUpload(jobId).catch(() => undefined);
     return NextResponse.json(body, { status });
   };
+  const NOT_VERIFIED = { error: 'This file could not be verified for upload. Please re-upload the original file.' };
   const VERIFY_FAILED = { error: 'Uploaded file failed integrity verification' };
   const logContext = { userId, driveId, jobId, contentHash };
   try {
@@ -275,6 +263,7 @@ export async function POST(request: Request) {
       return await refuse(VERIFY_FAILED, 422);
     }
     if (promoted.status === 'no_staging') {
+      if (!(await canReuseDriveFile(auth, contentHash, driveId))) return await refuse(NOT_VERIFIED, 409);
       const existing = await digestStoredObject(s3Key, fileSize);
       if (existing.status === 'missing') {
         return await refuse({ error: 'Uploaded object not found in storage' }, 409);
@@ -296,11 +285,8 @@ export async function POST(request: Request) {
   let fileWasInserted = false;
   try {
     const result = await db.transaction(async (tx) => {
-      // H3 (race-proof): claim the content-addressed `files` row FIRST. The first
-      // completion to insert it owns the blob (createdBy). If a row already exists,
-      // linking is allowed only when the caller owns it or already references the
-      // hash — otherwise this is a cross-tenant claim (incl. a presign→complete
-      // race where another tenant created the object) and we roll back.
+      // Whoever gets here sent the bytes or may reuse the stored file (checked above),
+      // so an existing row, whoever created it, is one they may link to.
       const insertedFiles = await tx
         .insert(files)
         .values({
@@ -314,19 +300,6 @@ export async function POST(request: Request) {
         .onConflictDoNothing()
         .returning({ id: files.id });
       const fileWasInsertedInTx = insertedFiles.length > 0;
-
-      let ownedByCaller = false;
-      if (!fileWasInsertedInTx) {
-        const existing = await tx.query.files.findFirst({
-          where: eq(files.id, contentHash),
-          columns: { createdBy: true },
-        });
-        ownedByCaller = existing?.createdBy === userId;
-      }
-
-      if (!canLinkExistingFileRow({ fileWasInserted: fileWasInsertedInTx, ownedByCaller, callerAlreadyReferences })) {
-        throw new CrossTenantClaimError();
-      }
 
       // Compute position inside the transaction so the sibling read and the
       // insert share one transactional snapshot.
@@ -349,12 +322,6 @@ export async function POST(request: Request) {
   } catch (err) {
     uploadSemaphore.releaseUploadSlot(jobId);
     await releasePendingUpload(jobId).catch(() => undefined);
-    if (err instanceof CrossTenantClaimError) {
-      return NextResponse.json(
-        { error: 'This file could not be verified for upload. Please re-upload the original file.' },
-        { status: 409 },
-      );
-    }
     throw err;
   }
 

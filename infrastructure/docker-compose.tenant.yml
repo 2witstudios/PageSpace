@@ -242,6 +242,10 @@ services:
       SERVICE_API_SECRET: ${SERVICE_API_SECRET:-}
       HIVE_API_KEY: ${HIVE_API_KEY:-}
       EVIDENCE_BUCKET: ${EVIDENCE_BUCKET:-}
+      # The key that signs upload URLs: see infrastructure/UPGRADE.md (Uploads use their own storage key).
+      UPLOAD_SIGNING_ACCESS_KEY_ID: ${UPLOAD_SIGNING_ACCESS_KEY_ID:-}
+      UPLOAD_SIGNING_SECRET_ACCESS_KEY: ${UPLOAD_SIGNING_SECRET_ACCESS_KEY:-}
+      UPLOAD_SIGNING_ALLOW_SHARED_KEY: ${UPLOAD_SIGNING_ALLOW_SHARED_KEY:-}
       ABUSE_EMAIL: ${ABUSE_EMAIL:-}
     deploy:
       resources:
