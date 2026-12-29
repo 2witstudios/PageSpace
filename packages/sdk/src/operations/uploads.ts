@@ -213,7 +213,7 @@ export const signUploadParts = defineOperation({
   }),
   outputSchema: z.object({
     parts: z.array(z.object({ partNumber: z.number(), size: z.number(), url: z.string() })),
-    /** To be sent with every part, as they are: the signature covers them. */
+    /** To be sent with every part, as they are. Often none. */
     headers: z.record(z.string(), z.string()),
     expiresAt: z.string(),
     received: z.array(z.number()).optional(),

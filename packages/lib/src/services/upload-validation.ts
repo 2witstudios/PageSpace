@@ -121,8 +121,9 @@ export function canClaimExistingObject(args: {
  *
  * The authoritative, race-proof proof-of-ownership is the content-addressed
  * `files` row, claimed atomically inside the completion transaction:
- *  - `fileWasInserted` — THIS completion inserted the `files` row, so the caller
- *    is the first physical storer and demonstrably possessed the bytes; OR
+ *  - `fileWasInserted` — THIS completion inserted the `files` row for bytes
+ *    uploaded for its own job, so the caller is the first to store them. Pass
+ *    false when the upload step was skipped, whoever inserted the row; OR
  *  - `ownedByCaller` — an existing `files` row was created by this caller (e.g. a
  *    re-link of their own file after the page was deleted but before reap); OR
  *  - `callerAlreadyReferences` — a page in the caller's drive already points at
@@ -130,10 +131,8 @@ export function canClaimExistingObject(args: {
  *  - `serverHashedCallersBytes` — the caller has these bytes: the server read them
  *    from this upload's own staging object, computed the hash itself, and found
  *    that the caller had worked out a digest of all of them that only someone
- *    holding them could (PROOF_PATTERN, multipart-upload-core). That they are in
- *    the staging object is not enough: some stores let a signed URL be used to
- *    copy a stranger's object there. Set ONLY by the multipart verification job's
- *    finalizer, never from anything a client claims.
+ *    holding them could (PROOF_PATTERN, multipart-upload-core). Set ONLY by the
+ *    multipart verification job's finalizer, never from anything a client claims.
  *
  * Any other case is a caller trying to link bytes they never uploaded and is
  * rejected (the transaction rolls back). This replaces the earlier

@@ -295,6 +295,7 @@ describe('POST /api/upload/complete', () => {
     it('given no staging object (the dedup fast-path skipped the PUT), should verify the existing served object instead', async () => {
       mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
       mockDigestStoredObject.mockResolvedValue({ status: 'ok', sha256: VALID_HASH, size: 2048 });
+      vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ ...SLOT_META, callerAlreadyReferences: true });
 
       const res = await POST(makeRequest(VALID_BODY));
 
@@ -499,6 +500,16 @@ describe('POST /api/upload/complete', () => {
       expect(uploadSemaphore.releaseUploadSlot).toHaveBeenCalledWith(MOCK_JOB_ID);
       expect(releasePendingUpload).toHaveBeenCalledWith(MOCK_JOB_ID);
       // No storage charge for a rejected claim.
+      expect(chargeStorageForStore).not.toHaveBeenCalled();
+    });
+
+    it('rejects (409) a skipped upload by a caller with no reference, even when it is first to insert the files row', async () => {
+      mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+      mockDigestStoredObject.mockResolvedValue({ status: 'ok', sha256: VALID_HASH, size: 2048 });
+
+      const res = await POST(makeRequest(VALID_BODY));
+
+      expect(res.status).toBe(409);
       expect(chargeStorageForStore).not.toHaveBeenCalled();
     });
 

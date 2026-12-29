@@ -1,0 +1,2 @@
+- **More reliable checks on attached files.** Attaching a file to a channel or direct message now always uploads it, unless you added that file yourself or it is already in that conversation.
+- **Self-hosting: uploads need their own storage key.** Set `UPLOAD_SIGNING_ACCESS_KEY_ID` and `UPLOAD_SIGNING_SECRET_ACCESS_KEY` before you upgrade, or file uploads are refused. The steps are in `infrastructure/UPGRADE.md`.

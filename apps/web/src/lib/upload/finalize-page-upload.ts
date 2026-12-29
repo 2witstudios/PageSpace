@@ -165,6 +165,8 @@ export async function createUploadedPageInTx(tx: Executor, input: {
   position: 'before' | 'after' | null | undefined;
   afterNodeId: string | null | undefined;
   callerAlreadyReferences: boolean;
+  /** The server hashed bytes uploaded for this job. False when the upload step was skipped. */
+  uploadedForThisJob: boolean;
   /** See canLinkExistingFileRow: only the multipart verification job may say so. */
   serverHashedCallersBytes?: boolean;
 }): Promise<{ page: UploadedPageRow; fileWasInserted: boolean }> {
@@ -197,8 +199,10 @@ export async function createUploadedPageInTx(tx: Executor, input: {
     ownedByCaller = existing?.createdBy === userId;
   }
 
+  // Being first to insert the row counts only for bytes uploaded for this job:
+  // with the upload skipped, the stored object is somebody else's.
   if (!canLinkExistingFileRow({
-    fileWasInserted,
+    fileWasInserted: fileWasInserted && input.uploadedForThisJob,
     ownedByCaller,
     callerAlreadyReferences: input.callerAlreadyReferences,
     serverHashedCallersBytes: input.serverHashedCallersBytes,

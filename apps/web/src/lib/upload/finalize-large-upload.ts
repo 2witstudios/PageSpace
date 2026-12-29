@@ -108,6 +108,7 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
           position: target.position,
           afterNodeId: target.afterNodeId,
           callerAlreadyReferences: false,
+          uploadedForThisJob: true,
           serverHashedCallersBytes: true,
         });
         resultId = created.page.id;
@@ -117,7 +118,9 @@ export async function finalizeLargeUpload(uploadId: string, published: boolean):
           fileRecord: buildAttachmentFileRecord({ contentHash, target, fileSize: upload.fileSize, mimeType, userId }),
           target,
           userId,
+          uploadedForThisJob: true,
         });
+        if (saved.kind !== 'saved') throw new Error('An uploaded attachment was not linked');
         resultId = contentHash;
         fileWasInserted = saved.inserted;
       }

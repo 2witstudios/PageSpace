@@ -132,12 +132,14 @@ export async function POST(request: Request) {
   };
   const VERIFY_FAILED = { error: 'Uploaded file failed integrity verification' };
   const logContext = { userId, driveId, jobId, contentHash };
+  let uploadedForThisJob = false;
   try {
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: fileSize, servedKey: s3Key });
     if (promoted.status === 'mismatch') {
       loggers.security.warn('Upload verify: staged bytes do not match the declared hash', logContext);
       return await refuse(VERIFY_FAILED, 422);
     }
+    uploadedForThisJob = promoted.status === 'promoted';
     if (promoted.status === 'no_staging') {
       const existing = await digestStoredObject(s3Key, fileSize);
       if (existing.status === 'missing') {
@@ -171,6 +173,7 @@ export async function POST(request: Request) {
       position,
       afterNodeId,
       callerAlreadyReferences,
+      uploadedForThisJob,
     }));
     newPage = result.page;
     fileWasInserted = result.fileWasInserted;

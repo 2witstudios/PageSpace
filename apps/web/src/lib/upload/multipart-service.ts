@@ -19,7 +19,6 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { buildAttachmentResult } from '@pagespace/lib/services/attachment-upload-core';
 import {
   MAX_PARTS_PER_REQUEST,
-  PART_HEADERS,
   missingParts,
   partLength,
   planParts,
@@ -157,7 +156,7 @@ export async function signMultipartParts(input: {
     size,
     url: await signPart({ key, storageUploadId, partNumber, size: size as number, ttlSeconds: PART_URL_TTL_SECONDS }),
   })));
-  const body: Record<string, unknown> = { parts, headers: PART_HEADERS, expiresAt: new Date(Date.now() + PART_URL_TTL_SECONDS * 1000).toISOString() };
+  const body: Record<string, unknown> = { parts, headers: {}, expiresAt: new Date(Date.now() + PART_URL_TTL_SECONDS * 1000).toISOString() };
   if (input.includeReceived) {
     const received = await listReceivedParts(key, storageUploadId);
     if (received === null) return NO_SUCH_UPLOAD;

@@ -8,6 +8,15 @@ export async function register() {
     validateEnv();
     console.log('[Instrumentation] Environment validation passed');
 
+    // Uploads refuse to start without their signing key; the rest of the app runs. Say so at boot.
+    const { resolveUploadSigningKey } = await import('@/lib/upload/upload-signing');
+    const uploadKey = resolveUploadSigningKey(process.env);
+    if (uploadKey.kind === 'misconfigured') {
+      console.error(`[Instrumentation] FILE UPLOADS ARE OFF: ${uploadKey.reason}. See infrastructure/UPGRADE.md, "Uploads use their own storage key".`);
+    } else {
+      console.log(`[Instrumentation] Upload signing key: ${uploadKey.kind}`);
+    }
+
     // Fail-fast: a half-configured ClickHouse deploy (flag on, creds missing)
     // must crash at boot — the insert adapters absorb per-row errors, so a
     // running process would silently black out all 4 analytics tables

@@ -47,6 +47,12 @@ const contentBlockedResult = (): OrchestratorResult => ({
   body: { error: CONTENT_BLOCKED_MESSAGE },
 });
 
+/** The same answer whether or not the file is in storage. */
+const notVerifiedResult = (): OrchestratorResult => ({
+  status: 409,
+  body: { error: 'This file could not be verified for upload. Please re-upload the original file.' },
+});
+
 /** IDs recorded on the audit event when a blocked attachment is refused. */
 function blockedAttemptDetails(target: AttachmentTarget): Record<string, unknown> {
   return {
@@ -71,7 +77,8 @@ export interface PresignAttachmentArgs {
 }
 
 /**
- * Reserve an upload slot and issue a presigned PUT URL (or signal dedup). The
+ * Reserve an upload slot and issue a presigned PUT URL, or say the file needs no
+ * upload when it is stored and the caller may reuse it (canReuseStoredFile). The
  * slot carries the server-trusted hash/size/mime + target binding so /complete
  * can't be replayed with divergent params or against a different target.
  */
@@ -101,7 +108,9 @@ export async function presignAttachment(args: PresignAttachmentArgs): Promise<Or
   }
 
   const key = buildS3Key(canonicalHash);
-  const exists = await checkObjectExists(key);
+  const skipUpload =
+    (await attachmentUploadRepository.canReuseStoredFile({ fileId: canonicalHash, target, userId })) &&
+    (await checkObjectExists(key));
 
   const jobId = await uploadSemaphore.acquireUploadSlot(userId, quota.tier, fileSize, {
     contentHash: canonicalHash,
@@ -132,7 +141,7 @@ export async function presignAttachment(args: PresignAttachmentArgs): Promise<Or
       };
     }
 
-    if (exists) {
+    if (skipUpload) {
       return { status: 200, body: { alreadyExists: true, jobId, key } };
     }
 
@@ -205,15 +214,23 @@ export async function completeAttachment(args: CompleteAttachmentArgs): Promise<
   }
 
   // Publish the staged bytes to the served key, but only a server-only copy this
-  // server hashed (promote-staged-upload.ts). With no staging object (dedup
-  // fast-path) the served object is already there; the processor verify below
-  // re-hashes it either way and supplies the true MIME type.
+  // server hashed (promote-staged-upload.ts). With no staging object, the caller
+  // must be allowed to reuse the stored file; checked here before storage is read,
+  // and again with the link. The processor verify below re-hashes the served
+  // object either way and supplies the true MIME type.
+  let uploadedForThisJob: boolean;
   try {
     const promoted = await promoteStagedUpload({ jobId, contentHash, maxBytes: reservedSize, servedKey: buildS3Key(contentHash) });
     if (promoted.status === 'mismatch') {
       uploadSemaphore.releaseUploadSlot(jobId);
       await releasePendingUpload(jobId).catch(() => undefined);
       return { status: 422, body: { error: 'Uploaded file failed integrity verification' } };
+    }
+    uploadedForThisJob = promoted.status === 'promoted';
+    if (!uploadedForThisJob && !(await attachmentUploadRepository.canReuseStoredFile({ fileId: contentHash, target, userId }))) {
+      uploadSemaphore.releaseUploadSlot(jobId);
+      await releasePendingUpload(jobId).catch(() => undefined);
+      return notVerifiedResult();
     }
   } catch (err) {
     uploadSemaphore.releaseUploadSlot(jobId);
@@ -261,7 +278,13 @@ export async function completeAttachment(args: CompleteAttachmentArgs): Promise<
       fileRecord: buildAttachmentFileRecord({ contentHash, target, fileSize: resolvedSize, mimeType: storedMime, userId }),
       target,
       userId,
+      uploadedForThisJob,
     });
+    if (saved.kind === 'not_linkable') {
+      uploadSemaphore.releaseUploadSlot(jobId);
+      await releasePendingUpload(jobId).catch(() => undefined);
+      return notVerifiedResult();
+    }
     fileWasInserted = saved.inserted;
   } catch (err) {
     uploadSemaphore.releaseUploadSlot(jobId);

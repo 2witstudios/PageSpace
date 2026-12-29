@@ -2,7 +2,6 @@ import { S3Client, GetObjectCommand, type S3ClientConfig } from '@aws-sdk/client
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 let _client: S3Client | null = null;
-let _partSigningClient: S3Client | null = null;
 
 function createClient(options: Partial<S3ClientConfig> = {}): S3Client {
   return new S3Client({
@@ -21,16 +20,6 @@ function createClient(options: Partial<S3ClientConfig> = {}): S3Client {
 export function getS3Client(): S3Client {
   _client ??= createClient();
   return _client;
-}
-
-/**
- * For signing part URLs. By default the SDK signs a checksum of the body it was
- * given into the URL; here that is no body at all, and storage that checks it
- * would refuse every part.
- */
-export function getPartSigningClient(): S3Client {
-  _partSigningClient ??= createClient({ requestChecksumCalculation: 'WHEN_REQUIRED' });
-  return _partSigningClient;
 }
 
 export function getS3Bucket(): string {

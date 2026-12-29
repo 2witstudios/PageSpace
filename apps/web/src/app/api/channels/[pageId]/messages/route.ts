@@ -23,6 +23,7 @@ import { MAX_MESSAGE_ATTACHMENTS, parseMessageAttachments } from '@pagespace/lib
 import { isLimitedToDrives } from '@/lib/auth/account-level-read';
 import { actorFromAuth, deniedResponse } from '@/lib/auth/request-actor';
 import { refuseBlockedAttachments } from '@/lib/upload/content-blocked-response';
+import { canAttachStoredFiles } from '@/lib/upload/stored-file-access';
 
 interface ChannelInboxFanoutInput {
   pageId: string;
@@ -244,6 +245,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ pageId:
     details: { targetType: 'page', targetId: pageId },
   });
   if (blockedAttachments) return blockedAttachments;
+
+  // A sender may attach only files they can open. The answer is the one for a
+  // file that doesn't exist.
+  if (!(await canAttachStoredFiles(actorFromAuth(auth), attachments.map((a) => a.fileId)))) {
+    return NextResponse.json({ error: 'File not found' }, { status: 400 });
+  }
 
   const messageContent = typeof content === 'string' ? content : '';
   const parentId = typeof rawParentId === 'string' ? rawParentId.trim() : '';
