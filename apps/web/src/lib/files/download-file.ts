@@ -25,11 +25,29 @@ export const fileViewUrl = (fileId: string): Promise<string> => storageUrl(`/api
  */
 export async function downloadFile(fileId: string, name?: string): Promise<void> {
   const url = await storageUrl(`/api/files/${fileId}/download${name ? `?filename=${encodeURIComponent(name)}` : ''}`);
+  await expectServed(url);
   const link = document.createElement('a');
   link.href = url;
   document.body.appendChild(link);
   withoutLeaveWarning(() => link.click());
   link.remove();
+}
+
+/**
+ * A download that storage refuses, or that finds no connection, would replace the
+ * app with an error page, and lose an upload or unsaved text. So ask first.
+ */
+async function expectServed(url: string): Promise<void> {
+  const asked = new AbortController();
+  try {
+    const response = await fetch(url, { cache: 'no-store', signal: asked.signal }).catch(() => {
+      throw new Error('The file could not be reached. Check your connection and try again.');
+    });
+    if (!response.ok) throw new Error(`Storage did not send the file: ${response.status}`);
+  } finally {
+    // The answer is enough: none of the file is read here.
+    asked.abort();
+  }
 }
 
 /** The browser asks before leaving a page with an upload or unsaved text, though a download leaves nothing. */

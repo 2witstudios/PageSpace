@@ -3,8 +3,10 @@
 import { useState, useEffect } from 'react';
 import { TreePage } from '@/hooks/usePageTree';
 import { Loader2 } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/shared/DownloadButton';
-import { PDF_BY_RANGE_OPTIONS, openPdf, type PdfSource } from '@/lib/files/pdf-by-range';
+import { FileUnavailableError } from '@/lib/files/download-file';
+import { PDF_BY_RANGE_OPTIONS, PdfTooLargeError, openPdf, type PdfSource } from '@/lib/files/pdf-by-range';
 import { PdfControls } from './PdfControls';
 
 // Dynamically import react-pdf to avoid SSR issues
@@ -40,7 +42,8 @@ export default function PDFViewer({ page }: PDFViewerProps) {
   const [pageNumber, setPageNumber] = useState(1);
   const [scale, setScale] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [isClient, setIsClient] = useState(false);
 
   // Check if we're on the client
@@ -53,7 +56,7 @@ export default function PDFViewer({ page }: PDFViewerProps) {
     let left = false;
     let source: PdfSource | null = null;
     const fail = (err: unknown) => {
-      if (!left) setError(err instanceof Error ? err.message : 'Failed to load PDF');
+      if (!left) setError(err instanceof Error ? err : new Error('Failed to load PDF'));
     };
 
     setIsLoading(true);
@@ -74,7 +77,7 @@ export default function PDFViewer({ page }: PDFViewerProps) {
       left = true;
       source?.close();
     };
-  }, [page.id, page.fileSize, isClient]);
+  }, [page.id, page.fileSize, isClient, attempt]);
 
   function onDocumentLoadSuccess({ numPages }: { numPages: number }) {
     setNumPages(numPages);
@@ -97,10 +100,14 @@ export default function PDFViewer({ page }: PDFViewerProps) {
   }
 
   if (error) {
+    const canTryAgain = !(error instanceof PdfTooLargeError || error instanceof FileUnavailableError);
     return (
       <div className="flex flex-col items-center justify-center gap-4 h-full p-8">
-        <p className="text-muted-foreground text-center">{error}</p>
-        <DownloadButton fileId={page.id} />
+        <p className="text-muted-foreground text-center">{error.message || 'Failed to load PDF'}</p>
+        <div className="flex gap-2">
+          {canTryAgain && <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Try again</Button>}
+          <DownloadButton fileId={page.id} />
+        </div>
       </div>
     );
   }
@@ -133,7 +140,7 @@ export default function PDFViewer({ page }: PDFViewerProps) {
             onLoadSuccess={onDocumentLoadSuccess}
             onLoadError={(error) => {
               console.error('PDF load error:', error);
-              setError(error.message || 'Failed to load PDF document');
+              setError(error);
             }}
             loading={
               <div className="flex items-center justify-center">

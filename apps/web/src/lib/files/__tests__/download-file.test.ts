@@ -9,10 +9,16 @@ import { downloadFile } from '../download-file';
 const click = vi.spyOn(HTMLAnchorElement.prototype, 'click');
 const leaving = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 
-beforeEach(() => void vi.useFakeTimers());
+const storage = vi.fn();
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', storage);
+  storage.mockReset().mockImplementation(async () => new Response('bytes'));
+});
 afterEach(() => {
   vi.runAllTimers();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
   click.mockReset();
   document.body.innerHTML = '';
 });
@@ -20,7 +26,6 @@ afterEach(() => {
 describe('downloadFile', () => {
   it('goes to the storage URL itself, never reading the file into the page', async () => {
     fetchWithAuth.mockResolvedValue(Response.json({ url: 'https://storage.test/file?signed' }));
-    const fetched = vi.spyOn(globalThis, 'fetch');
     let went = '';
     click.mockImplementation(function (this: HTMLAnchorElement) { went = this.href; });
 
@@ -28,7 +33,9 @@ describe('downloadFile', () => {
 
     expect(fetchWithAuth.mock.calls[0][0]).toBe('/api/files/file-1/download?filename=a%20b.mov');
     expect(went).toBe('https://storage.test/file?signed');
-    expect(fetched).not.toHaveBeenCalled();
+    // Asked whether it is there, then left.
+    expect(storage).toHaveBeenCalledTimes(1);
+    expect(storage.mock.calls[0][1].signal.aborted).toBe(true);
     expect(document.querySelector('a')).toBeNull();
   });
 
@@ -43,6 +50,16 @@ describe('downloadFile', () => {
     vi.advanceTimersByTime(2000);
     expect(leaving()).toBe(false);
     window.removeEventListener('beforeunload', ask);
+  });
+
+  it.each([
+    ['refuses it', () => Promise.resolve(new Response('<Error/>', { status: 403 }))],
+    ['cannot be reached', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ])('stays on the page when storage %s', async (_how, answer) => {
+    fetchWithAuth.mockResolvedValue(Response.json({ url: 'https://storage.test/file' }));
+    storage.mockImplementation(answer);
+    await expect(downloadFile('file-1')).rejects.toThrow();
+    expect(click).not.toHaveBeenCalled();
   });
 
   it('fails when the app gives no URL', async () => {
