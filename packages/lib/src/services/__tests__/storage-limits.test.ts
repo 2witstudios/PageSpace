@@ -62,9 +62,9 @@ vi.mock('../subscription-utils', async (importOriginal) => {
   return {
     ...actual,
     getStorageConfigFromSubscription: vi.fn((tier: string) => {
-      if (tier === 'free') return { name: 'Free', tier: 'free', quotaBytes: 500 * 1024 * 1024, maxFileSize: 50 * 1024 * 1024, maxConcurrentUploads: 3, maxFileCount: 100, features: [] };
-      if (tier === 'pro') return { name: 'Pro', tier: 'pro', quotaBytes: 2 * 1024 * 1024 * 1024, maxFileSize: 250 * 1024 * 1024, maxConcurrentUploads: 5, maxFileCount: 500, features: [] };
-      return { name: 'Business', tier: 'business', quotaBytes: 50 * 1024 * 1024 * 1024, maxFileSize: 1024 * 1024 * 1024, maxConcurrentUploads: 10, maxFileCount: 5000, features: [] };
+      if (tier === 'free') return { name: 'Free', tier: 'free', quotaBytes: 500 * 1024 * 1024, maxFileSize: 500 * 1024 * 1024, maxConcurrentUploads: 3, maxFileCount: 100, features: [] };
+      if (tier === 'pro') return { name: 'Pro', tier: 'pro', quotaBytes: 2 * 1024 * 1024 * 1024, maxFileSize: 10 * 1024 * 1024 * 1024, maxConcurrentUploads: 5, maxFileCount: 500, features: [] };
+      return { name: 'Business', tier: 'business', quotaBytes: 50 * 1024 * 1024 * 1024, maxFileSize: 50 * 1024 * 1024 * 1024, maxConcurrentUploads: 10, maxFileCount: 5000, features: [] };
     }),
   };
 });
@@ -107,7 +107,7 @@ describe('storage-limits', () => {
 
     it('STORAGE_TIERS_freeTier_hasExpectedQuota', () => {
       expect(STORAGE_TIERS.free.quotaBytes).toBe(500 * 1024 * 1024);
-      expect(STORAGE_TIERS.free.maxFileSize).toBe(50 * 1024 * 1024);
+      expect(STORAGE_TIERS.free.maxFileSize).toBe(500 * 1024 * 1024);
       expect(STORAGE_TIERS.free.maxConcurrentUploads).toBe(3);
       expect(STORAGE_TIERS.free.maxFileCount).toBe(100);
     });
@@ -248,11 +248,11 @@ describe('storage-limits', () => {
         id: 'user-1', storageUsedBytes: 0, subscriptionTier: 'free',
       });
 
-      const result = await checkStorageQuota('user-1', 60 * 1024 * 1024);
+      const result = await checkStorageQuota('user-1', 600 * 1024 * 1024);
 
       expect(result.allowed).toBe(false);
       expect(result.reason).toContain('exceeds');
-      expect(result.requiredBytes).toBe(60 * 1024 * 1024);
+      expect(result.requiredBytes).toBe(600 * 1024 * 1024);
     });
 
     it('checkStorageQuota_withInsufficientStorage_rejectsWithReason', async () => {

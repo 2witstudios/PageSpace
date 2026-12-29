@@ -1,5 +1,6 @@
 import 'server-only';
 
+import type { Readable } from 'stream';
 import {
   S3Client,
   PutObjectCommand,
@@ -44,6 +45,8 @@ function getPublishClient(): S3Client {
     _client = new S3Client({
       region: process.env.PUBLISH_S3_REGION ?? 'auto',
       endpoint: process.env.PUBLISH_S3_ENDPOINT,
+      // Otherwise a streamed write is sent in the SDK's own chunked format, which not every store accepts.
+      requestChecksumCalculation: 'WHEN_REQUIRED',
       credentials:
         process.env.PUBLISH_S3_ACCESS_KEY_ID && process.env.PUBLISH_S3_SECRET_ACCESS_KEY
           ? {
@@ -393,6 +396,11 @@ export function buildAssetUrlFromKey(assetKey: string): string {
   return `${trimmedBase}/${assertAssetKey(assetKey)}`;
 }
 
+/** The most a public page may embed; a larger file stays private. */
+export const MAX_PUBLISHED_ASSET_BYTES = 1024 * 1024 * 1024;
+/** Up to this size a file is read whole, so storage can be asked again when a write fails. */
+const HELD_IN_MEMORY_MAX_BYTES = 16 * 1024 * 1024;
+
 /**
  * Copy an object from private file storage to a public publish-bucket asset key.
  */
@@ -427,18 +435,24 @@ export async function copyObjectToPublishBucket(params: {
     new GetObjectCommand({ Bucket: getS3Bucket(), Key: sourceKey }),
   );
 
-  const body = getResult.Body
-    ? await (getResult.Body as { transformToByteArray(): Promise<Uint8Array> }).transformToByteArray()
-    : new Uint8Array(0);
-
-  await getPublishClient().send(
-    new PutObjectCommand({
-      Bucket: publishBucket,
-      Key: assetKey,
-      Body: body,
-      ContentType: contentType,
-    }),
-  );
+  const source = getResult.Body as (Readable & { transformToByteArray(): Promise<Uint8Array> }) | undefined;
+  const size = getResult.ContentLength ?? 0;
+  if (size > MAX_PUBLISHED_ASSET_BYTES) {
+    source?.destroy();
+    throw new Error('This file is too large to publish');
+  }
+  const put = { Bucket: publishBucket, Key: assetKey, ContentType: contentType };
+  if (!source || size <= HELD_IN_MEMORY_MAX_BYTES) {
+    const bytes = source ? await source.transformToByteArray() : new Uint8Array(0);
+    await getPublishClient().send(new PutObjectCommand({ ...put, Body: bytes }));
+  } else {
+    try {
+      await getPublishClient().send(new PutObjectCommand({ ...put, Body: source, ContentLength: size }));
+    } finally {
+      // A write that failed before reading it all would leave the download open.
+      source.destroy();
+    }
+  }
 
   // Asked again now the copy exists: a takedown may have blocked the hash between the check above and this
   // PUT, and its one pass over the public bucket may already be behind us. Take the copy back down here.

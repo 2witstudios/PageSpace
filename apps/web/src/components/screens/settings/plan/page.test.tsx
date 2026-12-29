@@ -203,7 +203,7 @@ describe('PlanPage (/account/plan)', () => {
           'AI modelsStandardStandard + Pro',
           'Buy more credits100 credits per $10100 credits per $10',
           'Storage500MB10GB',
-          'Max File Size50MB250MB',
+          'Max File Size500MB10GB',
         ],
       },
     });

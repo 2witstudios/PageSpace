@@ -60,7 +60,7 @@ describe('subscription-utils', () => {
     it('should return business config', () => {
       const config = getStorageConfigFromSubscription('business');
       expect(config.tier).toBe('business');
-      expect(config.maxFileSize).toBe(1024 * 1024 * 1024);
+      expect(config.maxFileSize).toBe(50 * 1024 * 1024 * 1024);
       expect(config.maxFileCount).toBe(0);
     });
 
@@ -73,7 +73,7 @@ describe('subscription-utils', () => {
     it('should return free config', () => {
       const config = getStorageConfigFromSubscription('free');
       expect(config.tier).toBe('free');
-      expect(config.maxFileSize).toBe(50 * 1024 * 1024);
+      expect(config.maxFileSize).toBe(500 * 1024 * 1024);
       expect(config.maxFileCount).toBe(100);
     });
   });

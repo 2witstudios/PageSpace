@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createHash } from 'crypto';
 import { Readable } from 'stream';
-import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import {
   UnpreservedObjectError,
   holdKeyFor,
@@ -11,6 +11,7 @@ import {
   type TakedownStorage,
 } from '@pagespace/lib/content-safety/takedown';
 import { ENVELOPE_HEADER_LENGTH, createEnvelopeDecipher, hasEnvelopeMagic } from '@pagespace/lib/encryption/envelope-crypto';
+import { copyObject } from '@pagespace/lib/services/copy-object';
 import { normalizeContentHash } from '@pagespace/lib/content-safety/policy';
 import { getS3Bucket, getS3Client } from '@/lib/presigned-url';
 import { deleteS3Keys, headS3Object, isS3NotFound, listS3Prefix, type S3ObjectInfo } from '@/lib/storage/s3-objects';
@@ -173,7 +174,7 @@ async function digestS3Object(client: S3Client, bucket: string, key: string): Pr
  * parked in the public bucket.
  *
  * Streamed: the GET body is piped into the PUT with its length (an asset can be
- * up to 1 GB), and hashed on the way through. The copy is then read back and
+ * up to MAX_PUBLISHED_ASSET_BYTES), and hashed on the way through. The copy is then read back and
  * must hash the same.
  */
 async function holdPublicAssetPrivately(hash: string, caseId: string): Promise<boolean> {
@@ -267,14 +268,12 @@ export function createTakedownStorage(): TakedownStorage {
 
     async copyToEvidence(source, evidenceKey) {
       // Server-side copy within the uploads credentials: the bytes never pass through this process.
-      await getS3Client().send(
-        new CopyObjectCommand({
-          Bucket: requireEvidenceBucket(),
-          CopySource: `${getS3Bucket()}/${source.key}`,
-          Key: evidenceKey,
-          MetadataDirective: 'COPY',
-        }),
-      );
+      await copyObject({
+        client: getS3Client(),
+        from: { bucket: getS3Bucket(), key: source.key },
+        to: { bucket: requireEvidenceBucket(), key: evidenceKey },
+        size: source.size,
+      });
     },
 
     async deleteFromUploads(contentHash, caseId, isPreserved) {

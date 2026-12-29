@@ -1,5 +1,6 @@
 import { blogPosts } from "@/app/blog/[slug]/data";
 import { FREE_STARTER_CREDITS_DISPLAY } from "@/lib/credits";
+import { TIER_PLAN_LIMITS, formatTierBytes } from "@pagespace/lib/billing/subscription-tiers";
 
 export interface SearchEntry {
   title: string;
@@ -117,7 +118,7 @@ const faqEntries: SearchEntry[] = [
   },
   {
     title: "Is there a free plan?",
-    description: `Yes. Free plan includes 500 MB storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started. No credit card required.`,
+    description: `Yes. Free plan includes ${formatTierBytes(TIER_PLAN_LIMITS.free.quotaBytes, " ")} storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started. No credit card required.`,
     href: "/faq#is-there-a-free-plan",
     category: "FAQ",
     keywords: "free plan pricing cost no credit card credits",

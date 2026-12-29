@@ -60,38 +60,38 @@ describe('validateFileSize', () => {
   });
 
   it('returns ok when size exactly equals the tier limit', () => {
-    const limit = 50 * 1024 * 1024; // 50MB free limit
+    const limit = 500 * 1024 * 1024; // the free limit
     const result = validateFileSize(limit, 'free');
     expect(result.ok).toBe(true);
   });
 
   it('returns err when size exceeds the free tier limit', () => {
-    const overLimit = 50 * 1024 * 1024 + 1;
+    const overLimit = 500 * 1024 * 1024 + 1;
     const result = validateFileSize(overLimit, 'free');
     expect(result.ok).toBe(false);
     if (!result.ok) {
-      expect(result.error.message).toMatch(/50MB/i);
+      expect(result.error.message).toMatch(/500MB/i);
       expect(result.error.message).toMatch(/free/i);
     }
   });
 
   it('returns err when size exceeds the pro tier limit', () => {
-    const overLimit = 250 * 1024 * 1024 + 1;
+    const overLimit = 10 * 1024 ** 3 + 1;
     const result = validateFileSize(overLimit, 'pro');
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error.message).toMatch(/250MB/i);
+    if (!result.ok) expect(result.error.message).toMatch(/10GB/i);
   });
 
-  it('returns ok for a large file within the business tier limit', () => {
-    const result = validateFileSize(500 * 1024 * 1024, 'business');
+  it('returns ok for a file at the business tier limit', () => {
+    const result = validateFileSize(50 * 1024 ** 3, 'business');
     expect(result.ok).toBe(true);
   });
 
   it('returns err when size exceeds the business tier limit', () => {
-    const overLimit = 1024 * 1024 * 1024 + 1;
+    const overLimit = 50 * 1024 ** 3 + 1;
     const result = validateFileSize(overLimit, 'business');
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error.message).toMatch(/1GB|1024MB/i);
+    if (!result.ok) expect(result.error.message).toMatch(/50GB/i);
   });
 
   it('returns err when size is zero', () => {

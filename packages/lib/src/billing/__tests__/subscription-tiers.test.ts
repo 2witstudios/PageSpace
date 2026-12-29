@@ -89,19 +89,19 @@ describe('TIER_PLAN_LIMITS', () => {
     const MB = 1024 * 1024;
     const GB = 1024 * MB;
     expect(TIER_PLAN_LIMITS.free).toMatchObject({
-      name: 'Free', priceMonthlyUsd: 0, quotaBytes: 500 * MB, maxFileSize: 50 * MB,
+      name: 'Free', priceMonthlyUsd: 0, quotaBytes: 500 * MB, maxFileSize: 500 * MB,
       maxConcurrentUploads: 3, maxFileCount: 100, maxCustomDomains: 0,
       canChooseSubdomain: false, proModels: false,
       isOrgPlan: false, includedSeats: 0, extraSeatUsd: 0,
     });
     expect(TIER_PLAN_LIMITS.pro).toMatchObject({
-      name: 'Pro', priceMonthlyUsd: 15, quotaBytes: 10 * GB, maxFileSize: 250 * MB,
+      name: 'Pro', priceMonthlyUsd: 15, quotaBytes: 10 * GB, maxFileSize: 10 * GB,
       maxConcurrentUploads: 5, maxFileCount: 0, maxCustomDomains: 1,
       canChooseSubdomain: true, proModels: true,
       isOrgPlan: false, includedSeats: 0, extraSeatUsd: 0,
     });
     expect(TIER_PLAN_LIMITS.business).toMatchObject({
-      name: 'Business', priceMonthlyUsd: 50, quotaBytes: 50 * GB, maxFileSize: 1 * GB,
+      name: 'Business', priceMonthlyUsd: 50, quotaBytes: 50 * GB, maxFileSize: 50 * GB,
       maxConcurrentUploads: 10, maxFileCount: 0, maxCustomDomains: 10,
       canChooseSubdomain: true, proModels: true,
     });

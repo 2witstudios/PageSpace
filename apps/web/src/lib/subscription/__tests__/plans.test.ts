@@ -68,9 +68,9 @@ describe('Subscription Plans', () => {
     });
 
     it('should have correct max file size limits for each tier', () => {
-      expect(PLANS.free.limits.maxFileSize.bytes).toBe(50 * 1024 * 1024); // 50MB
-      expect(PLANS.pro.limits.maxFileSize.bytes).toBe(250 * 1024 * 1024); // 250MB
-      expect(PLANS.business.limits.maxFileSize.bytes).toBe(1024 * 1024 * 1024); // 1GB
+      expect(PLANS.free.limits.maxFileSize.bytes).toBe(500 * 1024 * 1024); // 500MB
+      expect(PLANS.pro.limits.maxFileSize.bytes).toBe(10 * 1024 * 1024 * 1024); // 10GB
+      expect(PLANS.business.limits.maxFileSize.bytes).toBe(50 * 1024 * 1024 * 1024); // 50GB
     });
 
     it('should have Stripe price IDs for paid tiers only', () => {

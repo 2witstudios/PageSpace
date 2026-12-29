@@ -112,7 +112,7 @@ export const TIER_PLAN_LIMITS: Record<SubscriptionTier, TierPlanLimits> = {
     name: 'Free',
     priceMonthlyUsd: 0,
     quotaBytes: 500 * MB,
-    maxFileSize: 50 * MB,
+    maxFileSize: 500 * MB,
     maxConcurrentUploads: 3,
     maxFileCount: 100,
     maxCustomDomains: 0,
@@ -126,7 +126,7 @@ export const TIER_PLAN_LIMITS: Record<SubscriptionTier, TierPlanLimits> = {
     name: 'Pro',
     priceMonthlyUsd: 15,
     quotaBytes: 10 * GB,
-    maxFileSize: 250 * MB,
+    maxFileSize: 10 * GB,
     maxConcurrentUploads: 5,
     maxFileCount: 0,
     maxCustomDomains: 1,
@@ -142,7 +142,7 @@ export const TIER_PLAN_LIMITS: Record<SubscriptionTier, TierPlanLimits> = {
     name: 'Business',
     priceMonthlyUsd: 50,
     quotaBytes: 50 * GB,
-    maxFileSize: 1 * GB,
+    maxFileSize: 50 * GB,
     maxConcurrentUploads: 10,
     maxFileCount: 0,
     maxCustomDomains: 10,
@@ -168,6 +168,9 @@ export const STORAGE_ADDON = {
   /** Most blocks one payer may hold (abuse backstop; beyond it, contact us). */
   maxBlocks: 20,
 } as const;
+
+/** The largest file any plan accepts, in bytes. */
+export const LARGEST_PLAN_FILE_BYTES = Math.max(...TIERS.map((tier) => TIER_PLAN_LIMITS[tier].maxFileSize));
 
 /** Tiers a storage add-on may be bought on. */
 export function tierAllowsStorageAddon(tier: SubscriptionTier): boolean {

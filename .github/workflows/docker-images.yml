@@ -89,11 +89,11 @@ jobs:
             # origin. Caddy (pagespace.ai) and Traefik (tenants, which run this same image) both
             # route /socket.io there to realtime; a fixed address would send tenants to cloud.
             # NEXT_PUBLIC_* are baked at build time — the fly.web.toml runtime [env] cannot
-            # override them, so the storage cap MUST match (1024), not the old VPS-era 20.
+            # override them. NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB is left out: file size limits come
+            # from the plan table.
             build_args: |
               NEXT_PUBLIC_APP_URL=https://pagespace.ai
               NEXT_PUBLIC_ADMIN_APP_URL=https://admin.pagespace.ai
-              NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB=1024
               NEXT_PUBLIC_GOOGLE_OAUTH_CLIENT_ID=636969838408-p2v0ov9j4klle7pj9uedo8339tikl2ii.apps.googleusercontent.com
               NEXT_PUBLIC_GOOGLE_OAUTH_IOS_CLIENT_ID=636969838408-0jbv7gq9793m0uchdrjlr8v1k6m5lh59.apps.googleusercontent.com
               NEXT_PUBLIC_PUBLISH_EDGE_IPV4=137.66.4.209

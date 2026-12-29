@@ -56,7 +56,7 @@ describe('validateAttachmentPresign', () => {
     const result = validateAttachmentPresign({
       contentHash: HASH,
       mimeType: 'image/png',
-      fileSize: 100 * 1024 * 1024, // 100MB > free tier 50MB
+      fileSize: 500 * 1024 * 1024 + 1, // one byte over the free tier
       tier: 'free',
     });
     expect(result.ok).toBe(false);

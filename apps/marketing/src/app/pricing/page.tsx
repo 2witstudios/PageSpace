@@ -42,6 +42,7 @@ interface Plan {
   highlight?: boolean;
   features: {
     storage: string;
+    maxFileSize: string;
     monthlyCredits: string;
     models: string;
     buyMore: boolean;
@@ -55,7 +56,7 @@ interface Plan {
   };
 }
 
-// Price and credit facts come from planFacts (money-model); storage from the
+// Price and credit facts come from planFacts (money-model); storage and file size from the
 // canonical TIER_PLAN_LIMITS table. No number on this page is typed in by hand.
 const PLAN_COPY: Record<
   SubscriptionTier,
@@ -96,6 +97,7 @@ const plans: Plan[] = PLAN_ORDER.map((tier) => {
     highlight: copy.highlight,
     features: {
       storage: formatTierBytes(limits.quotaBytes, " "),
+      maxFileSize: formatTierBytes(limits.maxFileSize, " "),
       monthlyCredits: creditsPhrase(tier),
       models: copy.models,
       buyMore: true,
@@ -199,6 +201,10 @@ export default function PricingPage() {
                       </dd>
                     </div>
                     <div className="flex items-start justify-between gap-4 px-4 py-3">
+                      <dt className="text-muted-foreground shrink-0">Largest file</dt>
+                      <dd className="font-medium text-right">{plan.features.maxFileSize}</dd>
+                    </div>
+                    <div className="flex items-start justify-between gap-4 px-4 py-3">
                       <dt className="text-muted-foreground shrink-0">Models</dt>
                       <dd className="font-medium text-right">{plan.features.models}</dd>
                     </div>
@@ -285,6 +291,7 @@ export default function PricingPage() {
               <tbody>
                 {[
                   { key: "storage", label: "Storage" },
+                  { key: "maxFileSize", label: "Largest file" },
                   { key: "monthlyCredits", label: "Credits" },
                   { key: "models", label: "Model access" },
                   { key: "sandbox", label: "Run code and use a terminal" },

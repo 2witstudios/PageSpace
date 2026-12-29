@@ -2,6 +2,7 @@
 
 import { useState, useCallback, DragEvent } from 'react';
 import { toast } from 'sonner';
+import { LARGEST_PLAN_FILE_BYTES } from '@pagespace/lib/billing/subscription-tiers';
 import { formatBytes } from '@pagespace/lib/client-safe';
 import { imagoReturnPath } from '@/imago/lib/auth/sign-in-url';
 import { useBillingVisibility } from '@/hooks/useBillingVisibility';
@@ -94,11 +95,10 @@ export function useFileDrop({
     const files = Array.from(e.dataTransfer.files);
     if (files.length === 0) return;
 
-    // Pre-validate file sizes client-side against a generous, tier-blind global
-    // ceiling (1GB = the largest tier's per-file limit). The precise per-tier
-    // limit is enforced server-side at presign; this only catches absurd files
-    // early. Deployments can tighten it via NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB.
-    const maxFileSize = parseInt(process.env.NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB || '1024') * 1024 * 1024;
+    // Catches files no plan accepts before asking the server, which enforces the
+    // payer's own limit. Deployments can tighten it via NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB.
+    const deploymentLimitMb = parseInt(process.env.NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB ?? '', 10);
+    const maxFileSize = deploymentLimitMb > 0 ? deploymentLimitMb * 1024 * 1024 : LARGEST_PLAN_FILE_BYTES;
 
     const oversizedFiles = files.filter(f => f.size > maxFileSize);
     if (oversizedFiles.length > 0) {

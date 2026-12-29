@@ -1,0 +1,4 @@
+- **You can upload much bigger files.** Videos, long PDFs, archives and other large files now fit, in drives, channels and direct messages.
+  - **Free: up to 500 MB a file** (was 50 MB). **Pro: up to 10 GB** (was 250 MB). **Business: up to 50 GB** (was 1 GB).
+  - Your total storage is unchanged: 500 MB on Free, 10 GB on Pro and 50 GB on Business, plus any storage you added.
+  - A file over 1 GB can't be shown on a published page. It stays private, and publishing tells you it was left out.
