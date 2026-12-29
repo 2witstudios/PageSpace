@@ -306,11 +306,13 @@ export async function beatMultipartVerification(id: string, now: Date = new Date
   await db.update(pendingUploads).set({ heartbeatAt: now }).where(eq(pendingUploads.id, id));
 }
 
-/** verifying → failed, with what to tell the uploader. */
-export async function failMultipartUpload(id: string, error: string, now: Date = new Date()): Promise<void> {
-  await db.update(pendingUploads)
+/** verifying → failed, with what to tell the uploader. False if it was no longer being verified. */
+export async function failMultipartUpload(id: string, error: string, now: Date = new Date()): Promise<boolean> {
+  const rows = await db.update(pendingUploads)
     .set({ status: 'failed', error, expiresAt: new Date(now.getTime() + MULTIPART_OUTCOME_MS) })
-    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')));
+    .where(and(eq(pendingUploads.id, id), eq(pendingUploads.status, 'verifying')))
+    .returning({ id: pendingUploads.id });
+  return rows.length > 0;
 }
 
 /** verifying → done, in the transaction that creates the result. */
