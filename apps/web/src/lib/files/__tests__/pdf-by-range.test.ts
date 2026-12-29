@@ -80,8 +80,9 @@ describe('openPdf', () => {
   it('fetches only what pdf.js needs of a large PDF, and a new URL when the old one expires', async () => {
     const bytes = buildPdf(6 * MIB);
     const state = storage(bytes);
-    const { file } = await open(bytes.length);
-        const pdf = await pdfjs.getDocument({ range: rangeOf(file), ...PDF_BY_RANGE_OPTIONS }).promise;
+    // The size a page records is rounded; storage says the real length.
+    const { file } = await open(bytes.length - 3);
+    const pdf = await pdfjs.getDocument({ range: rangeOf(file), ...PDF_BY_RANGE_OPTIONS }).promise;
     expect(pdf.numPages).toBe(PAGES);
     expect(await readPage(pdf, 1)).toBe('Page number 1');
     expect(state.signed).toBe(1);
