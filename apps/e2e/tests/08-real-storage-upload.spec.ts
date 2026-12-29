@@ -357,7 +357,12 @@ test.describe('Large files, opened', () => {
       return route.fulfill({ status: 403, headers: { 'Access-Control-Allow-Origin': '*' }, body: 'Request has expired' });
     });
     await person.page.goto(imagoPath(person.driveId, `files/${file.id}`));
-    return { ...person, seen, expireUrls: () => signatures.forEach((known) => expired.add(known)) };
+    const expireUrls = async () => {
+      signatures.forEach((known) => expired.add(known));
+      // A URL signed again within the same second is the same URL.
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    };
+    return { ...person, seen, expireUrls };
   }
 
   /** `count` pages with a photo's worth of bytes before each page and before its text. */
@@ -398,7 +403,7 @@ test.describe('Large files, opened', () => {
     const { page, context, seen, expireUrls } = await openFile(browser, baseURL, 'atlas.pdf', 'application/pdf', bytes);
     await expect(page.getByText('This is page number 1')).toBeVisible({ timeout: 30_000 });
 
-    expireUrls();
+    await expireUrls();
     for (const n of [2, 3]) {
       await page.getByRole('button', { name: 'Next page' }).click();
       await expect(page.getByText(`This is page number ${n}`)).toBeVisible({ timeout: 30_000 });
@@ -426,7 +431,7 @@ test.describe('Large files, opened', () => {
     await expect.poll(at, { timeout: 30_000 }).toEqual({ time: 100, ready: true });
     expect(seen.sent).toBeGreaterThan(0);
 
-    expireUrls();
+    await expireUrls();
     await seek(50);
     await expect.poll(at, { timeout: 30_000 }).toEqual({ time: 50, ready: true });
     expect(seen.refused).toBeGreaterThan(0);
