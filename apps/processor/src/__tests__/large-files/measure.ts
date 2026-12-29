@@ -160,6 +160,13 @@ const FILES: LargeFile[] = [
   { name: '10 GB file', mimeType: 'application/octet-stream', expected: 'visual', make: async () => padded(Buffer.from('PageSpace large file'), 10 * GIB) },
 ];
 
+/** Files just small enough to be worked on beside a document (see document-line), each different. */
+const BESIDE: LargeFile[] = [
+  { name: 'JSON', mimeType: 'application/json', expected: 'completed', make: async () => whole(Buffer.from(JSON.stringify(Array.from({ length: 100_000 }, (_, id) => ({ id, name: `Person ${id}`, key: randomBytes(16).toString('hex') }))))) },
+  { name: 'PNG', mimeType: 'image/png', expected: 'visual', make: async () => whole(await noiseImage(1800).png({ compressionLevel: 0 }).toBuffer()) },
+  { name: 'WebP of 36 megapixels', mimeType: 'image/webp', expected: 'visual', make: async () => whole(await noiseImage(6000).webp({ quality: 5, effort: 0 }).toBuffer()) },
+];
+
 async function store(chunks: Chunks): Promise<{ hash: string; size: number }> {
   const sha = createHash('sha256');
   let size = 0;
@@ -259,6 +266,12 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
       settled.set(row.id, { status: row.status, note: row.error ?? row.skipped ?? (row.chars > 0 ? `${row.chars} characters` : '') });
     }
   }
+  // Reprocessed images and videos are settled before the work on them is done.
+  while (Date.now() - started < 12 * 60_000) {
+    const { rows } = await db.query(`SELECT 1 FROM pgboss.job WHERE name IN ('image-optimize', 'video-process') AND state IN ('created', 'retry', 'active') LIMIT 1`);
+    if (rows.length === 0) break;
+    await sleep(250);
+  }
   const seconds = (Date.now() - started) / 1000;
   await sleep(300);
   watching = false;
@@ -270,8 +283,8 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
   return {
     name,
     size: stored.reduce((sum, { size }) => sum + size, 0),
-    status: results.map(({ status }) => status).join(', '),
-    note: results.map(({ note }) => note.slice(0, 120)).filter(Boolean).join('; '),
+    status: [...new Set(results.map(({ status }) => status))].join(', '),
+    note: results.length > 4 ? '' : results.map(({ note }) => note.slice(0, 120)).filter(Boolean).join('; '),
     seconds,
     peak,
     kills,
@@ -295,7 +308,10 @@ async function main(): Promise<void> {
   };
   for (const file of FILES) add(await measure(file.name, [file]));
   const named = (name: string) => FILES.find((file) => file.name === name)!;
-  add(await measure('the two largest together', [named('PDF of nothing but text at the limit'), named('PNG at the limit')]));
+  const pdf = named('PDF of nothing but text at the limit');
+  add(await measure('the largest PDF, PNG, JSON and video at once', [pdf, named('PNG at the limit'), named('JSON at the limit'), { ...named('1 GB video'), note: undefined }]));
+  // One after another for as long as the PDF takes, so that some are at their peak when it is.
+  add(await measure('the largest PDF beside 45 files that need not wait', [pdf, ...Array.from({ length: 15 }, () => BESIDE).flat()]));
 
   const table = [
     '| File | Size | Peak memory | Killed | Time | Slowest /health | Ended as |',

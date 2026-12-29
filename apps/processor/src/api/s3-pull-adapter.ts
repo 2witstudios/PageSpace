@@ -16,7 +16,7 @@ import {
   extractTextContent,
   generateImageVariants,
 } from '../services/processing-pipeline';
-import { documentLine } from '../services/document-line';
+import { documentLine, inLineIfLarge } from '../services/document-line';
 import { extractionLimitFor, isTooLargeToExtract } from '../services/extraction-limits';
 import { readStoredVideo } from '../services/video-reader';
 import { pdfPagePreset, resolveMaxRasterizedPdfPages } from '../services/pdf-pipeline';
@@ -73,9 +73,11 @@ export function fetchObjectFromS3(contentHash: string, maxBytes: number, opts: F
 }
 
 // PDFs are processed on their own (processPdfPage): a scan is visual, not text.
+// .docx only — mammoth cannot read legacy binary .doc (application/msword)
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
 const TEXT_EXTRACTABLE = new Set([
-  // .docx only — mammoth cannot read legacy binary .doc (application/msword)
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  DOCX,
   'text/plain',
   'text/markdown',
   'text/csv',
@@ -146,7 +148,7 @@ async function dispatch(
   const load = () => fetchObjectFromS3(contentHash, extractionLimitFor(mimeType), fetchOpts);
 
   if (mimeType.startsWith('image/')) {
-    const variants = await generateImageVariants(await load());
+    const variants = await inLineIfLarge(stored.size, async () => generateImageVariants(await load()));
     await Promise.all(
       Object.entries(variants).map(([preset, variant]) =>
         contentStore.saveCache(contentHash, preset, variant.buffer, variant.mimeType),
@@ -157,7 +159,7 @@ async function dispatch(
   }
 
   if (mimeType.startsWith('video/')) {
-    await setPageVisualVideo(pageId, await readStoredVideo(contentHash, stored.encrypted));
+    await setPageVisualVideo(pageId, await documentLine.run(() => readStoredVideo(contentHash, stored.encrypted)));
     return;
   }
 
@@ -167,7 +169,9 @@ async function dispatch(
   }
 
   if (TEXT_EXTRACTABLE.has(mimeType)) {
-    const text = await extractTextContent(await load(), mimeType);
+    const extract = async () => extractTextContent(await load(), mimeType);
+    // A Word document takes its turn while it is read (word-reader).
+    const text = await (mimeType === DOCX ? extract() : inLineIfLarge(stored.size, extract));
     await setPageCompleted(pageId, text ?? '', { mimeType }, 'text');
     return;
   }

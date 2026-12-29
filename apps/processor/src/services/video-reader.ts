@@ -39,7 +39,8 @@ function inputArgs(input: string): string[] {
 /** Runs ffmpeg or ffprobe. Its errors quote the command line, so the presigned URL is taken out of them. */
 function run(program: 'ffmpeg' | 'ffprobe', args: string[], input: string, timeout: number, maxBuffer: number): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile(program, args, { timeout, killSignal: 'SIGKILL', maxBuffer }, (error, stdout, stderr) => {
+    // Nothing of ours in its environment: it opens untrusted files and needs no secrets.
+    execFile(program, args, { env: { PATH: process.env.PATH }, timeout, killSignal: 'SIGKILL', maxBuffer }, (error, stdout, stderr) => {
       if (!error) return resolve(String(stdout));
       const reason = error.killed ? `stopped after ${timeout / 1000} seconds` : `failed (${error.code ?? error.signal ?? 'unknown'})`;
       const detail = String(stderr ?? '').split(input).join('[video]').trim().slice(-500);

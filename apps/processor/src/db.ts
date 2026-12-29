@@ -162,11 +162,17 @@ export async function setPageVisualWithContent(
   return writeExtraction(pageId, content, metadata, 'visual', 'visual');
 }
 
+/** Mark a page visual. A "too large" note from an earlier attempt no longer holds. */
 export async function setPageVisual(pageId: string): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(
-      'UPDATE pages SET "processingStatus" = $1, "extractionMethod" = $2, "processedAt" = NOW() WHERE id = $3',
+      `UPDATE pages
+          SET "processingStatus" = $1,
+              "extractionMethod" = $2,
+              "extractionMetadata" = CASE WHEN "extractionMetadata" ? 'skippedReason' THEN NULL ELSE "extractionMetadata" END,
+              "processedAt" = NOW()
+        WHERE id = $3`,
       ['visual', 'visual', pageId]
     );
   } finally {
@@ -210,13 +216,14 @@ export interface VideoMetadataRecord {
 /**
  * Add the metadata a `video-process` job found. It leaves `processingStatus`
  * alone: ingest-file already settled the page, and a late job must not
- * overwrite the status of a newer attempt.
+ * overwrite the status of a newer attempt. What it did not find stays as it
+ * was: the thumbnail of an earlier attempt is still stored.
  */
 export async function setPageVideoProcessed(pageId: string, meta: VideoMetadataRecord): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(
-      'UPDATE pages SET "extractionMetadata" = $1::jsonb, "processedAt" = NOW() WHERE id = $2',
+      'UPDATE pages SET "extractionMetadata" = COALESCE("extractionMetadata", \'{}\'::jsonb) || $1::jsonb, "processedAt" = NOW() WHERE id = $2',
       [JSON.stringify(meta), pageId],
     );
   } finally {

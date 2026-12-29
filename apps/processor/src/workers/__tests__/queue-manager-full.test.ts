@@ -83,10 +83,11 @@ import { OriginalTooLargeError } from '../../cache/content-store';
 import { extractionLimitFor } from '../../services/extraction-limits';
 import { FileTimeLimitError } from '../../services/file-child';
 import { QueueManager, mapJobState } from '../queue-manager';
-import { setPageProcessing, setPageCompleted, setPageFailed, setPageTooLargeToExtract, setPageVisual } from '../../db';
+import { setPageProcessing, setPageCompleted, setPageFailed, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
 import { processImage } from '../image-processor';
 import { processOCR } from '../ocr-processor';
+import { processVideo } from '../video-processor';
 
 const VALID_HASH = 'a'.repeat(64);
 
@@ -590,6 +591,17 @@ describe('QueueManager', () => {
       expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: 200, limitBytes: 100 }));
       expect(setPageFailed).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, status: 'visual' });
+    });
+
+    it('records what a video gave, and tries again for the thumbnail when there is none', async () => {
+      vi.mocked(processVideo).mockResolvedValueOnce({ success: true, duration: 10 });
+      const qm = new QueueManager();
+      await qm.initialize();
+
+      const video = mockBossWork.mock.calls[3][1]([{ id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'video/mp4' } }]);
+
+      await expect(video).rejects.toThrow('No thumbnail');
+      expect(setPageVideoProcessed).toHaveBeenCalledWith('page-1', expect.objectContaining({ duration: 10 }));
     });
 
     it('does not retry a PDF that ran out of time, which would hold up the line again', async () => {

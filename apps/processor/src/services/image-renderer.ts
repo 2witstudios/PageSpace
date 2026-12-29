@@ -8,8 +8,7 @@ import type { ImageValue } from './image-renderer-child';
  * 268 megapixels took 12 seconds as a JPEG. The slowest format tried took 28
  * for 64 megapixels. That leaves about ten times as long for a slow shared CPU.
  *
- * Short enough: images wait for nothing inside their job, so this leaves 10 of
- * the 15 minutes pg-boss allows for fetching the file and saving the results.
+ * Short enough to wait for, see documentLine.
  */
 export const IMAGE_TIME_LIMIT_MS = 5 * 60 * 1000;
 

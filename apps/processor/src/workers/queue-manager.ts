@@ -17,6 +17,7 @@ import type {
   IngestResult,
 } from '../types';
 import { setPageCompleted, setPageFailed, setPageProcessing, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../db';
+import { FILE_JOB_EXPIRES_SECONDS } from '../services/document-line';
 import { extractionLimitFor, isTooLargeToExtract } from '../services/extraction-limits';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
@@ -276,6 +277,8 @@ export class QueueManager {
             thumbnailKey: result.thumbnailKey,
           });
         }
+        // Storage may have been unreachable for a moment. The page is not waiting for this.
+        if (result.success && !result.thumbnailKey) throw new Error('No thumbnail could be made of the video');
         return result;
       }
     );
@@ -466,7 +469,7 @@ export class QueueManager {
         // An erasure waits for the web app's ten-minutely job to clear its published sites, so the retries (hours,
         // with backoff) have to outlast several of its runs.
         ? { retryLimit: 10, retryDelay: 60, retryBackoff: true }
-        : { retryLimit: 3, retryDelay: 5 };
+        : { retryLimit: 3, retryDelay: 5, expireInSeconds: FILE_JOB_EXPIRES_SECONDS };
 
     // Caller options win over the per-queue defaults (a caller that passes
     // retryLimit/singletonKey knows something this table doesn't).

@@ -12,6 +12,7 @@ on:
       - apps/processor/Dockerfile
       - apps/processor/src/__tests__/large-files/**
       - apps/processor/src/cache/content-store.ts
+      - apps/processor/src/services/document-line.ts
       - apps/processor/src/services/extraction-limits.ts
       - apps/processor/src/services/file-child.ts
       - apps/processor/src/services/video-reader.ts
