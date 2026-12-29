@@ -8,7 +8,7 @@ import { OriginalTooLargeError, isValidContentHash } from '../cache/content-stor
 import { rateLimitRead } from '../middleware/rate-limit';
 import { assertFileAccess } from '../services/authorization';
 import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
-import { FileTimeLimitError } from '../services/file-child';
+import { FileMemoryLimitError, FileTimeLimitError } from '../services/file-child';
 import { DocumentLineBusyError, convertStoredWord } from '../services/word-renderer';
 
 const router = Router();
@@ -79,6 +79,9 @@ router.post('/word/:pageId', rateLimitRead, async (req, res) => {
     if (error instanceof OriginalTooLargeError) {
       const limitMb = error.limitBytes / (1024 * 1024);
       return res.status(413).json({ error: `Word documents over ${limitMb} MB can't be converted. You can still download the file.` });
+    }
+    if (error instanceof FileMemoryLimitError) {
+      return res.status(413).json({ error: "This Word document is too large to convert. You can still download the file." });
     }
     if (error instanceof FileTimeLimitError) {
       return res.status(504).json({ error: error.message });

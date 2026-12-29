@@ -587,7 +587,7 @@ describe('QueueManager', () => {
         { id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf' } },
       ]);
 
-      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', 200, 100);
+      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: 200, limitBytes: 100 }));
       expect(setPageFailed).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, status: 'visual' });
     });

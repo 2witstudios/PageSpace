@@ -17,8 +17,7 @@ import type {
   IngestResult,
 } from '../types';
 import { setPageCompleted, setPageFailed, setPageProcessing, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../db';
-import { OriginalTooLargeError } from '../cache/content-store';
-import { extractionLimitFor } from '../services/extraction-limits';
+import { extractionLimitFor, isTooLargeToExtract } from '../services/extraction-limits';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
 import { toStorableError } from '../utils/storable-text';
@@ -52,7 +51,7 @@ async function withoutPointlessRetry<T>(work: () => Promise<T>): Promise<T | { s
   try {
     return await work();
   } catch (error) {
-    if (error instanceof FileTimeLimitError || error instanceof OriginalTooLargeError) {
+    if (error instanceof FileTimeLimitError || isTooLargeToExtract(error)) {
       return { success: false, error: error.message };
     }
     throw error;
@@ -230,8 +229,8 @@ export class QueueManager {
           return { success: true, status: 'visual' } satisfies IngestResult;
 
         } catch (error) {
-          if (error instanceof OriginalTooLargeError && fileId) {
-            await setPageTooLargeToExtract(fileId, error.sizeBytes, error.limitBytes);
+          if (isTooLargeToExtract(error) && fileId) {
+            await setPageTooLargeToExtract(fileId, 'sizeBytes' in error ? error : {});
             return { success: true, status: 'visual' } satisfies IngestResult;
           }
           console.error(`ingest-file job failed for page ${fileId}:`, error);

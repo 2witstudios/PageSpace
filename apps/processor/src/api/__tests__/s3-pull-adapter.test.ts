@@ -58,6 +58,7 @@ vi.mock('@pagespace/lib/logging/logger-config', () => ({
 }));
 
 import { OriginalTooLargeError } from '../../cache/content-store';
+import { FileMemoryLimitError } from '../../services/file-child';
 import { extractionLimitFor } from '../../services/extraction-limits';
 import { fetchObjectFromS3, runPullPipeline, processPdfPage } from '../s3-pull-adapter';
 
@@ -284,6 +285,13 @@ describe('runPullPipeline — dispatch by detected type', () => {
     expect(mocks.setPageFailed).not.toHaveBeenCalled();
   });
 
+  it('settles a document that takes too much memory without failing it', async () => {
+    mocks.readPdfInChild.mockRejectedValue(new FileMemoryLimitError('PDF', 'read'));
+    await runPullPipeline({ pageId: 'page-1', contentHash: HASH }, NO_WAIT);
+    expect(mocks.setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', { sizeBytes: STORED.size });
+    expect(mocks.setPageFailed).not.toHaveBeenCalled();
+  });
+
   it.each(['application/pdf', 'image/png', 'text/plain'])('settles a %s over the size limit without failing it', async (mimeType) => {
     const limit = extractionLimitFor(mimeType);
     mocks.detectContentType.mockResolvedValue({ label: 'x', mimeType, score: 0.9, source: 'magika' });
@@ -292,7 +300,7 @@ describe('runPullPipeline — dispatch by detected type', () => {
     await runPullPipeline({ pageId: 'page-1', contentHash: HASH }, NO_WAIT);
 
     expect(mocks.getOriginal).toHaveBeenCalledWith(HASH, limit);
-    expect(mocks.setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', limit + 1, limit);
+    expect(mocks.setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: limit + 1, limitBytes: limit }));
     expect(mocks.setPageFailed).not.toHaveBeenCalled();
     expect(mocks.deleteOriginal).not.toHaveBeenCalled();
   });

@@ -23,6 +23,25 @@ export class FileTimeLimitError extends Error {
   }
 }
 
+/** Reading the file took more memory than one file may have. Trying again would end the same. */
+export class FileMemoryLimitError extends Error {
+  constructor(file: FileKind, verb: FileVerb) {
+    super(`This ${file} needs more memory to ${verb} than is available. The file itself is kept.`);
+    this.name = 'FileMemoryLimitError';
+  }
+}
+
+/**
+ * The most memory a child's JavaScript may use. The file itself is held outside
+ * it. On the 1280 MB machine this leaves room for the processor and one other
+ * job (measured by __tests__/large-files/measure.ts); without it, Node allows
+ * itself about half of the machine.
+ */
+const CHILD_HEAP_MB = 512;
+
+/** How a process ends when V8 cannot get more memory, or the kernel takes it back. */
+const OUT_OF_MEMORY_SIGNALS: ReadonlySet<string | null> = new Set(['SIGABRT', 'SIGKILL']);
+
 export interface FileChildRun<Value> {
   file: FileKind;
   verb: FileVerb;
@@ -67,7 +86,7 @@ export function runFileChild<Value>(run: FileChildRun<Value>): Promise<void> {
     const child = fork(childPath, [String(bytes.length), ...args], {
       // Nothing of ours: it handles untrusted files and needs no secrets.
       env: { PATH: process.env.PATH, NODE_ENV: process.env.NODE_ENV },
-      execArgv: loaderFor(childPath),
+      execArgv: [`--max-old-space-size=${CHILD_HEAP_MB}`, ...loaderFor(childPath)],
       serialization: 'advanced',
       stdio: ['pipe', 'inherit', 'inherit', 'ipc'],
     });
@@ -106,6 +125,7 @@ export function runFileChild<Value>(run: FileChildRun<Value>): Promise<void> {
     child.on('error', settle);
     // It waits to be ended, so leaving by itself is always a crash.
     child.on('exit', (code, signal) => {
+      if (OUT_OF_MEMORY_SIGNALS.has(signal)) return settle(new FileMemoryLimitError(file, verb));
       settle(new Error(`The ${file} reader stopped unexpectedly (${signal ?? `exit code ${code}`})`));
     });
     // The child can be gone before it has read everything; 'exit' reports that.

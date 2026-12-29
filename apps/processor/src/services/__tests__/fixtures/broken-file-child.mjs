@@ -7,6 +7,10 @@ const give = (value) => new Promise((resolve) => process.send({ type: 'value', v
 
 if (how === 'never returns') for (;;);
 if (how === 'crashes') process.exit(7);
+if (how === 'takes all memory') {
+  const held = [];
+  for (;;) held.push(Array.from({ length: 100_000 }, (_, i) => ({ i })));
+}
 if (how === 'gives its pid and never returns') {
   await give({ text: `child ${process.pid}` });
   for (;;);

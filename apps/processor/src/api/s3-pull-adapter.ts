@@ -17,7 +17,7 @@ import {
   generateImageVariants,
 } from '../services/processing-pipeline';
 import { documentLine } from '../services/document-line';
-import { extractionLimitFor } from '../services/extraction-limits';
+import { extractionLimitFor, isTooLargeToExtract } from '../services/extraction-limits';
 import { readStoredVideo } from '../services/video-reader';
 import { pdfPagePreset, resolveMaxRasterizedPdfPages } from '../services/pdf-pipeline';
 import { readPdfInChild } from '../services/pdf-reader';
@@ -113,8 +113,8 @@ export async function runPullPipeline(job: PullJob, fetchOpts: FetchOptions = {}
   try {
     await dispatch(pageId, contentHash, stored, detected.mimeType, fetchOpts);
   } catch (err) {
-    if (err instanceof OriginalTooLargeError) {
-      await setPageTooLargeToExtract(pageId, err.sizeBytes, err.limitBytes);
+    if (isTooLargeToExtract(err)) {
+      await setPageTooLargeToExtract(pageId, 'sizeBytes' in err ? err : { sizeBytes: stored.size });
       return;
     }
     loggers.processor.error('Processing failed', err instanceof Error ? err : undefined, { pageId, contentHash });

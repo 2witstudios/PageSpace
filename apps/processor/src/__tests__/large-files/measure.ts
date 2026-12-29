@@ -54,6 +54,8 @@ interface LargeFile {
   /** Built when its turn comes, so only one is in memory. */
   make: () => Promise<Chunks>;
   expected: 'completed' | 'visual';
+  /** What has to be recorded besides the status. */
+  note?: RegExp;
 }
 
 const whole = (bytes: Buffer): Chunks => () => [bytes];
@@ -141,17 +143,20 @@ function video(size: number): Chunks {
   return padded(Buffer.concat([mp4.subarray(0, moov), free]), size, mp4.subarray(moov));
 }
 
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const LIMITS = EXTRACTION_LIMIT_BYTES;
 const FILES: LargeFile[] = [
   { name: 'PNG at the limit', mimeType: 'image/png', expected: 'visual', make: async () => whole(await noiseImage(Math.floor(Math.sqrt((LIMITS.image * 0.98) / 3))).png({ compressionLevel: 0 }).toBuffer()) },
   { name: 'JPEG of 256 megapixels', mimeType: 'image/jpeg', expected: 'visual', make: async () => whole(await noiseImage(16_000).jpeg({ quality: 10 }).toBuffer()) },
   { name: 'scanned PDF at the limit', mimeType: 'application/pdf', expected: 'visual', make: async () => whole(await scannedPdf(LIMITS.pdf)) },
-  { name: 'text PDF at the limit', mimeType: 'application/pdf', expected: 'completed', make: async () => whole(textPdf(LIMITS.pdf)) },
-  { name: 'Word document at the limit', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', expected: 'completed', make: async () => whole(buildDocx(lines(LIMITS.word * 0.7, (i) => `${i} ${LINE}`).split('\n'))) },
+  { name: 'PDF of nothing but text at the limit', mimeType: 'application/pdf', expected: 'visual', note: /too_large/, make: async () => whole(textPdf(LIMITS.pdf)) },
+  { name: 'Word document of nothing but text at the limit', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', expected: 'visual', note: /too_large/, make: async () => whole(buildDocx(lines(LIMITS.word * 0.7, (i) => `${i} ${LINE}`).split('\n'))) },
   { name: 'text at the limit', mimeType: 'text/plain', expected: 'completed', make: async () => whole(Buffer.from(lines(LIMITS.text - MIB, (i) => `${i} ${LINE}`))) },
-  { name: 'JSON at the limit', mimeType: 'application/json', expected: 'completed', make: async () => whole(Buffer.from(`[\n${lines(LIMITS.text - MIB, (i) => `{"id":${i},"name":"Person ${i}","tags":["a","b"],"amount":${i}.5},`)}\n{}]`)) },
-  { name: 'PDF over the limit', mimeType: 'application/pdf', expected: 'visual', make: async () => whole(textPdf(LIMITS.pdf * 1.3)) },
-  { name: '1 GB video', mimeType: 'video/mp4', expected: 'visual', make: async () => video(GIB) },
+  { name: '10 MB PDF of nothing but text', mimeType: 'application/pdf', expected: 'completed', make: async () => whole(textPdf(10 * MIB)) },
+  { name: '5 MB Word document of nothing but text', mimeType: DOCX, expected: 'completed', make: async () => whole(buildDocx(lines(3.5 * MIB, (i) => `${i} ${LINE}`).split('\n'))) },
+  { name: 'JSON at the limit', mimeType: 'application/json', expected: 'completed', make: async () => whole(Buffer.from(`[${lines(LIMITS.text - MIB, (i) => `{"id":${i},"name":"Person ${i}","tags":["a","b"],"amount":${i}.5},`).replaceAll('\n', '')}{"id":0}]`)) },
+  { name: 'PDF over the limit', mimeType: 'application/pdf', expected: 'visual', note: /too_large/, make: async () => whole(textPdf(LIMITS.pdf * 1.3)) },
+  { name: '1 GB video', mimeType: 'video/mp4', expected: 'visual', note: /thumbnail/, make: async () => video(GIB) },
   { name: '10 GB file', mimeType: 'application/octet-stream', expected: 'visual', make: async () => padded(Buffer.from('PageSpace large file'), 10 * GIB) },
 ];
 
@@ -246,7 +251,7 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
   while (settled.size < stored.length && Date.now() - started < 12 * 60_000) {
     await sleep(250);
     const { rows } = await db.query(
-      `SELECT id, "processingStatus" AS status, "processingError" AS error, "extractionMetadata"->>'skippedReason' AS skipped, length(content) AS chars
+      `SELECT id, "processingStatus" AS status, "processingError" AS error, COALESCE("extractionMetadata"->>'skippedReason', "extractionMetadata"->>'thumbnailKey') AS skipped, length(content) AS chars
          FROM pages WHERE id = ANY($1) AND "processingStatus" NOT IN ('pending', 'processing')`,
       [stored.map(({ page }) => page)],
     );
@@ -261,7 +266,7 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
   await healthChecks;
   for (const { hash } of stored) await s3.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: `files/${hash}/original` }));
 
-  const results = stored.map(({ page, file }) => ({ expected: file.expected, ...(settled.get(page) ?? { status: 'never settled', note: '' }) }));
+  const results = stored.map(({ page, file }) => ({ file, ...(settled.get(page) ?? { status: 'never settled', note: '' }) }));
   return {
     name,
     size: stored.reduce((sum, { size }) => sum + size, 0),
@@ -271,7 +276,7 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
     peak,
     kills,
     slowest,
-    ok: kills === 0 && results.every(({ status, expected }) => status === expected),
+    ok: kills === 0 && results.every(({ status, note, file }) => status === file.expected && (file.note ?? /^/).test(note)),
   };
 }
 
@@ -290,7 +295,7 @@ async function main(): Promise<void> {
   };
   for (const file of FILES) add(await measure(file.name, [file]));
   const named = (name: string) => FILES.find((file) => file.name === name)!;
-  add(await measure('scanned PDF and text file together', [named('scanned PDF at the limit'), named('text at the limit')]));
+  add(await measure('the two largest together', [named('PDF of nothing but text at the limit'), named('PNG at the limit')]));
 
   const table = [
     '| File | Size | Peak memory | Killed | Time | Slowest /health | Ended as |',

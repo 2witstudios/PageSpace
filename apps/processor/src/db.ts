@@ -176,10 +176,13 @@ export async function setPageVisual(pageId: string): Promise<void> {
 
 /**
  * Settle a page whose file is over the processor's size limit for reading its
- * kind of file. It is not a failure: the file is stored, opens and downloads.
+ * kind of file, or took more memory than one file may have. It is not a failure: the file is stored, opens and downloads.
  * Whatever text the page already had stays.
  */
-export async function setPageTooLargeToExtract(pageId: string, sizeBytes: number, limitBytes: number): Promise<void> {
+export async function setPageTooLargeToExtract(
+  pageId: string,
+  overLimit: { sizeBytes?: number; limitBytes?: number } = {},
+): Promise<void> {
   const client = await getPool().connect();
   try {
     await client.query(
@@ -190,7 +193,7 @@ export async function setPageTooLargeToExtract(pageId: string, sizeBytes: number
               "processingError" = NULL,
               "processedAt" = NOW()
         WHERE id = $2`,
-      [JSON.stringify({ skippedReason: 'too_large', sizeBytes, limitBytes }), pageId],
+      [JSON.stringify({ skippedReason: 'too_large', sizeBytes: overLimit.sizeBytes, limitBytes: overLimit.limitBytes }), pageId],
     );
   } finally {
     client.release();

@@ -75,6 +75,13 @@ describe.each([
     expect(ticks).toBeGreaterThan(5);
   }, 30_000);
 
+  it('says so when the file takes more memory than it may have', async () => {
+    const { FileMemoryLimitError, runFileChild } = await import('../file-child');
+    const childPath = path.join(__dirname, 'fixtures/broken-file-child.mjs');
+    const run = runFileChild({ file: 'PDF', verb: 'read', childPath, args: [], bytes: Buffer.from('takes all memory'), timeLimitMs: 25_000, onValue: () => undefined });
+    await expect(run).rejects.toBeInstanceOf(FileMemoryLimitError);
+  }, 30_000);
+
   it('is reported when its process dies', async () => {
     await expect(run('crashes')).rejects.toThrow(`The ${file} reader stopped unexpectedly (exit code 7)`);
   }, 30_000);
