@@ -422,6 +422,23 @@ describe('MCP Documents API — read parity (#1762)', () => {
 
       expect(data.message).toMatch(/too large/);
     });
+
+    it('returns the text such a file kept from before, and does not call it a scan', async () => {
+      mockFindFirstPage.mockResolvedValue({
+        ...BASE_PAGE,
+        type: 'FILE',
+        content: 'text from before',
+        processingStatus: 'visual',
+        mimeType: 'text/plain',
+        extractionMetadata: { skippedReason: 'too_large' },
+      });
+
+      const { POST } = await import('../route');
+      const data = await (await POST(makeRequest({ operation: 'read', pageId: 'page_123' }))).json();
+
+      expect(data.content).toBe('text from before');
+      expect(data.note).toMatch(/extracted earlier/);
+    });
   });
 
   describe('4. TASK_LIST sub-task counts and parent list', () => {

@@ -1,4 +1,5 @@
 import sharp from 'sharp';
+import { OriginalTooLargeError } from '../cache/content-store';
 import { contentStore } from '../server';
 import { inLineIfLarge } from '../services/document-line';
 import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
@@ -9,6 +10,13 @@ import type { ImageOptimizeJobData, ImageProcessResult } from '../types';
 /** Sanitize a value for safe logging - strips control characters and newlines */
 function sanitizeLogValue(value: string): string {
   return String(value).replace(/[\x00-\x1f\x7f-\x9f\n\r]/g, '').slice(0, 200);
+}
+
+/** Throws OriginalTooLargeError for an image previews can't be made of. One that has them already is fine. */
+export async function requireReadableImage(contentHash: string): Promise<void> {
+  const size = (await contentStore.headOriginalSize(contentHash)) ?? 0;
+  if (size <= EXTRACTION_LIMIT_BYTES.image || (await contentStore.cacheExists(contentHash, 'ai-chat'))) return;
+  throw new OriginalTooLargeError(size, EXTRACTION_LIMIT_BYTES.image);
 }
 
 export async function processImage(data: ImageOptimizeJobData): Promise<ImageProcessResult> {

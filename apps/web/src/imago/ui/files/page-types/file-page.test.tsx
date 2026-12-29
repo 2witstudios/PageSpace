@@ -95,6 +95,13 @@ describe('FilePage processing status', () => {
     expect(await screen.findByText('Too large to search')).toBeTruthy();
   });
 
+  it('says such a file can be searched when it kept its earlier text', async () => {
+    state.fetch.mockResolvedValue(jsonResponse({ status: 'visual', metadata: { skippedReason: 'too_large' }, hasContent: true }));
+    renderFile('file-too-large-with-text');
+    expect(await screen.findByText(/Text extracted/)).toBeTruthy();
+    expect(screen.queryByText('Too large to search')).toBeNull();
+  });
+
   it('shows no chip when the status cannot be read', async () => {
     state.fetch.mockResolvedValue(jsonResponse({}, false));
     renderFile('file-unreadable');

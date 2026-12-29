@@ -24,7 +24,8 @@ export async function processVideo(data: VideoProcessJobData): Promise<VideoProc
   }
 
   const reading = await documentLine.run(() => readStoredVideo(contentHash, stored.encrypted));
-  if (Object.keys(reading).length === 0) return { success: false, error: 'The video could not be read' };
+  // Thrown, to be tried again: storage may have been unreachable.
+  if (Object.keys(reading).length === 0) throw new Error('The video could not be read');
   loggers.processor.info('Video processing succeeded', { contentHash, fileId, ...reading });
   return { success: true, ...reading };
 }

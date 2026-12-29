@@ -1878,6 +1878,25 @@ describe('page-read-tools', () => {
         expect(mockFetchCachedImagePreset).not.toHaveBeenCalled();
       });
 
+      it('reads the text a file kept from before it was too large to process again', async () => {
+        mockDb.query.pages.findFirst = vi.fn().mockResolvedValue({
+          ...createMockVisualFilePage(),
+          mimeType: 'text/plain',
+          content: 'text from before',
+          extractionMetadata: { skippedReason: 'too_large' },
+        });
+        mockFetchCachedImagePreset.mockClear();
+
+        const result = await pageReadTools.read_page.execute!(
+          { title: 'export.txt', pageId: 'page-1' },
+          createVisionAuthContext()
+        );
+
+        expect(JSON.stringify(result)).toContain('text from before');
+        expect(JSON.stringify(result)).toMatch(/extracted earlier/);
+        expect(mockFetchCachedImagePreset).not.toHaveBeenCalled();
+      });
+
       it('returns delivered image content for a visual FILE page on a vision-capable model', async () => {
         mockDb.query.pages.findFirst = vi.fn().mockResolvedValue(createMockVisualFilePage());
         mockFetchCachedImagePreset.mockResolvedValue({
