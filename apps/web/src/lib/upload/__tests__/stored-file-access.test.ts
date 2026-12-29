@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rows: Record<string, unknown[]> = {};
 const asked = vi.fn();
 vi.mock('@pagespace/db/schema/storage', () => ({ files: { table: 'files' }, filePages: { table: 'filePages' } }));
+vi.mock('@/lib/auth/request-actor', () => ({ actorFromAuth: ({ userId }: { userId: string }) => ({ userId }) }));
 vi.mock('@pagespace/db/schema/core', () => ({ pages: { table: 'pages' } }));
 vi.mock('@pagespace/db/operators', () => ({
   and: (...conditions: unknown[]) => conditions, eq: (column: unknown, value: unknown) => [column, value], inArray: vi.fn(),
@@ -29,7 +30,6 @@ vi.mock('@/lib/auth/principal-permissions', () => ({
   getPrincipalBatchPagePermissions: (...a: unknown[]) => getPrincipalBatchPagePermissions(...a),
 }));
 
-import { credentialActor } from '@pagespace/lib/permissions/access-actor';
 import type { AuthResult } from '@/lib/auth';
 import { canAttachStoredFiles, canReuseDriveFile } from '../stored-file-access';
 
@@ -42,37 +42,38 @@ beforeEach(() => {
 });
 
 describe('canAttachStoredFiles', () => {
-  const actor = credentialActor('user-1', null);
+  const auth = { userId: 'user-1', tokenType: 'session' } as AuthResult;
+  const actor = expect.objectContaining({ userId: 'user-1' });
   beforeEach(() => {
     rows.files = [{ id: 'file-a', driveId: 'drive-1' }, { id: 'file-b', driveId: null }];
   });
 
   it('allows files the sender can open, naming one twice included', async () => {
-    expect(await canAttachStoredFiles(actor, 'channel-1', ['file-a', 'file-b', 'file-a'])).toBe(true);
+    expect(await canAttachStoredFiles(auth, 'channel-1', ['file-a', 'file-b', 'file-a'])).toBe(true);
     expect(canUserAccessFile).toHaveBeenCalledWith(actor, 'file-a', 'drive-1');
     expect(canUserAccessFile).toHaveBeenCalledWith(actor, 'file-b', null);
   });
 
   it('refuses the lot when one of them is not theirs to open', async () => {
     canUserAccessFile.mockImplementation(async (_actor, id) => id === 'file-a');
-    expect(await canAttachStoredFiles(actor, 'channel-1', ['file-a', 'file-b'])).toBe(false);
+    expect(await canAttachStoredFiles(auth, 'channel-1', ['file-a', 'file-b'])).toBe(false);
   });
 
   it('allows a file uploaded to this channel, wherever its bytes were stored first', async () => {
     canUserAccessFile.mockResolvedValue(false);
     rows.filePages = [{ fileId: 'file-a' }];
-    expect(await canAttachStoredFiles(actor, 'channel-1', ['file-a', 'file-b'])).toBe(false);
+    expect(await canAttachStoredFiles(auth, 'channel-1', ['file-a', 'file-b'])).toBe(false);
     rows.filePages = [{ fileId: 'file-a' }, { fileId: 'file-b' }];
-    expect(await canAttachStoredFiles(actor, 'channel-1', ['file-a', 'file-b'])).toBe(true);
+    expect(await canAttachStoredFiles(auth, 'channel-1', ['file-a', 'file-b'])).toBe(true);
   });
 
   it('refuses a file that does not exist', async () => {
     rows.files = [{ id: 'file-a', driveId: 'drive-1' }];
-    expect(await canAttachStoredFiles(actor, 'channel-1', ['file-a', 'file-b'])).toBe(false);
+    expect(await canAttachStoredFiles(auth, 'channel-1', ['file-a', 'file-b'])).toBe(false);
   });
 
   it('asks nothing for a message without files', async () => {
-    expect(await canAttachStoredFiles(actor, 'channel-1', [])).toBe(true);
+    expect(await canAttachStoredFiles(auth, 'channel-1', [])).toBe(true);
     expect(asked).not.toHaveBeenCalled();
   });
 });
