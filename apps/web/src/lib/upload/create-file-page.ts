@@ -328,8 +328,8 @@ async function defaultResolveGalleryParent(
 /**
  * Shell: the three-insert transaction (files → pages(FILE) → filePages junction).
  *
- * NOTE vs the upload path: `api/upload/complete` guards the content-addressed `files` row
- * with `canLinkExistingFileRow` (a cross-tenant claim check) because there the CONTENT HASH
+ * NOTE vs the upload path: `api/upload/complete` lets a caller who sent no bytes link a stored
+ * file only when they may already reuse it (`canReuseDriveFile`), because there the CONTENT HASH
  * is attacker-chosen — a client can claim a hash it doesn't own. Here the server HOLDS the bytes
  * (an image model's output, or a sandbox file the server read itself) and hashes them itself, so
  * a caller cannot name a hash without possessing exactly those bytes — which is what an upload of

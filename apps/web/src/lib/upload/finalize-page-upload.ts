@@ -4,25 +4,14 @@ import { db } from '@pagespace/db/db';
 import { pages } from '@pagespace/db/schema/core';
 import { files, filePages } from '@pagespace/db/schema/storage';
 import { PageType } from '@pagespace/lib/utils/enums';
-import { canLinkExistingFileRow } from '@pagespace/lib/services/upload-validation';
 import { audit, auditRequest } from '@pagespace/lib/audit/audit-log';
 import { getActorInfo, logFileActivity } from '@pagespace/lib/monitoring/activity-logger';
 
 /**
- * How stored bytes become a FILE page: one claim, link and audit behaviour for
+ * How stored bytes become a FILE page: one link and audit behaviour for
  * the single-PUT path (/api/upload/complete) and the multipart one
  * (finalize-large-upload.ts).
  */
-
-// Thrown inside the completion transaction to roll it back when the caller is
-// trying to link a content-addressed blob they neither uploaded nor reference
-// (H3 cross-tenant claim).
-export class CrossTenantClaimError extends Error {
-  constructor() {
-    super('Cross-tenant file claim rejected');
-    this.name = 'CrossTenantClaimError';
-  }
-}
 
 // The transaction executor passed to db.transaction's callback — also satisfied
 // by `db` itself. resolveUploadPosition takes this so the sibling reads run on
@@ -150,8 +139,11 @@ function buildPageRecord(params: {
 export type UploadedPageRow = typeof pages.$inferSelect;
 
 /**
- * Claim the bytes and create their page, in the caller's transaction. Throws
- * CrossTenantClaimError, which must roll it back.
+ * Record the stored bytes and create their page, in the caller's transaction.
+ *
+ * It links the file whoever stored it first, so call it only once that is settled:
+ * the server hashed bytes this person uploaded for this very job, or they may reuse
+ * the stored file (canReuseDriveFile).
  */
 export async function createUploadedPageInTx(tx: Executor, input: {
   contentHash: string;
@@ -164,16 +156,8 @@ export async function createUploadedPageInTx(tx: Executor, input: {
   parentId: string | null;
   position: 'before' | 'after' | null | undefined;
   afterNodeId: string | null | undefined;
-  callerAlreadyReferences: boolean;
-  /** See canLinkExistingFileRow: only the multipart verification job may say so. */
-  serverHashedCallersBytes?: boolean;
 }): Promise<{ page: UploadedPageRow; fileWasInserted: boolean }> {
   const { contentHash, driveId, mimeType, fileSize, userId, parentId } = input;
-  // H3 (race-proof): claim the content-addressed `files` row FIRST. The first
-  // completion to insert it owns the blob (createdBy). If a row already exists,
-  // linking is allowed only when the caller owns it, already references the
-  // hash or proved possession — otherwise this is a cross-tenant claim (incl. a
-  // presign→complete race where another tenant created the object).
   const insertedFiles = await tx
     .insert(files)
     .values({
@@ -187,24 +171,6 @@ export async function createUploadedPageInTx(tx: Executor, input: {
     .onConflictDoNothing()
     .returning({ id: files.id });
   const fileWasInserted = insertedFiles.length > 0;
-
-  let ownedByCaller = false;
-  if (!fileWasInserted) {
-    const existing = await tx.query.files.findFirst({
-      where: eq(files.id, contentHash),
-      columns: { createdBy: true },
-    });
-    ownedByCaller = existing?.createdBy === userId;
-  }
-
-  if (!canLinkExistingFileRow({
-    fileWasInserted,
-    ownedByCaller,
-    callerAlreadyReferences: input.callerAlreadyReferences,
-    serverHashedCallersBytes: input.serverHashedCallersBytes,
-  })) {
-    throw new CrossTenantClaimError();
-  }
 
   // Compute position inside the transaction so the sibling read and the
   // insert share one transactional snapshot.

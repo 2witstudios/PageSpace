@@ -128,6 +128,42 @@ docker start $(docker compose ps -aq cron web realtime processor admin)   # tena
 
 Chats that were moved already open there on the Imago page. Once the new version runs, or migration `0422` is applied, going back needs the backup.
 
+## 2026-12 — Uploads use their own storage key
+
+Browsers and other clients upload straight to storage with a signed URL. Those URLs are now signed with a storage key
+of their own, which can do nothing but add files to `uploads/staging/`. **Until it is set, a production web app refuses
+file uploads** and says so in its log at start. Everything else keeps working.
+New installs need this too: the generated `.env` holds no storage keys.
+
+1. Create a key whose only policy is this one, with your bucket's name. Turn off any rights your provider adds by default.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       { "Effect": "Allow", "Action": ["s3:PutObject"], "Resource": ["arn:aws:s3:::YOUR_BUCKET/uploads/staging/*"] }
+     ]
+   }
+   ```
+
+   On MinIO, with that policy saved as `uploads.json`:
+
+   ```bash
+   mc admin user add myminio pagespace-uploads '<a new secret>'
+   mc admin policy create myminio pagespace-uploads uploads.json
+   mc admin policy attach myminio pagespace-uploads --user pagespace-uploads
+   ```
+
+2. Give it to the web app only, then restart it:
+
+   ```bash
+   UPLOAD_SIGNING_ACCESS_KEY_ID=...
+   UPLOAD_SIGNING_SECRET_ACCESS_KEY=...
+   ```
+
+If your storage can't limit a key, `UPLOAD_SIGNING_ALLOW_SHARED_KEY=true` signs uploads with the app's own key, as before.
+Use it only where you trust everyone who can sign in.
+
 ## 2026-12 — Due-date triggers on tasks now run
 
 - The cron image calls `POST /api/cron/task-triggers` every minute. Pull the new `pagespace-cron` image with the rest;

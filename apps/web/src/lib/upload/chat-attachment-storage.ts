@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import { GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { getS3Client, getS3Bucket } from '@/lib/presigned-url';
+import { secureCompare } from '@pagespace/lib/auth/secure-compare';
 import { checkObjectExists, putObject } from '@/lib/upload/s3-effects';
 
 const CHAT_ATTACHMENT_PREFIX = 'chat-attachments';
@@ -142,4 +143,31 @@ export function parseChatAttachmentStorageKey(url: string): string | null {
 export function parseChatAttachmentContentHash(keyOrUrl: string): string | null {
   const key = ownChatAttachmentKey(keyOrUrl);
   return key ? key.slice(CHAT_ATTACHMENT_PREFIX.length + 1, CHAT_ATTACHMENT_PREFIX.length + 65) : null;
+}
+
+/** The moment an `X-Amz-Date` value (`20261229T183000Z`) names, or null. */
+function parseSigningDate(value: string | null): Date | null {
+  const m = /^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/.exec(value ?? '');
+  if (!m) return null;
+  const date = new Date(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/**
+ * Whether `value` is a link to a chat attachment that this server signed and that
+ * still works. Whoever holds one can already read the image. Checked by signing the
+ * same link again and comparing.
+ */
+export async function isLiveChatAttachmentUrl(value: string, now: Date = new Date()): Promise<boolean> {
+  const key = ownChatAttachmentKey(value);
+  if (!key || key === value) return false;
+  const query = new URL(value).searchParams;
+  const signature = query.get('X-Amz-Signature');
+  const signingDate = parseSigningDate(query.get('X-Amz-Date'));
+  const expiresIn = Number(query.get('X-Amz-Expires'));
+  if (!signature || !signingDate || expiresIn !== GET_URL_TTL_SECONDS) return false;
+  if (now.getTime() >= signingDate.getTime() + expiresIn * 1000) return false;
+  const command = new GetObjectCommand({ Bucket: getS3Bucket(), Key: key });
+  const ours = new URL(await getSignedUrl(getS3Client(), command, { expiresIn, signingDate }));
+  return secureCompare(signature, ours.searchParams.get('X-Amz-Signature') ?? '');
 }

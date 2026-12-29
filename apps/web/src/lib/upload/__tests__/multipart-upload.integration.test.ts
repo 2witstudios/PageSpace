@@ -15,7 +15,7 @@ import { organizations } from '@pagespace/db/schema/organizations';
 import { dmConversations } from '@pagespace/db/schema/social';
 import { fileConversations, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { factories } from '@pagespace/db/test/factories';
-import { MIN_PART_BYTES, PART_HEADERS, partLength } from '@pagespace/lib/services/multipart-upload-core';
+import { MIN_PART_BYTES, partLength } from '@pagespace/lib/services/multipart-upload-core';
 import { markUnownedCopy, recordVerifiedContent, removeUnownedCopy } from '@pagespace/lib/services/multipart-uploads';
 import { ensureTestDb } from '@/test/ensure-test-db';
 
@@ -133,7 +133,7 @@ describe('a large file into a drive', () => {
     const signed = await call(parts, { jobId, partNumbers: [1, 2], includeReceived: true });
     expect(signed.body.parts.map((p: { size: number }) => p.size)).toEqual([MIN_PART_BYTES, 100]);
     expect(signed.body.received).toEqual([]);
-    expect(signed.body.headers).toEqual(PART_HEADERS);
+    expect(signed.body.headers).toEqual({});
     sendAll(jobId);
 
     expect(await call(finish, { jobId, proof: PROOF })).toEqual({ status: 202, body: { status: 'verifying' } });
@@ -424,4 +424,13 @@ it('a DM attachment is linked to its conversation, with the type found in its by
   expect((await statusOf(jobId)).body).toMatchObject({ status: 'done', file: { id: hash, originalName: 'film.bin', size: SIZE, mimeType: 'video/mp4', contentHash: hash } });
   expect(await db.select().from(fileConversations).where(eq(fileConversations.fileId, hash))).toMatchObject([{ conversationId: conversation.id }]);
   expect(await usedBytes(owner)).toBe(SIZE);
+});
+
+it('without an upload key, starting is refused before anything is reserved', async () => {
+  vi.stubEnv('UPLOAD_SIGNING_ACCESS_KEY_ID', 'only-half-of-a-key');
+  await expect(startMultipartUpload({
+    request: new Request('http://localhost'), userId: owner, target: { type: 'drive', driveId, title: 'Film', parentId: null, position: null, afterNodeId: null },
+    scopedTokenId: null, filename: 'film.mp4', mimeType: 'video/mp4', fileSize: SIZE,
+  })).rejects.toThrow('Uploads are not configured');
+  expect(await db.select().from(pendingUploads).where(eq(pendingUploads.userId, owner))).toEqual([]);
 });

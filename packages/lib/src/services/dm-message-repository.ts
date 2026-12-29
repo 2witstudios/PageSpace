@@ -141,7 +141,6 @@ export type DmMessageRow = InferSelectModel<typeof directMessages>;
 export type InsertDmMessageResult =
   | { kind: 'ok'; message: DmMessageRow; attachments: DmMessageAttachmentRow[] }
   | { kind: 'not_found' }
-  | { kind: 'wrong_owner' }
   | { kind: 'not_linked' }
   | { kind: 'too_many_attachments' };
 
@@ -152,7 +151,6 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type DmAttachmentLockResult =
   | { kind: 'ok' }
   | { kind: 'not_found' }
-  | { kind: 'wrong_owner' }
   | { kind: 'not_linked' };
 
 /**
@@ -184,14 +182,14 @@ type DmAttachmentLockResult =
  */
 async function lockAndValidateDmAttachments(
   tx: Tx,
-  input: { fileIds: string[]; senderId: string; conversationId: string }
+  input: { fileIds: string[]; conversationId: string }
 ): Promise<DmAttachmentLockResult> {
   // files.id is a content hash, so the same photo attached twice yields one id.
   // Lock the distinct set and compare against that same set.
   const unique = [...new Set(input.fileIds)].sort();
 
   const fileRows = await tx
-    .select({ id: files.id, createdBy: files.createdBy })
+    .select({ id: files.id })
     .from(files)
     .where(inArray(files.id, unique))
     .orderBy(asc(files.id))
@@ -200,10 +198,9 @@ async function lockAndValidateDmAttachments(
   if (fileRows.length !== unique.length) {
     return { kind: 'not_found' };
   }
-  if (fileRows.some((file) => file.createdBy !== input.senderId)) {
-    return { kind: 'wrong_owner' };
-  }
 
+  // The link below is the whole rule: attaching a file to this conversation makes it.
+  // Who stored the bytes first says nothing about who may send them here.
   const links = await tx
     .select({ fileId: fileConversations.fileId })
     .from(fileConversations)
@@ -264,7 +261,6 @@ async function insertDmMessageWithAttachment(
     if (input.attachments.length > 0) {
       const check = await lockAndValidateDmAttachments(tx, {
         fileIds: input.attachments.map((a) => a.fileId),
-        senderId: input.senderId,
         conversationId: input.conversationId,
       });
       if (check.kind !== 'ok') {
@@ -963,7 +959,6 @@ export type InsertDmThreadReplyResult =
   | { kind: 'parent_wrong_conversation' }
   | { kind: 'parent_not_top_level' }
   | { kind: 'not_found' }
-  | { kind: 'wrong_owner' }
   | { kind: 'not_linked' }
   | { kind: 'too_many_attachments' };
 
@@ -1018,7 +1013,6 @@ async function insertDmThreadReply(
     if (input.attachments.length > 0) {
       const check = await lockAndValidateDmAttachments(tx, {
         fileIds: input.attachments.map((a) => a.fileId),
-        senderId: input.senderId,
         conversationId: input.conversationId,
       });
       if (check.kind !== 'ok') {

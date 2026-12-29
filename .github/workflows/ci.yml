@@ -902,6 +902,8 @@ jobs:
       AWS_REGION: auto
       AWS_ACCESS_KEY_ID: e2e
       AWS_SECRET_ACCESS_KEY: e2e-not-a-real-secret
+      UPLOAD_SIGNING_ACCESS_KEY_ID: e2e-uploads
+      UPLOAD_SIGNING_SECRET_ACCESS_KEY: e2e-uploads-not-a-real-secret
       BUCKET_NAME: pagespace-e2e
       # Org lapse tests reach the publishing policy guard before any upload.
       PUBLISH_BUCKET: pagespace-e2e-published

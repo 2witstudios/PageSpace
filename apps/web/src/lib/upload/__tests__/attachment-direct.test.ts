@@ -52,8 +52,10 @@ vi.mock('../attachment-verify-effect', () => ({
 }));
 
 const mockSaveFileRecordAndLink = vi.fn();
+const mockCanReuseStoredFile = vi.fn();
 vi.mock('@pagespace/lib/services/attachment-upload-repository', () => ({
   attachmentUploadRepository: {
+    canReuseStoredFile: (...a: unknown[]) => mockCanReuseStoredFile(...a),
     saveFileRecordAndLink: (...a: unknown[]) => mockSaveFileRecordAndLink(...a),
   },
 }));
@@ -105,6 +107,7 @@ describe('presignAttachment', () => {
     mockResolveUploadQuotaTarget.mockResolvedValue(USER_TARGET);
     mockCheckUploadQuotaTarget.mockResolvedValue({ allowed: true });
     mockCheckObjectExists.mockResolvedValue(false);
+    mockCanReuseStoredFile.mockResolvedValue(false);
     mockAcquire.mockResolvedValue('job-1');
     mockIssuePresignedPutUrl.mockResolvedValue('https://tigris/put');
     mockReserveConcurrentUploadSlot.mockResolvedValue(true);
@@ -138,11 +141,28 @@ describe('presignAttachment', () => {
     }));
   });
 
-  it('signals dedup without issuing a PUT URL when the object already exists', async () => {
+  it('skips the upload when the file is stored and the caller may reuse it', async () => {
     mockCheckObjectExists.mockResolvedValue(true);
+    mockCanReuseStoredFile.mockResolvedValue(true);
     const res = await presignAttachment(presignArgs());
     expect(res.body).toMatchObject({ alreadyExists: true, jobId: 'job-1' });
     expect(mockIssuePresignedPutUrl).not.toHaveBeenCalled();
+    expect(mockCanReuseStoredFile).toHaveBeenCalledWith({ fileId: HASH, target: PAGE_TARGET, userId: 'user-1' });
+  });
+
+  it('asks for the upload, exactly as for a new file, when the caller may not reuse a stored one', async () => {
+    const forNewFile = await presignAttachment(presignArgs());
+    mockCheckObjectExists.mockResolvedValue(true);
+    const forStoredFile = await presignAttachment(presignArgs());
+    expect(Object.keys(forStoredFile.body)).toEqual(Object.keys(forNewFile.body));
+    expect(forStoredFile.body).toMatchObject({ url: 'https://tigris/put', jobId: 'job-1' });
+    expect(forStoredFile.body).not.toHaveProperty('alreadyExists');
+  });
+
+  it('asks for the upload when the stored object is gone', async () => {
+    mockCanReuseStoredFile.mockResolvedValue(true);
+    const res = await presignAttachment(presignArgs());
+    expect(res.body).toMatchObject({ url: 'https://tigris/put' });
   });
 
   it('rejects a malformed content hash with 400 before reserving a slot', async () => {
@@ -248,7 +268,8 @@ describe('completeAttachment', () => {
     mockGetSlotMetadata.mockReturnValue({ contentHash: HASH, fileSize: 1024, mimeType: 'image/png', driveId: 'drive-1', attachmentTarget: PAGE_TARGET });
     mockVerifyAttachmentBytes.mockResolvedValue({ ok: true, detectedMime: 'image/png', size: 1024 });
     mockPromoteStagedUpload.mockResolvedValue({ status: 'promoted' });
-    mockSaveFileRecordAndLink.mockResolvedValue({ inserted: true });
+    mockCanReuseStoredFile.mockResolvedValue(false);
+    mockSaveFileRecordAndLink.mockResolvedValue({ kind: 'saved', inserted: true });
     mockReleasePendingUpload.mockResolvedValue(undefined);
     mockUpdateStorageUsage.mockResolvedValue(undefined);
     mockIsUploadBlocked.mockResolvedValue(false);
@@ -275,7 +296,7 @@ describe('completeAttachment', () => {
     const order: string[] = [];
     mockPromoteStagedUpload.mockImplementation(async () => { order.push('promote'); return { status: 'promoted' }; });
     mockVerifyAttachmentBytes.mockImplementation(async () => { order.push('verify'); return { ok: true, detectedMime: 'image/png', size: 1024 }; });
-    mockSaveFileRecordAndLink.mockImplementation(async () => { order.push('save'); return { inserted: true }; });
+    mockSaveFileRecordAndLink.mockImplementation(async () => { order.push('save'); return { kind: 'saved', inserted: true }; });
 
     await completeAttachment(completeArgs());
 
@@ -295,13 +316,51 @@ describe('completeAttachment', () => {
     expect(mockReleasePendingUpload).toHaveBeenCalledWith('job-1');
   });
 
-  it('given no staged object (dedup fast-path), should go on to the processor verify of the served object', async () => {
+  it('given a skipped upload of a file the caller may reuse, should go on to the processor verify of the served object', async () => {
     mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+    mockCanReuseStoredFile.mockResolvedValue(true);
 
     const res = await completeAttachment(completeArgs());
 
     expect(res.status).toBe(200);
     expect(mockVerifyAttachmentBytes).toHaveBeenCalled();
+    expect(mockSaveFileRecordAndLink).toHaveBeenCalledWith(expect.objectContaining({ uploadedForThisJob: false }));
+  });
+
+  it('given a skipped upload of any other file, should refuse before storage is read, creating nothing', async () => {
+    mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+
+    const res = await completeAttachment(completeArgs());
+
+    expect(res.status).toBe(409);
+    expect(mockVerifyAttachmentBytes).not.toHaveBeenCalled();
+    expect(mockSaveFileRecordAndLink).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('job-1');
+    expect(mockReleasePendingUpload).toHaveBeenCalledWith('job-1');
+  });
+
+  it('given the link itself is refused, should answer the same, charge nothing and release both reservations', async () => {
+    mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
+    const early = await completeAttachment(completeArgs());
+    vi.mocked(mockRelease).mockClear();
+    mockCanReuseStoredFile.mockResolvedValue(true);
+    mockSaveFileRecordAndLink.mockResolvedValue({ kind: 'not_linkable' });
+
+    const res = await completeAttachment(completeArgs());
+
+    expect(res).toEqual(early);
+    expect(mockUpdateStorageUsage).not.toHaveBeenCalled();
+    expect(mockRelease).toHaveBeenCalledWith('job-1');
+  });
+
+  it("given bytes uploaded for this job, should link them even when someone else's copy is already stored", async () => {
+    mockSaveFileRecordAndLink.mockResolvedValue({ kind: 'saved', inserted: false });
+
+    const res = await completeAttachment(completeArgs());
+
+    expect(res.status).toBe(200);
+    expect(mockCanReuseStoredFile).not.toHaveBeenCalled();
+    expect(mockSaveFileRecordAndLink).toHaveBeenCalledWith(expect.objectContaining({ uploadedForThisJob: true }));
   });
 
   it('given the promotion throws, should release both reservations and answer a retryable 503', async () => {
@@ -364,7 +423,7 @@ describe('completeAttachment', () => {
   });
 
   it('M8: does not charge storage on a dedup completion (files row already existed)', async () => {
-    mockSaveFileRecordAndLink.mockResolvedValue({ inserted: false });
+    mockSaveFileRecordAndLink.mockResolvedValue({ kind: 'saved', inserted: false });
     const res = await completeAttachment(completeArgs());
     expect(res.status).toBe(200);
     expect(mockSaveFileRecordAndLink).toHaveBeenCalled();
