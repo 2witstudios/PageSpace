@@ -1,5 +1,7 @@
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
+import { inLineIfLarge } from '../services/document-line';
+import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
 import { readImageTextInChild } from '../services/ocr-reader';
 import type { OCRJobData, OCRResult } from '../types';
 
@@ -33,18 +35,16 @@ export async function processOCR(data: OCRJobData): Promise<OCRResult> {
     return { success: true, cached: true, text: cachedBuf.toString('utf-8'), provider };
   }
 
-  // Get original image
-  const imageBuffer = await contentStore.getOriginal(contentHash);
-  if (!imageBuffer) {
-    throw new Error(`Original file not found: ${contentHash}`);
-  }
-
   let ocrText = '';
 
   try {
     if (provider === 'tesseract' || !process.env.ENABLE_EXTERNAL_OCR) {
       // Use local Tesseract.js for OCR
-      ocrText = await performTesseractOCR(imageBuffer, language);
+      ocrText = await inLineIfLarge((await contentStore.headOriginalSize(contentHash)) ?? 0, async () => {
+        const image = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
+        if (!image) throw new Error(`Original file not found: ${contentHash}`);
+        return performTesseractOCR(image, language);
+      });
     } else {
       // Use external AI vision API (if configured)
       await rateLimiter.wait();
@@ -92,7 +92,7 @@ async function performAIVisionOCR(contentHash: string): Promise<string> {
   // For now, return a placeholder or fall back to Tesseract
   loggers.processor.warn('AI Vision OCR not yet implemented, falling back to Tesseract', { contentHash });
   
-  const imageBuffer = await contentStore.getOriginal(contentHash);
+  const imageBuffer = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!imageBuffer) {
     throw new Error('Image not found for AI Vision OCR');
   }

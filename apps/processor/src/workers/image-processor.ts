@@ -1,5 +1,8 @@
 import sharp from 'sharp';
+import { OriginalTooLargeError } from '../cache/content-store';
 import { contentStore } from '../server';
+import { inLineIfLarge } from '../services/document-line';
+import { EXTRACTION_LIMIT_BYTES } from '../services/extraction-limits';
 import { renderImageInChild } from '../services/image-renderer';
 import { IMAGE_PRESETS } from '../types';
 import type { ImageOptimizeJobData, ImageProcessResult } from '../types';
@@ -7,6 +10,13 @@ import type { ImageOptimizeJobData, ImageProcessResult } from '../types';
 /** Sanitize a value for safe logging - strips control characters and newlines */
 function sanitizeLogValue(value: string): string {
   return String(value).replace(/[\x00-\x1f\x7f-\x9f\n\r]/g, '').slice(0, 200);
+}
+
+/** Throws OriginalTooLargeError for an image previews can't be made of. One that has them already is fine. */
+export async function requireReadableImage(contentHash: string): Promise<void> {
+  const size = (await contentStore.headOriginalSize(contentHash)) ?? 0;
+  if (size <= EXTRACTION_LIMIT_BYTES.image || (await contentStore.cacheExists(contentHash, 'ai-chat'))) return;
+  throw new OriginalTooLargeError(size, EXTRACTION_LIMIT_BYTES.image);
 }
 
 export async function processImage(data: ImageOptimizeJobData): Promise<ImageProcessResult> {
@@ -27,16 +37,15 @@ export async function processImage(data: ImageOptimizeJobData): Promise<ImagePro
     throw new Error(`Unknown preset: ${presetName}`);
   }
 
-  // Load original image
-  const originalBuffer = await contentStore.getOriginal(contentHash);
-  if (!originalBuffer) {
-    throw new Error(`Original file not found: ${contentHash}`);
-  }
-
   console.log('Processing image %s with preset %s', sanitizeLogValue(contentHash), sanitizeLogValue(presetName));
 
   try {
-    const { [presetName]: variant } = await renderImageInChild(originalBuffer, [presetName]);
+    const { variant, originalSize } = await inLineIfLarge((await contentStore.headOriginalSize(contentHash)) ?? 0, async () => {
+      const original = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
+      if (!original) throw new Error(`Original file not found: ${contentHash}`);
+      const { [presetName]: rendered } = await renderImageInChild(original, [presetName]);
+      return { variant: rendered, originalSize: original.length };
+    });
     const processedBuffer = variant.buffer;
 
     // Save to cache
@@ -51,8 +60,8 @@ export async function processImage(data: ImageOptimizeJobData): Promise<ImagePro
       cached: false,
       url,
       size: processedBuffer.length,
-      originalSize: originalBuffer.length,
-      compressionRatio: (processedBuffer.length / originalBuffer.length * 100).toFixed(1) + '%'
+      originalSize,
+      compressionRatio: (processedBuffer.length / originalSize * 100).toFixed(1) + '%'
     };
 
   } catch (error) {
@@ -101,7 +110,7 @@ export async function prepareImageForAI(
   }
 
   // If not cached or too large, process it
-  const original = await contentStore.getOriginal(contentHash);
+  const original = await contentStore.getOriginal(contentHash, EXTRACTION_LIMIT_BYTES.image);
   if (!original) {
     throw new Error(`Original file not found: ${contentHash}`);
   }

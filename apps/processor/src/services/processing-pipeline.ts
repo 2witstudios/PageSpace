@@ -1,24 +1,17 @@
 import crypto from 'crypto';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
-import fs from 'fs/promises';
-import os from 'os';
-import path from 'path';
 import {
   detectContentTypeFromBytes,
   type DetectedContentType,
 } from './content-detector';
 import { renderImageInChild, type ImageVariants } from './image-renderer';
-import { readWordDocument } from './word-reader';
+import { readWordInChild } from './word-reader';
 import { IMAGE_PRESETS } from '../types';
-
-const execFileAsync = promisify(execFile);
 
 /**
  * Pure processing pipeline — single-responsibility functions that accept bytes
  * and return typed results. The security core (hash verification + content-type
  * gating) lives here so the S3-pull adapter can verify stored bytes before any
- * Postgres write. Magika is invoked through `detectContentType`, the sole
+ * Postgres write. Videos are not read as bytes: see video-reader. Magika is invoked through `detectContentType`, the sole
  * content-detection entry point.
  */
 
@@ -37,6 +30,7 @@ export function verifyContentHash(bytes: Buffer, expectedHash: string): boolean 
   return actual === expectedHash.toLowerCase();
 }
 
+/** `bytes` is the whole file, or its two ends from HeadTailSample: the answer is the same. */
 export function detectContentType(bytes: Buffer): Promise<MagikaResult> {
   return detectContentTypeFromBytes(bytes);
 }
@@ -58,15 +52,6 @@ export function isAllowedContentType(result: MagikaResult): boolean {
   return !BLOCKED_LABELS.has(result.label.toLowerCase());
 }
 
-export interface VideoMetadata {
-  duration?: number;
-  width?: number;
-  height?: number;
-}
-
-const FFMPEG_TIMEOUT_MS = 120_000;
-const FFPROBE_TIMEOUT_MS = 30_000;
-
 const TEXT_DECODE_TYPES = new Set(['text/plain', 'text/markdown', 'text/csv']);
 
 /**
@@ -79,7 +64,7 @@ export async function extractTextContent(bytes: Buffer, contentType: string): Pr
   // mammoth only reads OOXML .docx — not legacy binary .doc. .doc falls through
   // to null and is handled as a non-text (visual) file.
   if (contentType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document') {
-    return cleanText((await readWordDocument(bytes)).text);
+    return cleanText((await readWordInChild(bytes)).text);
   }
   if (TEXT_DECODE_TYPES.has(contentType)) {
     return cleanText(bytes.toString('utf-8'));
@@ -97,49 +82,4 @@ function cleanText(text: string): string {
 /** Resize+re-encode the image into every standard preset. Bytes in, bytes per preset out. */
 export function generateImageVariants(bytes: Buffer): Promise<ImageVariants> {
   return renderImageInChild(bytes, Object.keys(IMAGE_PRESETS));
-}
-
-async function withTempFile<T>(bytes: Buffer, suffix: string, work: (inputPath: string) => Promise<T>): Promise<T> {
-  // mkdtemp creates a private (0700), unpredictably-named directory, avoiding the
-  // symlink/race hazards of writing a known-named file into the shared temp dir.
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pipeline-'));
-  const inputPath = path.join(dir, `input${suffix}`);
-  try {
-    await fs.writeFile(inputPath, bytes);
-    return await work(inputPath);
-  } finally {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
-  }
-}
-
-/** Probe video dimensions + duration via ffprobe. Bytes in, plain metadata object out. */
-export function extractVideoMetadata(bytes: Buffer): Promise<VideoMetadata> {
-  return withTempFile(bytes, '.video', async (inputPath) => {
-    const { stdout } = await execFileAsync(
-      'ffprobe',
-      ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 'v:0', inputPath],
-      { timeout: FFPROBE_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 5 * 1024 * 1024 },
-    );
-    const probe = JSON.parse(stdout) as { streams?: Array<{ duration?: string; width?: number; height?: number }> };
-    const stream = probe.streams?.[0];
-    return {
-      duration: stream?.duration ? parseFloat(stream.duration) : undefined,
-      width: stream?.width,
-      height: stream?.height,
-    };
-  });
-}
-
-/** Grab the first frame as a webp thumbnail via ffmpeg. Bytes in, thumbnail bytes out. */
-export function extractVideoThumbnail(bytes: Buffer): Promise<Buffer> {
-  return withTempFile(bytes, '.video', async (inputPath) => {
-    // Thumbnail lands inside the same private temp dir, cleaned up by withTempFile.
-    const thumbPath = `${inputPath}-thumb.webp`;
-    await execFileAsync(
-      'ffmpeg',
-      ['-y', '-i', inputPath, '-vf', 'select=eq(n\\,0)', '-vframes', '1', '-f', 'webp', thumbPath],
-      { timeout: FFMPEG_TIMEOUT_MS, killSignal: 'SIGKILL', maxBuffer: 1024 * 1024 },
-    );
-    return fs.readFile(thumbPath);
-  });
 }

@@ -12,6 +12,7 @@ const renders = (buffer: Buffer) => async (_bytes: Buffer, presets: string[]) =>
   Object.fromEntries(presets.map((name) => [name, { buffer, mimeType: name === 'thumbnail' ? 'image/webp' : 'image/jpeg' }]));
 
 // Mock content store
+const mockHeadOriginalSize = vi.fn(async () => 1);
 const mockCacheExists = vi.fn();
 const mockGetCacheUrl = vi.fn().mockResolvedValue('/cache/hash/thumbnail');
 const mockGetOriginal = vi.fn();
@@ -20,6 +21,7 @@ const mockGetCache = vi.fn();
 
 vi.mock('../../server', () => ({
   contentStore: {
+    headOriginalSize: () => mockHeadOriginalSize(),
     cacheExists: (...args: unknown[]) => mockCacheExists(...args),
     getCacheUrl: (...args: unknown[]) => mockGetCacheUrl(...args),
     getOriginal: (...args: unknown[]) => mockGetOriginal(...args),
@@ -28,9 +30,25 @@ vi.mock('../../server', () => ({
   },
 }));
 
-import { processImage, optimizeImageForAllPresets, prepareImageForAI } from '../image-processor';
+import { EXTRACTION_LIMIT_BYTES } from '../../services/extraction-limits';
+import { processImage, requireReadableImage, optimizeImageForAllPresets, prepareImageForAI } from '../image-processor';
 
 const VALID_HASH = 'a'.repeat(64);
+
+describe('requireReadableImage', () => {
+  it('refuses an image over the limit, unless its previews were made before', async () => {
+    mockHeadOriginalSize.mockResolvedValueOnce(EXTRACTION_LIMIT_BYTES.image);
+    await requireReadableImage(VALID_HASH);
+
+    mockHeadOriginalSize.mockResolvedValueOnce(EXTRACTION_LIMIT_BYTES.image + 1);
+    mockCacheExists.mockResolvedValueOnce(false);
+    await expect(requireReadableImage(VALID_HASH)).rejects.toThrow('over the');
+
+    mockHeadOriginalSize.mockResolvedValueOnce(EXTRACTION_LIMIT_BYTES.image + 1);
+    mockCacheExists.mockResolvedValueOnce(true);
+    await requireReadableImage(VALID_HASH);
+  });
+});
 
 describe('processImage', () => {
   beforeEach(() => {

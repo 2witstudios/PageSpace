@@ -1,0 +1,3 @@
+- **Large files no longer strain file processing.** Videos, archives and other big files are now checked and prepared without loading the whole file at once.
+  - **A video whose preview can't be made still works.** It used to be marked as failed; now it plays and downloads, just without a thumbnail.
+  - **Very large documents and images say why they can't be searched.** They are stored, open and download as usual, and show **Too large to search**. AI agents are told the same.

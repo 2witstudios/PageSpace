@@ -11,7 +11,11 @@ const statuses = vi.hoisted(() => new Map<string, unknown[]>());
 const detected = vi.hoisted(() => ({ mimeType: '' }));
 
 vi.mock('../../server', () => ({
-  contentStore: { getOriginal: async (hash: string) => Buffer.from(hash), saveCache: vi.fn().mockResolvedValue({}) },
+  contentStore: {
+    getOriginal: async (hash: string) => Buffer.from(hash),
+    inspectOriginal: async (hash: string) => ({ contentHash: hash, size: hash.length, sample: Buffer.from(hash), encrypted: false }),
+    saveCache: vi.fn().mockResolvedValue({}),
+  },
 }));
 vi.mock('../../db', () => ({
   setPageProcessing: async (id: string) => void statuses.set(id, ['processing']),
@@ -22,7 +26,6 @@ vi.mock('../../db', () => ({
 vi.mock('../../services/takedown-guard', () => ({ deleteOriginalUnlessHeld: vi.fn() }));
 vi.mock('../../services/processing-pipeline', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../services/processing-pipeline')>()),
-  verifyContentHash: () => true,
   isAllowedContentType: () => true,
   detectContentType: async () => ({ label: 'x', mimeType: detected.mimeType, score: 1, source: 'magika' }),
 }));

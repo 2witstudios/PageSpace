@@ -3,9 +3,10 @@ import sharp from 'sharp';
 import { describe, it, expect, vi } from 'vitest';
 import { FileTimeLimitError } from '../file-child';
 import { IMAGE_TIME_LIMIT_MS, renderImageInChild } from '../image-renderer';
+import { documentLine } from '../document-line';
 import { OCR_TIME_LIMIT_MS, readImageTextInChild } from '../ocr-reader';
 import { PDF_TIME_LIMIT_MS } from '../pdf-reader';
-import { WORD_TIME_LIMIT_MS, readWordDocument, readWordInChild } from '../word-reader';
+import { WORD_TIME_LIMIT_MS, readWordInChild } from '../word-reader';
 import { CONVERSION_TIME_LIMIT_MS, CONVERSION_WAIT_MS } from '../word-renderer';
 import { buildDocx } from './build-docx';
 
@@ -75,6 +76,20 @@ describe.each([
     expect(ticks).toBeGreaterThan(5);
   }, 30_000);
 
+  it('says so when the file takes more memory than it may have', async () => {
+    const { FileMemoryLimitError, runFileChild } = await import('../file-child');
+    const childPath = path.join(__dirname, 'fixtures/broken-file-child.mjs');
+    const run = runFileChild({ file: 'PDF', verb: 'read', childPath, args: [], bytes: Buffer.from('takes all memory'), timeLimitMs: 25_000, onValue: () => undefined });
+    await expect(run).rejects.toBeInstanceOf(FileMemoryLimitError);
+  }, 30_000);
+
+  it('is not held against the file when the machine runs out of memory: another job may be why', async () => {
+    const { isTooLargeToExtract } = await import('../extraction-limits');
+    const error = await run('is killed').then(() => null, (e: unknown) => e);
+    expect(String(error)).toContain(`The ${file} reader stopped unexpectedly (SIGKILL)`);
+    expect(isTooLargeToExtract(error)).toBe(false);
+  }, 30_000);
+
   it('is reported when its process dies', async () => {
     await expect(run('crashes')).rejects.toThrow(`The ${file} reader stopped unexpectedly (exit code 7)`);
   }, 30_000);
@@ -118,10 +133,10 @@ describe('a file nobody waits for any more', () => {
   }, 30_000);
 });
 
-describe('readWordDocument', () => {
+describe('a document in line', () => {
   it('lets the next document through after one that never returns', async () => {
-    const stuck = readWordDocument(Buffer.from('never returns'), BROKEN);
-    const next = readWordDocument(buildDocx(['The next one']));
+    const stuck = documentLine.run(() => readWordInChild(Buffer.from('never returns'), BROKEN));
+    const next = documentLine.run(() => readWordInChild(buildDocx(['The next one'])));
 
     await expect(stuck).rejects.toBeInstanceOf(FileTimeLimitError);
     expect((await next).text.trim()).toBe('The next one');

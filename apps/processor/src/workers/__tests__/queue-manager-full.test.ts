@@ -32,6 +32,8 @@ vi.mock('../../db', () => ({
   setPageProcessing: vi.fn().mockResolvedValue(undefined),
   setPageCompleted: vi.fn().mockResolvedValue(undefined),
   setPageFailed: vi.fn().mockResolvedValue(undefined),
+  setPageTooLargeToExtract: vi.fn().mockResolvedValue(undefined),
+  setPageVideoProcessed: vi.fn().mockResolvedValue(undefined),
   setPageVisual: vi.fn().mockResolvedValue(undefined),
   getPoolForWorker: vi.fn(),
 }));
@@ -59,6 +61,7 @@ vi.mock('../text-extractor', () => ({
 
 vi.mock('../image-processor', () => ({
   processImage: vi.fn().mockResolvedValue({ success: true, cached: false, url: '/cache/hash/preset' }),
+  requireReadableImage: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../ocr-processor', () => ({
@@ -78,12 +81,15 @@ vi.mock('../../api/s3-pull-adapter', () => ({
   processPdfPage: mockProcessPdfPage,
 }));
 
+import { OriginalTooLargeError } from '../../cache/content-store';
+import { extractionLimitFor } from '../../services/extraction-limits';
 import { FileTimeLimitError } from '../../services/file-child';
 import { QueueManager, mapJobState } from '../queue-manager';
-import { setPageProcessing, setPageCompleted, setPageFailed, setPageVisual } from '../../db';
+import { setPageProcessing, setPageCompleted, setPageFailed, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../../db';
 import { needsTextExtraction, extractText } from '../text-extractor';
-import { processImage } from '../image-processor';
+import { processImage, requireReadableImage } from '../image-processor';
 import { processOCR } from '../ocr-processor';
+import { processVideo } from '../video-processor';
 
 const VALID_HASH = 'a'.repeat(64);
 
@@ -567,10 +573,37 @@ describe('QueueManager', () => {
       };
 
       const result = await ingestWorker([job]);
-      expect(mockProcessPdfPage).toHaveBeenCalledWith('page-1', VALID_HASH, bytes);
+      expect(mockProcessPdfPage).toHaveBeenCalledWith('page-1', VALID_HASH, expect.any(Function));
+      expect(await mockProcessPdfPage.mock.calls[0][2]()).toBe(bytes);
+      expect(mockFetchObjectFromS3).toHaveBeenCalledWith(VALID_HASH, extractionLimitFor('application/pdf'));
       expect(extractText).not.toHaveBeenCalled();
       expect(setPageVisual).not.toHaveBeenCalled();
       expect(result).toEqual({ success: true, status: 'visual' });
+    });
+
+    it('settles a file over the size limit without failing or retrying it', async () => {
+      mockProcessPdfPage.mockRejectedValue(new OriginalTooLargeError(200, 100));
+      const qm = new QueueManager();
+      await qm.initialize();
+
+      const result = await mockBossWork.mock.calls[0][1]([
+        { id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf' } },
+      ]);
+
+      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: 200, limitBytes: 100 }));
+      expect(setPageFailed).not.toHaveBeenCalled();
+      expect(result).toEqual({ success: true, status: 'visual' });
+    });
+
+    it('records what a video gave, and tries again for the thumbnail when there is none', async () => {
+      vi.mocked(processVideo).mockResolvedValueOnce({ success: true, duration: 10 });
+      const qm = new QueueManager();
+      await qm.initialize();
+
+      const video = mockBossWork.mock.calls[3][1]([{ id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'video/mp4' } }]);
+
+      await expect(video).rejects.toThrow('No thumbnail');
+      expect(setPageVideoProcessed).toHaveBeenCalledWith('page-1', expect.objectContaining({ duration: 10 }));
     });
 
     it('does not retry a PDF that ran out of time, which would hold up the line again', async () => {
@@ -655,6 +688,20 @@ describe('QueueManager', () => {
 
       await expect(ingestWorker([job])).rejects.toThrow('DB error');
       expect(setPageFailed).toHaveBeenCalledWith('page-1', 'DB error');
+    });
+
+    it('says an image is too large instead of queueing work that cannot say it', async () => {
+      (setPageProcessing as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
+      vi.mocked(requireReadableImage).mockRejectedValueOnce(new OriginalTooLargeError(200, 100));
+      const qm = new QueueManager();
+      await qm.initialize();
+      mockBossSend.mockClear();
+
+      await ingestWorker([{ id: 'job-1', data: { contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'image/jpeg', originalName: 'photo.jpg' } }]);
+
+      expect(setPageTooLargeToExtract).toHaveBeenCalledWith('page-1', expect.objectContaining({ sizeBytes: 200, limitBytes: 100 }));
+      expect(setPageVisual).not.toHaveBeenCalled();
+      expect(mockBossSend).not.toHaveBeenCalled();
     });
 
     it.each(['image/jpeg', 'video/mp4'])('does not call a %s page visual when its follow-up job cannot be queued', async (mimeType) => {

@@ -1,7 +1,9 @@
 import { Router } from 'express';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import type { Router as ExpressRouter } from 'express';
 import { contentStore } from '../server';
-import { InvalidContentHashError, isValidContentHash, isValidPreset } from '../cache/content-store';
+import { InvalidContentHashError, isValidContentHash, isValidPreset, type OpenedOriginal } from '../cache/content-store';
 import { authorizeFileAccess, assertFileAccess, type AuthorizationDecision } from '../services/authorization';
 import { db } from '@pagespace/db/db';
 import { eq } from '@pagespace/db/operators';
@@ -91,6 +93,7 @@ router.get('/:contentHash/metadata', rateLimitRead, async (req, res) => {
 // Serve original files (must come before generic preset route)
 // codeql[js/missing-rate-limiting] Rate limiting is applied via rateLimitRead middleware
 router.get('/:contentHash/original', rateLimitRead, async (req, res) => {
+  let original: OpenedOriginal | null = null;
   try {
     const { contentHash } = req.params as { contentHash: string };
     const auth = req.auth;
@@ -113,22 +116,17 @@ router.get('/:contentHash/original', rateLimitRead, async (req, res) => {
       return res.status(403).json({ error: 'Access denied for requested file' });
     }
 
-    const buffer = await contentStore.getOriginal(contentHash);
+    original = await contentStore.openOriginal(contentHash);
 
-    if (!buffer) {
+    if (!original) {
       return res.status(404).json({ error: 'Original file not found' });
     }
 
     let originalName = 'file';
-    let contentLength = buffer.length;
 
     const fileRecord = await db.query.files.findFirst({
       where: eq(files.id, contentHash),
     });
-
-    if (typeof fileRecord?.sizeBytes === 'number') {
-      contentLength = fileRecord.sizeBytes;
-    }
 
     let storedMime = '';
     if (typeof fileRecord?.mimeType === 'string') {
@@ -162,7 +160,7 @@ router.get('/:contentHash/original', rateLimitRead, async (req, res) => {
 
     res.set({
       'Content-Type': contentType,
-      'Content-Length': contentLength.toString(),
+      'Content-Length': original.size.toString(),
       'Cache-Control': 'public, max-age=31536000, immutable',
       'ETag': `"${contentHash}-original"`,
       'X-Content-Hash': contentHash,
@@ -188,9 +186,32 @@ router.get('/:contentHash/original', rateLimitRead, async (req, res) => {
       });
     }
 
-    res.send(buffer);
+    // The reader already has this file: its ETag names the content.
+    if (req.fresh) {
+      await original.close();
+      res.removeHeader('Content-Type');
+      res.removeHeader('Content-Length');
+      return res.status(304).end();
+    }
+    if (req.method === 'HEAD') {
+      await original.close();
+      return res.end();
+    }
+    await pipeline(Readable.from(original.stream), res);
 
   } catch (error) {
+    if (res.headersSent) {
+      // Part of the file is already out. pipeline has cut the connection, so the
+      // reader sees a download that broke off, not a complete file.
+      if (!res.destroyed) res.destroy();
+      if ((error as NodeJS.ErrnoException)?.code !== 'ERR_STREAM_PREMATURE_CLOSE') {
+        console.error('Serve original stopped part way:', error);
+      }
+      return;
+    }
+    await original?.close().catch(() => {});
+    for (const name of res.getHeaderNames()) res.removeHeader(name);
+
     if (error instanceof InvalidContentHashError) {
       return res.status(400).json({ error: 'Invalid content hash' });
     }

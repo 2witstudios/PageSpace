@@ -1,16 +1,27 @@
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import type { TextExtractJobData, TextExtractResult } from '../types';
-import { readWordDocument } from '../services/word-reader';
+import { readWordInChild } from '../services/word-reader';
+import { documentLine, inLineIfLarge } from '../services/document-line';
+import { extractionLimitFor } from '../services/extraction-limits';
 import { cleanExtractedText, shouldPersistExtractedText } from './extracted-text-policy';
 
+/** Word documents in turn, text and JSON files when they are large (document-line). */
 export async function extractText(data: TextExtractJobData): Promise<TextExtractResult> {
+  if (isWord(data.mimeType)) return documentLine.run(() => extract(data));
+  return inLineIfLarge((await contentStore.headOriginalSize(data.contentHash)) ?? 0, () => extract(data));
+}
+
+const isWord = (mimeType: string): boolean =>
+  mimeType === 'application/msword' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+async function extract(data: TextExtractJobData): Promise<TextExtractResult> {
   const { contentHash, mimeType } = data;
 
   loggers.processor.info('Text extraction started', { contentHash, mimeType });
 
   // Get original file
-  const fileBuffer = await contentStore.getOriginal(contentHash);
+  const fileBuffer = await contentStore.getOriginal(contentHash, extractionLimitFor(mimeType));
   if (!fileBuffer) {
     throw new Error(`Original file not found: ${contentHash}`);
   }
@@ -89,7 +100,7 @@ export async function extractText(data: TextExtractJobData): Promise<TextExtract
 }
 
 async function extractDocxText(buffer: Buffer): Promise<string> {
-  const { text, warningCount } = await readWordDocument(buffer);
+  const { text, warningCount } = await readWordInChild(buffer);
 
   if (warningCount > 0) {
     loggers.processor.warn('DOCX extraction warnings', { messageCount: warningCount });

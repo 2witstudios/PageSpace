@@ -4,16 +4,16 @@ import { contentStore } from '../server';
 import { isValidContentHash } from '../cache/content-store';
 import { rateLimitUpload } from '../middleware/rate-limit';
 import { verifyContentHash } from '../services/processing-pipeline';
-import { MAX_VERIFY_BYTES } from './verify-core';
 import { isHashBlocked } from '@pagespace/lib/content-safety/blocklist';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 
 /**
- * Largest original this endpoint accepts: the largest file any drive may hold,
- * the same ceiling the verify endpoint uses. The web caller has already applied
- * the destination drive's own tier limit; this is the backstop on the body.
+ * Largest original this endpoint accepts. The body is held in memory, here and
+ * in the web server that made it, so this does not follow the plans' file
+ * limits. The web caller has already applied the destination drive's own tier
+ * limit; this is the backstop on the body.
  */
-export const MAX_STORE_ORIGINAL_BYTES = MAX_VERIFY_BYTES;
+export const MAX_STORE_ORIGINAL_BYTES = 1024 * 1024 * 1024;
 
 const router: ExpressRouter = Router();
 

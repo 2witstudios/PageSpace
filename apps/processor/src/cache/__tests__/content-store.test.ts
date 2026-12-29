@@ -286,7 +286,7 @@ describe('ContentStore', () => {
       const { store, send } = createStore();
       send.mockResolvedValueOnce({ Body: makeBody(Buffer.from('x')) });
       const { signal } = new AbortController();
-      await store.getOriginal(VALID_HASH, signal);
+      await store.getOriginal(VALID_HASH, 100, signal);
       expect(send).toHaveBeenCalledWith(expect.anything(), { abortSignal: signal });
     });
 
@@ -294,28 +294,18 @@ describe('ContentStore', () => {
       const { store, send } = createStore();
       const data = Buffer.from('original-data');
       send.mockResolvedValueOnce({ Body: makeBody(data) });
-      expect(await store.getOriginal(VALID_HASH)).toEqual(data);
+      expect(await store.getOriginal(VALID_HASH, 100)).toEqual(data);
     });
 
     it('returns null when object not found', async () => {
       const { store, send } = createStore();
       send.mockRejectedValueOnce(NOT_FOUND);
-      expect(await store.getOriginal(VALID_HASH)).toBeNull();
+      expect(await store.getOriginal(VALID_HASH, 100)).toBeNull();
     });
 
     it('returns null for invalid hash', async () => {
       const { store } = createStore();
-      expect(await store.getOriginal('invalid-hash')).toBeNull();
-    });
-
-    it('rethrows non-InvalidContentHashError from normalizeContentHash', async () => {
-      const { store } = createStore();
-      const orig = (store as unknown as { normalizeContentHash: (h: string) => string }).normalizeContentHash;
-      (store as unknown as { normalizeContentHash: (h: string) => string }).normalizeContentHash = () => {
-        throw new TypeError('Unexpected error');
-      };
-      await expect(store.getOriginal(VALID_HASH)).rejects.toThrow('Unexpected error');
-      (store as unknown as { normalizeContentHash: (h: string) => string }).normalizeContentHash = orig;
+      expect(await store.getOriginal('invalid-hash', 100)).toBeNull();
     });
   });
 

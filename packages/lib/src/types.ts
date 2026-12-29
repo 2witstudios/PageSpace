@@ -33,6 +33,8 @@ export interface ExtractionMetadata {
   scribeVersion?: string;
   languages?: string[];
   confidence?: number;
+  /** Set when the file was not read: it is over the processor's size limit for its kind. */
+  skippedReason?: 'too_large';
 }
 
 export interface ExtractionResult {

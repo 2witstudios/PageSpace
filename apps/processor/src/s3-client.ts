@@ -11,6 +11,9 @@ export function createS3Client(): S3Client {
         }
       : undefined,
     forcePathStyle: false,
+    // By default the SDK wraps a download whose checksum storage sent. Stopping such a download
+    // early destroys only the wrapper, and its connection stays taken. Files have their own hash.
+    responseChecksumValidation: 'WHEN_REQUIRED',
   });
 }
 

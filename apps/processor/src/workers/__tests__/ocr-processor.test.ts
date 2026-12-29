@@ -10,6 +10,7 @@ const mockSaveCache = vi.fn().mockResolvedValue({});
 
 vi.mock('../../server', () => ({
   contentStore: {
+    headOriginalSize: async () => 1,
     getOriginal: (...args: unknown[]) => mockGetOriginal(...args),
     getCache: (...args: unknown[]) => mockGetCache(...args),
     saveCache: (...args: unknown[]) => mockSaveCache(...args),
@@ -164,14 +165,10 @@ describe('processOCR', () => {
     delete process.env.ENABLE_EXTERNAL_OCR;
   }, 10000);
 
-  it('throws when performAIVisionOCR cannot find image on second getOriginal call', async () => {
+  it('throws when performAIVisionOCR cannot find the image', async () => {
     process.env.ENABLE_EXTERNAL_OCR = 'true';
 
-    // First getOriginal call returns the image so we pass the null check
-    // Second getOriginal call (inside performAIVisionOCR) returns null
-    mockGetOriginal
-      .mockResolvedValueOnce(Buffer.from('image-data'))
-      .mockResolvedValueOnce(null);
+    mockGetOriginal.mockResolvedValueOnce(null);
 
     await expect(
       processOCR({

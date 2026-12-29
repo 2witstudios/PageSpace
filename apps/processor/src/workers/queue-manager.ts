@@ -16,7 +16,9 @@ import type {
   TextExtractResult,
   IngestResult,
 } from '../types';
-import { setPageCompleted, setPageFailed, setPageProcessing, setPageVideoProcessed, setPageVisual } from '../db';
+import { setPageCompleted, setPageFailed, setPageProcessing, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../db';
+import { FILE_JOB_EXPIRES_SECONDS } from '../services/document-line';
+import { extractionLimitFor, isTooLargeToExtract } from '../services/extraction-limits';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { needsTextExtraction } from './text-extractor';
 import { toStorableError } from '../utils/storable-text';
@@ -43,13 +45,16 @@ export function mapJobState(state: string): ProcessingJob['status'] {
 
 /**
  * A throw is what makes pg-boss try again, and a file that ran out of time would
- * take as long again, holding up the ones behind it each time.
+ * take as long again, holding up the ones behind it each time. One that is too
+ * large stays too large.
  */
-async function withoutRetryAfterTimeLimit<T>(work: () => Promise<T>): Promise<T | { success: false; error: string }> {
+async function withoutPointlessRetry<T>(work: () => Promise<T>): Promise<T | { success: false; error: string }> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof FileTimeLimitError) return { success: false, error: error.message };
+    if (error instanceof FileTimeLimitError || isTooLargeToExtract(error)) {
+      return { success: false, error: error.message };
+    }
     throw error;
   }
 }
@@ -137,7 +142,7 @@ export class QueueManager {
     if (!this.boss) throw new Error('Queue manager not initialized');
 
     // Import worker functions
-    const { processImage } = await import('./image-processor');
+    const { processImage, requireReadableImage } = await import('./image-processor');
     const { extractText } = await import('./text-extractor');
     const { processOCR } = await import('./ocr-processor');
     const { processVideo } = await import('./video-processor');
@@ -169,6 +174,8 @@ export class QueueManager {
 
           // Images → queue optimizations and mark visual
           if (mimeType && mimeType.startsWith('image/')) {
+            // The page is settled before the jobs below run, so they could not say this.
+            await requireReadableImage(contentHash);
             // Kick off optimizations asynchronously
             await this.addJob('image-optimize', { contentHash, preset: 'ai-chat', fileId });
             await this.addJob('image-optimize', { contentHash, preset: 'thumbnail', fileId });
@@ -185,8 +192,9 @@ export class QueueManager {
           // PDFs → the same handler uploads use, so a reprocessed scan is
           // marked visual and gets page images rather than an empty text body.
           if (mimeType === 'application/pdf') {
-            const bytes = await fetchObjectFromS3(contentHash);
-            const status = await processPdfPage(fileId, contentHash, bytes);
+            const status = await processPdfPage(fileId, contentHash, () =>
+              fetchObjectFromS3(contentHash, extractionLimitFor(mimeType)),
+            );
             if (status === 'visual' && process.env.ENABLE_OCR === 'true') {
               await this.addJob('ocr-process', { contentHash, fileId });
             }
@@ -224,6 +232,10 @@ export class QueueManager {
           return { success: true, status: 'visual' } satisfies IngestResult;
 
         } catch (error) {
+          if (isTooLargeToExtract(error) && fileId) {
+            await setPageTooLargeToExtract(fileId, 'sizeBytes' in error ? error : {});
+            return { success: true, status: 'visual' } satisfies IngestResult;
+          }
           console.error(`ingest-file job failed for page ${fileId}:`, error);
           if (fileId) {
             await setPageFailed(fileId, error instanceof Error ? error.message : 'Unknown error');
@@ -241,7 +253,7 @@ export class QueueManager {
     await this.boss.work('image-optimize',
       async ([job]) => {
         console.log(`Processing image job: ${job.id}`);
-        return await withoutRetryAfterTimeLimit(() => processImage(job.data as ImageOptimizeJobData));
+        return await withoutPointlessRetry(() => processImage(job.data as ImageOptimizeJobData));
       }
     );
 
@@ -249,7 +261,7 @@ export class QueueManager {
     await this.boss.work('ocr-process',
       async ([job]) => {
         console.log(`Processing OCR job: ${job.id}`);
-        return await withoutRetryAfterTimeLimit(() => processOCR(job.data as OCRJobData));
+        return await withoutPointlessRetry(() => processOCR(job.data as OCRJobData));
       }
     );
 
@@ -267,6 +279,8 @@ export class QueueManager {
             thumbnailKey: result.thumbnailKey,
           });
         }
+        // Storage may have been unreachable for a moment. The page is not waiting for this.
+        if (result.success && !result.thumbnailKey) throw new Error('No thumbnail could be made of the video');
         return result;
       }
     );
@@ -457,7 +471,7 @@ export class QueueManager {
         // An erasure waits for the web app's ten-minutely job to clear its published sites, so the retries (hours,
         // with backoff) have to outlast several of its runs.
         ? { retryLimit: 10, retryDelay: 60, retryBackoff: true }
-        : { retryLimit: 3, retryDelay: 5 };
+        : { retryLimit: 3, retryDelay: 5, expireInSeconds: FILE_JOB_EXPIRES_SECONDS };
 
     // Caller options win over the per-queue defaults (a caller that passes
     // retryLimit/singletonKey knows something this table doesn't).

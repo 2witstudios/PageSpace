@@ -210,6 +210,7 @@ describe('POST /api/files/[id]/convert-to-document conversion', () => {
   });
 
   it.each([
+    [413, 'Word documents over 50 MB can\'t be converted.'],
     [503, 'The server is busy with other files.'],
     [504, 'This Word document took longer than 30 seconds to convert.'],
   ])('passes on the reason in a %i, and creates no page', async (status, error) => {
