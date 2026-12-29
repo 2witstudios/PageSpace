@@ -233,12 +233,12 @@ test.describe.serial('Large uploads', () => {
     const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
     await context.addCookies([{ name: 'session', value: token, url: url.origin }, consentCookie(url)]);
     const page = await context.newPage();
-    await page.goto(imagoPath(drive.id, 'files'));
+    await page.goto(imagoPath(drive.id, 'files/browse'));
     await hydrated(page);
     return { page, context, userId: user.id, driveId: drive.id };
   }
 
-  const pick = (page: Page) => page.getByLabel('Upload files').first().setInputFiles(file);
+  const pick = (page: Page) => page.locator('input[type=file][aria-label="Upload files"]').first().setInputFiles(file);
   const partOf = (url: string) => Number(new URL(url).searchParams.get('partNumber'));
 
   /** The page the upload became, and the bytes anyone who opens it gets. */
