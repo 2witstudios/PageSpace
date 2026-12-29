@@ -242,6 +242,9 @@
 # Dark until APP_HOSTING_ENABLED=true, when it reports `disabled` and reads nothing.
 */5 * * * * flock -n /run/reap-idle-apps.lock cron-curl GET __WEB_URL__/api/cron/reap-idle-apps >> /var/log/cron/reap-idle-apps.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/reap-idle-apps.log
 
+# Hosting cleanup - Hourly at :20
+20 * * * * flock -n /run/reclaim-app-hosting-stripe.lock cron-curl GET __WEB_URL__/api/cron/reclaim-app-hosting-stripe >> /var/log/cron/reclaim-app-hosting-stripe.log 2>&1 || echo "$(date -u) tick skipped (lock held) or request failed" >> /var/log/cron/reclaim-app-hosting-stripe.log
+
 # Compute usage reconcile - Daily at 00:40 UTC
 # Sets the compute usage the Sprites platform recorded for the previous UTC day beside
 # the usage we recorded for it. Forty minutes in, because the platform publishes usage

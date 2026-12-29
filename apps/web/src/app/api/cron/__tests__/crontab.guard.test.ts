@@ -15,7 +15,6 @@ const DOCKER_CRON = resolve(__dirname, '../../../../../../../docker/cron');
 
 /** Routes the crontab leaves out on purpose. Remove a route from here when it is scheduled. */
 const NOT_SCHEDULED: Record<string, string> = {
-  'reclaim-app-hosting-stripe': 'Gets its own change.',
   'reconcile-ai-cost': 'Not scheduled on purpose.',
 };
 
