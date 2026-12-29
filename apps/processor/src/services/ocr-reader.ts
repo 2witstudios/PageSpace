@@ -2,9 +2,8 @@ import { fileChildPath, valueFromFileChild, type FileChildOverrides } from './fi
 
 /**
  * Longest OCR may work on one image. A page dense with small text (16
- * megapixels) took a laptop 104 seconds, so OCR gets as long as its job can
- * give: nothing waits inside the job, and 5 of the 15 minutes pg-boss allows are
- * left for fetching the file and saving the text.
+ * megapixels) took a laptop 104 seconds. Other large files may wait for it, see
+ * documentLine.
  */
 export const OCR_TIME_LIMIT_MS = 10 * 60 * 1000;
 

@@ -20,6 +20,7 @@ const mockGetCache = vi.fn();
 
 vi.mock('../../server', () => ({
   contentStore: {
+    headOriginalSize: async () => 1,
     cacheExists: (...args: unknown[]) => mockCacheExists(...args),
     getCacheUrl: (...args: unknown[]) => mockGetCacheUrl(...args),
     getOriginal: (...args: unknown[]) => mockGetOriginal(...args),

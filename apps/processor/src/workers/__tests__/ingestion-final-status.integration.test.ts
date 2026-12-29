@@ -35,7 +35,7 @@ vi.mock('../../services/video-reader', () => ({
 
 import { OriginalTooLargeError } from '../../cache/content-store';
 import { runPullPipeline } from '../../api/s3-pull-adapter';
-import { getPoolForWorker, setPageFailed, setPageVideoProcessed } from '../../db';
+import { getPoolForWorker, setPageFailed, setPageTooLargeToExtract, setPageVideoProcessed, setPageVisual } from '../../db';
 import { toStorableError } from '../../utils/storable-text';
 import { runStuckPageReconciler } from '../stuck-page-reconciler-worker';
 
@@ -214,6 +214,28 @@ describe.skipIf(!url)('ingestion final status', () => {
         processingStatus: 'pending',
         extractionMetadata: { duration: 10 },
       });
+    });
+
+    it('keeps the thumbnail an earlier attempt made when this one made none', async () => {
+      const pageId = await insertFilePage('video/mp4', 'visual');
+      await setPageVideoProcessed(pageId, { duration: 9, thumbnailKey: 'cache/x/thumbnail.webp' });
+
+      await setPageVideoProcessed(pageId, { duration: 10, thumbnailKey: undefined });
+
+      expect((await readPage(pageId)).extractionMetadata).toEqual({ duration: 10, thumbnailKey: 'cache/x/thumbnail.webp' });
+    });
+  });
+
+  describe('setPageVisual (real Postgres)', () => {
+    it('takes back "too large" when a later attempt worked, and nothing else', async () => {
+      const pageId = await insertFilePage('image/png', 'processing');
+      await setPageTooLargeToExtract(pageId, { sizeBytes: 5 });
+      await setPageVisual(pageId);
+      expect(await readPage(pageId)).toMatchObject({ processingStatus: 'visual', extractionMetadata: null });
+
+      await setPageVideoProcessed(pageId, { duration: 10 });
+      await setPageVisual(pageId);
+      expect((await readPage(pageId)).extractionMetadata).toEqual({ duration: 10 });
     });
   });
 

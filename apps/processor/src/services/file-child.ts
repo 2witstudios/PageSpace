@@ -23,7 +23,7 @@ export class FileTimeLimitError extends Error {
   }
 }
 
-/** Reading the file took more memory than one file may have. Trying again would end the same. */
+/** Reading the file took more memory than one file may have, by itself. Trying again would end the same. */
 export class FileMemoryLimitError extends Error {
   constructor(file: FileKind, verb: FileVerb) {
     super(`This ${file} needs more memory to ${verb} than is available. The file itself is kept.`);
@@ -39,8 +39,12 @@ export class FileMemoryLimitError extends Error {
  */
 const CHILD_HEAP_MB = 512;
 
-/** How a process ends when V8 cannot get more memory, or the kernel takes it back. */
-const OUT_OF_MEMORY_SIGNALS: ReadonlySet<string | null> = new Set(['SIGABRT', 'SIGKILL']);
+/**
+ * How a process ends when V8 reaches CHILD_HEAP_MB. SIGKILL is not the same: the
+ * kernel sends it when the whole machine is out of memory, which may be the
+ * doing of another job, so the file can be fine when it is tried again.
+ */
+const HEAP_LIMIT_SIGNAL = 'SIGABRT';
 
 export interface FileChildRun<Value> {
   file: FileKind;
@@ -125,7 +129,7 @@ export function runFileChild<Value>(run: FileChildRun<Value>): Promise<void> {
     child.on('error', settle);
     // It waits to be ended, so leaving by itself is always a crash.
     child.on('exit', (code, signal) => {
-      if (OUT_OF_MEMORY_SIGNALS.has(signal)) return settle(new FileMemoryLimitError(file, verb));
+      if (signal === HEAP_LIMIT_SIGNAL) return settle(new FileMemoryLimitError(file, verb));
       settle(new Error(`The ${file} reader stopped unexpectedly (${signal ?? `exit code ${code}`})`));
     });
     // The child can be gone before it has read everything; 'exit' reports that.

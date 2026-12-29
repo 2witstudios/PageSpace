@@ -9,6 +9,7 @@ const mockSaveCache = vi.fn().mockResolvedValue({ contentHash: 'a'.repeat(64), p
 
 vi.mock('../../server', () => ({
   contentStore: {
+    headOriginalSize: async () => 1,
     getOriginal: (...args: unknown[]) => mockGetOriginal(...args),
     saveCache: (...args: unknown[]) => mockSaveCache(...args),
   },

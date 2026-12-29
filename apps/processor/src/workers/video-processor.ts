@@ -1,6 +1,7 @@
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import { detectContentType } from '../services/processing-pipeline';
+import { documentLine } from '../services/document-line';
 import { readStoredVideo } from '../services/video-reader';
 import type { VideoProcessJobData, VideoProcessResult } from '../types';
 
@@ -22,7 +23,7 @@ export async function processVideo(data: VideoProcessJobData): Promise<VideoProc
     return { success: false, error: `Not a video: ${detected.label}` };
   }
 
-  const reading = await readStoredVideo(contentHash, stored.encrypted);
+  const reading = await documentLine.run(() => readStoredVideo(contentHash, stored.encrypted));
   if (Object.keys(reading).length === 0) return { success: false, error: 'The video could not be read' };
   loggers.processor.info('Video processing succeeded', { contentHash, fileId, ...reading });
   return { success: true, ...reading };

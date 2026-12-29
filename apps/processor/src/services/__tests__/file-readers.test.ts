@@ -82,6 +82,13 @@ describe.each([
     await expect(run).rejects.toBeInstanceOf(FileMemoryLimitError);
   }, 30_000);
 
+  it('is not held against the file when the machine runs out of memory: another job may be why', async () => {
+    const { isTooLargeToExtract } = await import('../extraction-limits');
+    const error = await run('is killed').then(() => null, (e: unknown) => e);
+    expect(String(error)).toContain(`The ${file} reader stopped unexpectedly (SIGKILL)`);
+    expect(isTooLargeToExtract(error)).toBe(false);
+  }, 30_000);
+
   it('is reported when its process dies', async () => {
     await expect(run('crashes')).rejects.toThrow(`The ${file} reader stopped unexpectedly (exit code 7)`);
   }, 30_000);

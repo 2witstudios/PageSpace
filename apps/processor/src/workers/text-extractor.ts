@@ -2,10 +2,20 @@ import { loggers } from '@pagespace/lib/logging/logger-config';
 import { contentStore } from '../server';
 import type { TextExtractJobData, TextExtractResult } from '../types';
 import { readWordDocument } from '../services/word-reader';
+import { inLineIfLarge } from '../services/document-line';
 import { extractionLimitFor } from '../services/extraction-limits';
 import { cleanExtractedText, shouldPersistExtractedText } from './extracted-text-policy';
 
+/** Text and JSON files in turn when they are large. A Word document takes its turn while it is read (word-reader). */
 export async function extractText(data: TextExtractJobData): Promise<TextExtractResult> {
+  if (isWord(data.mimeType)) return extract(data);
+  return inLineIfLarge((await contentStore.headOriginalSize(data.contentHash)) ?? 0, () => extract(data));
+}
+
+const isWord = (mimeType: string): boolean =>
+  mimeType === 'application/msword' || mimeType === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+
+async function extract(data: TextExtractJobData): Promise<TextExtractResult> {
   const { contentHash, mimeType } = data;
 
   loggers.processor.info('Text extraction started', { contentHash, mimeType });
