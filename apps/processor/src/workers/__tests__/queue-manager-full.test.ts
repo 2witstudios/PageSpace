@@ -33,6 +33,7 @@ vi.mock('../../db', () => ({
   setPageCompleted: vi.fn().mockResolvedValue(undefined),
   setPageFailed: vi.fn().mockResolvedValue(undefined),
   setPageTooLargeToExtract: vi.fn().mockResolvedValue(undefined),
+  setPageVideoProcessed: vi.fn().mockResolvedValue(undefined),
   setPageVisual: vi.fn().mockResolvedValue(undefined),
   getPoolForWorker: vi.fn(),
 }));
