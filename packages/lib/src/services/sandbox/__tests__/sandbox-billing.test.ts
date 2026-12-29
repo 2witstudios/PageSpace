@@ -27,7 +27,10 @@ vi.mock('../../../billing/credit-gate', () => ({
 
 const mockReleaseHold = vi.hoisted(() => vi.fn());
 const mockHoldWalletId = vi.hoisted(() => vi.fn());
-vi.mock('../../../billing/credit-consume', () => ({ releaseHold: mockReleaseHold, holdWalletId: mockHoldWalletId }));
+vi.mock('../../../billing/credit-consume', () => ({ releaseHold: mockReleaseHold, holdWalletId: mockHoldWalletId, personalHoldWalletId: vi.fn(async () => null) }));
+vi.mock('../../../billing/agent-billing-owner', () => ({
+  resolveOwnCreditsPayer: vi.fn(async (input: { userId: string; tier: string }) => ({ payerId: input.userId, tier: input.tier, viaAgentOwner: false })),
+}));
 // A personal charge settles on the person's personal root, named explicitly (P1-1).
 vi.mock('../../../billing/personal-wallet', () => ({ ensurePersonalRootWalletId: vi.fn(async (_db: unknown, userId: string) => `root-of-${userId}`) }));
 

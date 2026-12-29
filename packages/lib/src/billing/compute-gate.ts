@@ -5,8 +5,8 @@
  *
  * Hold-then-settle-once, as the AI paths do: `gateComputeCharge` reserves on the charge's
  * wallet BEFORE any work starts; the site settles with `AIMonitoring.trackUsage`, passing
- * `computeSettleWalletId(charge)` so the charge lands on the SAME wallet the hold named — the
- * org pool for an org charge (there is one per org), the person's personal root otherwise.
+ * `computeSettleWalletId(charge, holdId)` so the charge lands on the SAME wallet the hold named — the
+ * org pool for an org charge (there is one per org), the paying person's personal root otherwise.
  * An org charge whose pool is gone at settle does not settle at all: it never lands on the
  * recorded person's wallet.
  */
@@ -24,7 +24,7 @@ import {
 } from './credit-gate';
 import { resolveOwnCreditsPayer } from './agent-billing-owner';
 import { PERSONAL_SPEND } from './spend-target';
-import { holdWalletId, releaseHold } from './credit-consume';
+import { holdWalletId, personalHoldWalletId, releaseHold } from './credit-consume';
 import { lookupDriveBillingFacts, resolveEnvCharge } from './sandbox-payer';
 import { MACHINE_HOLD_ESTIMATE_CENTS } from './credit-pricing';
 import { ensurePersonalRootWalletId } from './personal-wallet';
@@ -91,13 +91,18 @@ export async function gateComputeCharge(charge: ComputeCharge, opts: ComputeGate
  * The wallet a compute charge settles against — ALWAYS named explicitly, so a hold left on a
  * different wallet (the payer changed mid-run) is refused at settle rather than winning
  * (review 5343636479 P1-1): the org pool for an org charge (null when the pool no longer
- * exists — the caller must NOT settle), the person's personal root for a personal charge.
+ * exists — the caller must NOT settle), a personal root for a personal charge: the one the hold
+ * taken for that person is on, and without one the root the gate would reserve on now (an agent
+ * whose owner pays spends the owner's credits, so it is the owner's).
  * Undefined only where billing is off: no wallet moves money there.
  */
-export async function computeSettleWalletId(charge: ComputeCharge): Promise<string | null | undefined> {
+export async function computeSettleWalletId(charge: ComputeCharge, holdId?: string): Promise<string | null | undefined> {
   if (!isBillingEnabled()) return undefined;
   if (charge.kind === 'org') return findOrgPoolWalletId(charge.orgId);
-  return ensurePersonalRootWalletId(db, charge.userId);
+  const held = holdId === undefined ? null : await personalHoldWalletId(holdId, charge.userId);
+  if (held !== null) return held;
+  const payer = await resolveOwnCreditsPayer({ userId: charge.userId, tier: 'free' });
+  return ensurePersonalRootWalletId(db, payer.payerId);
 }
 
 /**
@@ -109,7 +114,7 @@ export async function holdMatchesCharge(input: { holdId: string; charge: Compute
   if (!isBillingEnabled()) return true;
   const held = await holdWalletId(input.holdId);
   if (held === null) return true;
-  return held === (await computeSettleWalletId(input.charge));
+  return held === (await computeSettleWalletId(input.charge, input.holdId));
 }
 
 /**

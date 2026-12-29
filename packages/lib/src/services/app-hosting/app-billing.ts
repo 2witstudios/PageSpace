@@ -122,7 +122,7 @@ export const defaultAppBillingDeps: AppBillingDeps = {
   async trackUsage({ charge, holdId, activeSeconds, driveId, publishedAppId }) {
     // Settle on the wallet the hold named: the org pool for an org charge. A pool gone
     // since the hold settles nothing (the window stays open) — never onto the lead.
-    const walletId = await computeSettleWalletId(charge);
+    const walletId = await computeSettleWalletId(charge, holdId);
     if (walletId === null) return UNSETTLED_COMPUTE;
     // Returned, not awaited-and-discarded — the outcome IS the contract here.
     return AIMonitoring.trackUsage({

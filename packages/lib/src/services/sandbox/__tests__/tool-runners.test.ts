@@ -1771,12 +1771,13 @@ function makeBilling(over: Partial<SandboxRunDeps['billing']> = {}): {
  * the session/surface DIVERGE override this explicitly instead of ctx.
  */
 function makeBillingSession(
-  over: Partial<{ workspaceId: string; driveId: string | null; ownerId: string }> = {},
+  over: Partial<{ workspaceId: string; driveId: string | null; ownerId: string; ownComputer: boolean }> = {},
 ): NonNullable<SandboxRunDeps['resolveBillingSession']> {
   return async (ctx) => ({
     workspaceId: over.workspaceId ?? 'ws-1',
     driveId: over.driveId !== undefined ? over.driveId : (ctx.driveId ?? null),
     ownerId: over.ownerId ?? ctx.tenantId,
+    ...(over.ownComputer && { ownComputer: true }),
   });
 }
 
@@ -1860,6 +1861,18 @@ describe('runBashInSandbox — machine billing (Terminal Epic 3)', () => {
 
     expect(result).toMatchObject({ success: false, reason: 'provision_failed' });
     expect(errors[0][1]).toMatchObject({ cause: 'unclassified' });
+  });
+
+  it("on a person's own computer, holds and charges nothing for a command or a file, and still takes and returns the run's slot", async () => {
+    const billed = makeBilling({ gate: async () => ({ allowed: false, reason: 'out_of_credits' }) });
+    const { deps } = makeDeps({ billing: billed.billing, resolveBillingSession: makeBillingSession({ ownComputer: true }) });
+    const acquireSlot = vi.spyOn(deps.quota, 'acquireSlot');
+    const releaseSlot = vi.spyOn(deps.quota, 'releaseSlot');
+    expect(await runBashInSandbox({ command: 'echo hi', ctx: makeCtx(), deps })).toMatchObject({ success: true });
+    expect(await writeSandboxFile({ path: 'a.txt', content: 'x', ctx: makeCtx(), deps })).toMatchObject({ success: true });
+    expect({ charges: billed.resolveChargeCalls, usage: billed.trackUsageCalls, released: billed.releaseHoldCalls }).toEqual({ charges: [], usage: [], released: [] });
+    expect(acquireSlot).toHaveBeenCalledTimes(2);
+    expect(releaseSlot).toHaveBeenCalledTimes(2);
   });
 
   it('places a hold BEFORE the machine is acquired, keyed to the payer resolved from the SESSION', async () => {

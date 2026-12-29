@@ -419,7 +419,8 @@ export interface SandboxRunDeps {
    * set; never called otherwise.
    *
    * Three outcomes:
-   * - A session: gate against its payer as usual.
+   * - A session: gate against its payer as usual. `ownComputer` says it runs on a person's
+   *   own computer, where no machine of ours works: nothing is held or charged.
    * - `null` = the conversation will NEVER have a session on its own (a
    *   legacy pre-session thread, or one whose type never auto-provisions):
    *   nothing to gate against, so `withMachineBilling` falls through
@@ -437,7 +438,7 @@ export interface SandboxRunDeps {
    *   second pass, chatgpt-codex-connector).
    */
   resolveBillingSession?: (ctx: SandboxActorContext) => Promise<
-    | { workspaceId: string; driveId: string | null; ownerId: string }
+    | { workspaceId: string; driveId: string | null; ownerId: string; ownComputer?: boolean }
     /** `cause` is logged, never shown to the agent: what actually went wrong underneath `deny`. */
     | { deny: SandboxToolDenialReason; cause?: unknown }
     | null
@@ -1118,7 +1119,7 @@ export async function withMachineBilling<S>(
     });
     return fail(billingSession.deny);
   }
-  if (!billingSession) return run(cutOff);
+  if (!billingSession || billingSession.ownComputer) return run(cutOff);
 
   const charge = await billing.resolveCharge({
     driveId: billingSession.driveId,
@@ -1575,7 +1576,7 @@ async function runRelayedBash({
   let relayed: RelaySessionResult;
   let started: boolean;
   try {
-    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv() });
+    const exec = session.sandbox.openDuplexExec({ cmd: launch.cmd, args: launch.args, cwd, env: deps.buildEnv(), timeoutMs });
     relayed = await runRelaySession({ exec, declaredAccountIds: relay.accountIds, forward: relay.forward, timeoutMs, maxOutputBytes: SANDBOX_MAX_OUTPUT_BYTES });
     // A driver that cannot tell is judged by the guest, which speaks only once the script is under way.
     started = exec.started?.() ?? !relayed.relayNeverStarted;

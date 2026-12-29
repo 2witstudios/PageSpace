@@ -25,6 +25,7 @@ import {
   runSpawned,
   findSentinel,
 } from '../sprites';
+import { endingWhenCut } from '../ends-when-cut';
 import { SandboxProvisionError } from '../../sandbox-options';
 import { SANDBOX_EGRESS_ALLOWLIST } from '../../execution-policy';
 import { hashSandboxEgressPolicy, egressLockdownToken } from '../../egress-lockdown';
@@ -1260,6 +1261,37 @@ describe('ExecutableSandbox.runCommand', () => {
     // The COMMAND is SIGKILLed; the warm Sprite session is preserved.
     expect(command.killed).toContain('SIGKILL');
     expect(destroyed).toBe(false);
+  });
+
+  it('given a connection that opens after the time ran out, should kill again then, and still answer once', async () => {
+    let open = () => {};
+    const killed: string[] = [];
+    const quiet = { on: () => undefined };
+    const command = {
+      stdout: quiet, stderr: quiet,
+      on: (event: string, listener: () => void) => { if (event === 'spawn') open = listener; },
+      kill: (signal?: string) => void killed.push(signal ?? ''),
+    } as unknown as SpriteCommandLike;
+    await expect(runSpawned(command, 0, 5)).rejects.toBeInstanceOf(SandboxCommandTimeoutError);
+    expect(killed).toEqual(['SIGKILL']);
+    open();
+    expect(killed).toEqual(['SIGKILL', 'SIGKILL']);
+  });
+
+  it('should make a run with a time limit end with what it started, and leave one with a sentinel as it is', async () => {
+    const seen: string[][] = [];
+    const { sdk } = makeSdk({
+      getSprite: async () => fakeSprite({ spawn: (file, args = []) => { seen.push([file, ...args]); return fakeCommand({ exitCode: 0 }); } }),
+    });
+    const handle = await createSpritesSandboxClient({ sdk }).get({ sandboxId: 'k' });
+    const wrapped = endingWhenCut({ command: 'git', args: ['status'], timeoutMs: 1_500 });
+    await handle!.runCommand({ cmd: 'git', args: ['status'], timeoutMs: 1_500 });
+    await handle!.runCommand({ cmd: 'git', args: ['status'], cwd: '/w', timeoutMs: 1_500 });
+    await handle!.runCommand({ cmd: 'git', args: ['status'], timeoutMs: 1_500, stdoutSentinel: 'DONE' });
+    handle!.openDuplexExec!({ cmd: 'git', args: ['status'], timeoutMs: 1_500 });
+    expect([wrapped.args[3], ...wrapped.args.slice(5)]).toEqual(['7', 'git', 'status']);
+    const [file, args] = spawnWithSelfHealingCwd({ ...wrapped, cwd: '/w' });
+    expect(seen).toEqual([['sh', ...wrapped.args], [file, ...args], ['git', 'status'], ['sh', ...wrapped.args]]);
   });
 
   it.each([true, false])('given a time-out with the connection opened: %s, should say whether the command had started', async (opened) => {

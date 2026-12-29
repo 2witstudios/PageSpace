@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { describe, expect, it, vi } from 'vitest';
 import type { HttpRequestToolResult } from '../../to-http-request-tool-result';
-import { relayWindowMs, RELAY_MAX_REQUEST_FRAMES, RELAY_MAX_WINDOW_MS, runRelaySession, type DuplexExec } from '../run-relay-session';
+import { relayWindowMs, RELAY_EXIT_GRACE_MS, RELAY_MAX_REQUEST_FRAMES, RELAY_MAX_WINDOW_MS, runRelaySession, type DuplexExec } from '../run-relay-session';
 import type { RelayRequest } from '../decide-relay-request';
 
 class FakeExec implements DuplexExec {
@@ -51,7 +51,23 @@ describe('runRelaySession', () => {
     exec.frame({ t: 'err', d: b64('warn\n') });
     exec.frame({ t: 'exit', code: 2 });
     const actual = await running;
-    expect({ ...actual, killed: exec.killed }).toEqual({ outcome: 'exited', exitCode: 2, stdout: 'hello\n', stderr: 'warn\n', truncated: false, requests: [], relayNeverStarted: false, killed: true });
+    expect({ ...actual, killed: exec.killed }).toEqual({ outcome: 'exited', exitCode: 2, stdout: 'hello\n', stderr: 'warn\n', truncated: false, requests: [], relayNeverStarted: false, killed: false });
+  });
+
+  it('given a guest that says it finished and stays, should stop it a moment later', async () => {
+    vi.useFakeTimers();
+    try {
+      const exec = new FakeExec();
+      const running = runRelaySession({ exec, declaredAccountIds: ['a'], forward: vi.fn(), timeoutMs: 1_000, maxOutputBytes: 1_000 });
+      exec.frame({ t: 'exit', code: 0 });
+      await running;
+      vi.advanceTimersByTime(RELAY_EXIT_GRACE_MS - 1);
+      expect(exec.killed).toBe(false);
+      vi.advanceTimersByTime(1);
+      expect(exec.killed).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('given a request for a declared account, should forward exactly that request and write the http_request result back to the script', async () => {

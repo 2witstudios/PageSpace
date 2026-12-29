@@ -1,0 +1,1 @@
+- **A sandbox command that is stopped really ends.** When a command, git tool or script runs past its time limit or prints too much, what it started ends with it, including ordinary background programs. After a command that finishes normally, background programs keep running as before. Start a server in a command of its own.
