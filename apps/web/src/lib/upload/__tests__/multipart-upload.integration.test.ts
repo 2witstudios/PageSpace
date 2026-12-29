@@ -425,3 +425,12 @@ it('a DM attachment is linked to its conversation, with the type found in its by
   expect(await db.select().from(fileConversations).where(eq(fileConversations.fileId, hash))).toMatchObject([{ conversationId: conversation.id }]);
   expect(await usedBytes(owner)).toBe(SIZE);
 });
+
+it('without an upload key, starting is refused before anything is reserved', async () => {
+  vi.stubEnv('UPLOAD_SIGNING_ACCESS_KEY_ID', 'only-half-of-a-key');
+  await expect(startMultipartUpload({
+    request: new Request('http://localhost'), userId: owner, target: { type: 'drive', driveId, title: 'Film', parentId: null, position: null, afterNodeId: null },
+    scopedTokenId: null, filename: 'film.mp4', mimeType: 'video/mp4', fileSize: SIZE,
+  })).rejects.toThrow('Uploads are not configured');
+  expect(await db.select().from(pendingUploads).where(eq(pendingUploads.userId, owner))).toEqual([]);
+});

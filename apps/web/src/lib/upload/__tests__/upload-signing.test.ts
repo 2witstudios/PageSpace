@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { signPart } from '../multipart-storage';
 import { issuePresignedPutUrl } from '../s3-effects';
 import { resolveUploadSigningKey } from '../upload-signing';
 
@@ -34,7 +35,10 @@ describe('resolveUploadSigningKey', () => {
   });
 });
 
-describe('issuePresignedPutUrl', () => {
+describe.each([
+  ['issuePresignedPutUrl', () => issuePresignedPutUrl('uploads/staging/job-1', 'image/png', 10, 900)],
+  ['signPart', () => signPart({ key: 'uploads/staging/job-1', storageUploadId: 'upload-1', partNumber: 1, size: 10, ttlSeconds: 900 })],
+])('%s', (_name, sign) => {
   afterEach(() => vi.unstubAllEnvs());
   const storage = () => {
     vi.stubEnv('AWS_ENDPOINT_URL_S3', 'https://storage.example');
@@ -47,7 +51,7 @@ describe('issuePresignedPutUrl', () => {
   it('signs with the upload key, never the app key', async () => {
     storage();
     for (const [name, value] of Object.entries(KEY)) vi.stubEnv(name, value);
-    const url = new URL(await issuePresignedPutUrl('uploads/staging/job-1', 'image/png', 10, 900));
+    const url = new URL(await sign());
     expect(url.searchParams.get('X-Amz-Credential')).toMatch(/^signer\//);
     expect([...url.searchParams.keys()].filter((name) => /checksum/i.test(name))).toEqual([]);
   });
@@ -55,6 +59,6 @@ describe('issuePresignedPutUrl', () => {
   it('signs nothing in production without one', async () => {
     storage();
     for (const name of Object.keys(KEY)) vi.stubEnv(name, '');
-    await expect(issuePresignedPutUrl('uploads/staging/job-1', 'image/png', 10, 900)).rejects.toThrow('Uploads are not configured');
+    await expect((async () => sign())()).rejects.toThrow('Uploads are not configured');
   });
 });
