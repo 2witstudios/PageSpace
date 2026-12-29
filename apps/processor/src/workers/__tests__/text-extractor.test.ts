@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockReadWord = vi.hoisted(() => vi.fn());
-vi.mock('../../services/word-reader', () => ({ readWordDocument: mockReadWord }));
+vi.mock('../../services/word-reader', () => ({ readWordInChild: mockReadWord }));
 
 // Mock content store
 const mockGetOriginal = vi.fn();
@@ -15,6 +15,7 @@ vi.mock('../../server', () => ({
   },
 }));
 
+import { documentLine } from '../../services/document-line';
 import { extractText, needsTextExtraction } from '../text-extractor';
 
 const VALID_HASH = 'a'.repeat(64);
@@ -35,6 +36,24 @@ describe('extractText', () => {
     await expect(
       extractText({ contentHash: VALID_HASH, fileId: 'page-1', mimeType: 'application/pdf', originalName: 'test.pdf' })
     ).rejects.toThrow(`Original file not found: ${VALID_HASH}`);
+  });
+
+  it('does not load a Word document before its turn', async () => {
+    mockReadWord.mockResolvedValue({ text: 'words', warningCount: 0 });
+    let finish = () => {};
+    const ahead = documentLine.run(() => new Promise<void>((resolve) => { finish = resolve; }));
+    const word = extractText({
+      contentHash: VALID_HASH,
+      fileId: 'page-1',
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      originalName: 'a.docx',
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(mockGetOriginal).not.toHaveBeenCalled();
+
+    finish();
+    await ahead;
+    expect((await word).text).toBe('words');
   });
 
   it('extracts text from plain text file', async () => {

@@ -22,7 +22,7 @@ export const FILE_JOB_EXPIRES_SECONDS = 45 * 60;
 /** Up to this size, a file other than a document is cheap enough to work on beside one. */
 const BESIDE_A_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
-/** Do `work` on an image or text file, in turn when it is large. Load the file inside `work`, never before. */
+/** Do `work` on an image or text file, in turn when it is large. Load the file inside `work`, never before: one that waits then holds no memory. */
 export function inLineIfLarge<T>(sizeBytes: number, work: () => Promise<T>): Promise<T> {
   return sizeBytes > BESIDE_A_DOCUMENT_BYTES ? documentLine.run(work) : work();
 }

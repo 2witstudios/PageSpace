@@ -39,9 +39,9 @@ describe('processVideo', () => {
     expect(mocks.readStoredVideo).not.toHaveBeenCalled();
   });
 
-  it('is no success when nothing could be read, so what the page has stays', async () => {
+  it('throws, to be tried again, when nothing could be read', async () => {
     mocks.readStoredVideo.mockResolvedValue({});
-    expect(await processVideo(JOB)).toMatchObject({ success: false });
+    await expect(processVideo(JOB)).rejects.toThrow('could not be read');
   });
 
   it('throws, to be tried again, when storage fails or the file is not there', async () => {

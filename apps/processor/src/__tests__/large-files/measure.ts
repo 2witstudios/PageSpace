@@ -273,6 +273,12 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
     await sleep(250);
   }
   const seconds = (Date.now() - started) / 1000;
+  const unfinished = await db.query(
+    `SELECT name, state, output FROM pgboss.job
+      WHERE name IN ('image-optimize', 'video-process') AND data->>'fileId' = ANY($1) AND (state <> 'completed' OR output->>'success' = 'false')`,
+    [stored.map(({ page }) => page)],
+  );
+  if (unfinished.rows.length > 0) console.error(`${name}: follow-up jobs did not succeed`, unfinished.rows);
   await sleep(300);
   watching = false;
   clearInterval(memory);
@@ -289,7 +295,7 @@ async function measure(name: string, files: LargeFile[]): Promise<Row> {
     peak,
     kills,
     slowest,
-    ok: kills === 0 && results.every(({ status, note, file }) => status === file.expected && (file.note ?? /^/).test(note)),
+    ok: kills === 0 && unfinished.rows.length === 0 && results.every(({ status, note, file }) => status === file.expected && (file.note ?? /^/).test(note)),
   };
 }
 

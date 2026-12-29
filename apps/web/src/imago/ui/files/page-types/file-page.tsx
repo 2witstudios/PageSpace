@@ -13,7 +13,7 @@ import { DownloadFile, type PageTypeProps } from './shared';
 const FileView = dynamic(() => import('@/imago/retained-adapters/file-view'), { ssr: false });
 
 /** The subset of GET /api/pages/[pageId]/processing-status this strip reads. */
-type ProcessingStatus = { readonly status?: string | null; readonly metadata?: unknown };
+type ProcessingStatus = { readonly status?: string | null; readonly metadata?: unknown; readonly hasContent?: boolean };
 
 const fetchProcessingStatus = async (url: string): Promise<ProcessingStatus> => {
   const response = await fetchWithAuth(url, { headers: { Accept: 'application/json' } });
@@ -33,8 +33,10 @@ function ProcessingChip({ pageId }: { readonly pageId: string }) {
     revalidateOnFocus: false,
     refreshInterval: (latest) => (isSettled(latest?.status) ? 0 : POLL_MS),
   });
-  const status = data?.status;
-  if (status === 'visual' && wasTooLargeToExtract(data?.metadata)) {
+  const tooLarge = data?.status === 'visual' && wasTooLargeToExtract(data.metadata);
+  // Text extracted before the file became too large to process again is still there.
+  const status = tooLarge && data.hasContent ? 'completed' : data?.status;
+  if (tooLarge && !data.hasContent) {
     return (
       <span className="inline-flex h-6 items-center rounded-full bg-fill px-3 text-xs font-medium text-ink-muted">
         Too large to search

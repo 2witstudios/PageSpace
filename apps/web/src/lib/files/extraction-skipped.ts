@@ -11,6 +11,10 @@ export function wasTooLargeToExtract(extractionMetadata: unknown): boolean {
   );
 }
 
+/** Said with text that was extracted before the file became too large to process again. */
+export const EARLIER_TEXT_NOTE =
+  'This text was extracted earlier. The file is now over the size limit for processing, so the text may be incomplete.';
+
 /** Said to agents, which would otherwise be told to look at the file with a vision model. */
 export const TOO_LARGE_TO_EXTRACT_MESSAGE =
   'This file is too large for its text to be extracted, so its content cannot be read or searched here. It can still be opened and downloaded.';

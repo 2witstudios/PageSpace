@@ -3,9 +3,10 @@ import sharp from 'sharp';
 import { describe, it, expect, vi } from 'vitest';
 import { FileTimeLimitError } from '../file-child';
 import { IMAGE_TIME_LIMIT_MS, renderImageInChild } from '../image-renderer';
+import { documentLine } from '../document-line';
 import { OCR_TIME_LIMIT_MS, readImageTextInChild } from '../ocr-reader';
 import { PDF_TIME_LIMIT_MS } from '../pdf-reader';
-import { WORD_TIME_LIMIT_MS, readWordDocument, readWordInChild } from '../word-reader';
+import { WORD_TIME_LIMIT_MS, readWordInChild } from '../word-reader';
 import { CONVERSION_TIME_LIMIT_MS, CONVERSION_WAIT_MS } from '../word-renderer';
 import { buildDocx } from './build-docx';
 
@@ -132,10 +133,10 @@ describe('a file nobody waits for any more', () => {
   }, 30_000);
 });
 
-describe('readWordDocument', () => {
+describe('a document in line', () => {
   it('lets the next document through after one that never returns', async () => {
-    const stuck = readWordDocument(Buffer.from('never returns'), BROKEN);
-    const next = readWordDocument(buildDocx(['The next one']));
+    const stuck = documentLine.run(() => readWordInChild(Buffer.from('never returns'), BROKEN));
+    const next = documentLine.run(() => readWordInChild(buildDocx(['The next one'])));
 
     await expect(stuck).rejects.toBeInstanceOf(FileTimeLimitError);
     expect((await next).text.trim()).toBe('The next one');
