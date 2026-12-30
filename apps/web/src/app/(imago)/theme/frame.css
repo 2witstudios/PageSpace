@@ -358,6 +358,17 @@ canvas[data-orb-color='pink'] {
   -webkit-app-region: no-drag;
 }
 
+/* The shell also exempts every control on the page, and Chromium measures an exempt control
+   where it is laid out, ignoring the scroll box that clips it. Rows scrolled up out of a pane
+   would then sit, unseen, over the tab bar and stop it dragging the window. No pane is a drag
+   region, so its controls need no exemption. (Menus and dialogs are portalled out of the
+   panes and keep theirs.) `initial`, because Chromium does not accept `none` here. */
+[data-desktop-frame]
+  [data-columns]
+  :is(a, button, input, select, textarea, [role='button'], [role='listbox'], [role='tab'], [role='tab'] *) {
+  -webkit-app-region: initial;
+}
+
 /* A <details> summary used as a control: no disclosure triangle in any
    engine (WebKit draws its own marker). */
 @utility summary-plain {

@@ -115,7 +115,8 @@ export function renderTabBar(props: TabBarRenderProps): ReactNode {
       <button type="button" className={`${tabControlClass} ml-1`} aria-label="New tab" title="New tab" onClick={props.onNew}>
         {renderIcon({ name: 'plus', size: 14 })}
       </button>
-      <div className="flex-1" />
+      {/* Always some empty strip, so a window full of tabs can still be dragged. */}
+      <div className="min-w-tab-min flex-1" />
     </div>
   );
 }

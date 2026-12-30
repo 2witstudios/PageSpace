@@ -53,6 +53,18 @@ describe('renderShell() under the desktop app', () => {
   });
 });
 
+describe('renderShell() drag areas', () => {
+  test('the bezel above the sheet drags the window, in the desktop app only', () => {
+    const bezel = /<div class="[^"]*h-2[^"]*" data-desktop-drag=""/;
+    assert({
+      given: 'the shell rendered with and without the desktop frame',
+      should: 'add the draggable bezel only for the desktop app, and mark the columns the drag CSS resets',
+      actual: [bezel.test(shell(true)), bezel.test(shell(false)), shell(true).includes('data-columns=""')],
+      expected: [true, false, true],
+    });
+  });
+});
+
 describe('renderTabBar() drag region', () => {
   test('the tab strip is a drag region, and the Back, Forward and New tab controls stay clickable', () => {
     const html = renderToString(

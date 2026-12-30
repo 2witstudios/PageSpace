@@ -4,7 +4,7 @@ import { Pane } from '../pane/pane';
 import type { ViewportTier } from '../viewport/viewport-tier';
 import { phoneMainClass, phoneShellClass } from '../phone/phone-shell-class';
 import type { KeyboardFrameBox } from '../viewport/keyboard-frame';
-import { columnsRowClass, railClass, scrimClass, shellClass, stageSheetClass } from './shell-class';
+import { columnsRowClass, desktopBezelClass, railClass, scrimClass, shellClass, stageSheetClass } from './shell-class';
 import type { layoutFor } from './workspace-layout';
 
 export type ShellRenderProps = {
@@ -61,6 +61,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       data-desktop-frame={props.desktopFrame ? '' : undefined}
       data-keyboard={keyboard === null ? undefined : ''}
     >
+      {props.desktopFrame && !phone ? <div className={desktopBezelClass} data-desktop-drag="" aria-hidden="true" /> : null}
       <nav
         aria-label="Sections"
         aria-hidden={workspace.rail ? undefined : true}
@@ -84,6 +85,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
         <div
           ref={props.columnsRowRef}
           className={columnsRowClass}
+          data-columns=""
           onClick={props.onRowClick}
           data-docked-left={workspace.docked.left === null ? undefined : ''}
           data-docked-right={workspace.docked.imago === null ? undefined : ''}

@@ -20,6 +20,9 @@ export const shellClass = 'relative flex h-dvh w-full overflow-hidden bg-spine';
 export const stageSheetClass =
   'stage-guardrail-lip relative isolate mt-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-tl-stage bg-shell-well';
 
+/** The 8px of spine above the stage sheet: in the desktop app it drags the window. */
+export const desktopBezelClass = 'absolute inset-x-0 top-0 h-2';
+
 /** The row of columns under the tab bar. */
 export const columnsRowClass = 'relative flex min-h-0 flex-1';
 

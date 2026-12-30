@@ -464,6 +464,22 @@ describe('Imago desktop frame', () => {
       expected: 'no-drag',
     });
   });
+
+  test('controls scrolled out of a pane do not block the tab bar', async () => {
+    const css = await compile([]);
+    const regions: string[] = [];
+    css.walkRules((rule) => {
+      if (!rule.selector.includes('[data-columns]')) return;
+      rule.walkDecls('-webkit-app-region', (decl) => void regions.push(decl.value));
+    });
+
+    assert({
+      given: 'the desktop app exempts every control from dragging, even one a scroll box clips',
+      should: 'drop that exemption inside the panes, with the one value Chromium accepts',
+      actual: regions,
+      expected: ['initial'],
+    });
+  });
 });
 
 describe('imago theme selection and motion', () => {
