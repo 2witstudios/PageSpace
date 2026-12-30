@@ -26,19 +26,15 @@ import { files, filePages } from '@pagespace/db/schema/storage';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getDefaultContent } from '@pagespace/lib/content/page-types.config';
-import { holdContent, isContentBeingStored } from '@pagespace/lib/services/multipart-uploads';
+import { loggers } from '@pagespace/lib/logging/logger-config';
+import { holdContent } from '@pagespace/lib/services/multipart-uploads';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
+import { reclaimOrphanedOriginal } from './processor-effects';
 import { buildS3Key } from '@pagespace/lib/services/upload-validation';
 import { assertUploadNotBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { pageRepository } from '@pagespace/lib/repositories/page-repository';
 import { checkStorageQuotaForDrive, chargeStorageForStore, shouldChargeForStore } from '@pagespace/lib/services/storage-limits';
 import { putObject } from './s3-effects';
-
-/**
- * How long a failed filing waits before re-checking that no `files` row names
- * its bytes, and only then reclaims them. See the reclaim in `createFilePage`.
- */
-export const RECLAIM_RECHECK_DELAY_MS = 5_000;
 
 /** Folder (at the Home-drive root) that collects auto-filed generated images. */
 export const GENERATED_IMAGES_FOLDER = 'Generated Images';
@@ -109,13 +105,10 @@ export interface CreateImageFilePageDeps {
    * Deletes an original this call stored when its rows then failed to commit.
    * Without it those bytes would sit in storage with no `files` row, which is
    * what the orphan reaper and the storage charge both key on — never reclaimed,
-   * never billed. Optional: a caller that cannot delete leaves them as before.
+   * never billed. Must leave them when something else needs them. Defaults to the
+   * processor's delete.
    */
   reclaimOriginal?: (contentHash: string) => Promise<void>;
-  /** Whether a `files` row names `contentHash`, or someone else is storing it now (then the bytes are someone's). */
-  fileRowExists?: (contentHash: string) => Promise<boolean>;
-  /** The wait before the reclaim's re-check; injectable for tests. */
-  sleep?: (ms: number) => Promise<void>;
   /**
    * Runs once the rows are committed (e.g. enqueue the processor job). Best-effort,
    * like the upload route's post-commit block: a failure is logged by the caller's
@@ -339,13 +332,6 @@ async function defaultResolveGalleryParent(
  * row is therefore safe (it is the same bytes, deduplicated) and storage is charged only on
  * first insert. If this helper ever accepts caller-supplied bytes/hashes, reinstate the guard.
  */
-async function defaultFileRowExists(contentHash: string): Promise<boolean> {
-  // First: a filing lets go only after its row can be seen.
-  if (await db.transaction((tx) => isContentBeingStored(tx, contentHash))) return true;
-  const row = await db.query.files.findFirst({ where: eq(files.id, contentHash), columns: { id: true } });
-  return row !== undefined;
-}
-
 async function defaultPersist(write: FilePageWrite): Promise<{ fileWasInserted: boolean }> {
   return db.transaction(async (tx) => {
     // Content-addressed store: only the FIRST insert of a given hash adds bytes, so
@@ -455,29 +441,16 @@ export async function createFilePage(
     await release();
   } catch (error) {
     await release();
-    // The bytes are in storage but no row says so. Reclaim them only when THIS
-    // call put them there and nothing else names the hash — otherwise they are
-    // someone else's. Best-effort: the commit's own error is what the caller sees.
-    //
-    // THE RACE: content addressing means a concurrent filing (or browser upload)
-    // of the SAME bytes can be past its own store — told `stored: false`, since
-    // ours landed first — but not yet committed when we look. Deleting then would
-    // leave its page pointing at bytes that are gone. So the check runs twice,
-    // RECLAIM_RECHECK_DELAY_MS apart, and also asks whether someone holds the
-    // content. The processor's delete still refuses anything already referenced
-    // (`isFileOrphaned`).
-    if (stored && deps.reclaimOriginal) {
-      const reclaim = deps.reclaimOriginal;
-      const exists = deps.fileRowExists ?? defaultFileRowExists;
-      const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-      try {
-        if (!(await exists(hash))) {
-          await sleep(RECLAIM_RECHECK_DELAY_MS);
-          if (!(await exists(hash))) await reclaim(hash);
-        }
-      } catch {
-        // Logged by the caller's reclaim seam; never hides the commit error.
-      }
+    // The bytes are in storage but no row says so. What THIS call put there goes,
+    // unless something needs it by now, which the reclaim checks. Best-effort: the
+    // commit's own error is what the caller sees.
+    if (stored) {
+      await (deps.reclaimOriginal ?? reclaimOrphanedOriginal)(hash).catch((err: unknown) => {
+        loggers.api.warn('Could not reclaim the bytes of a file that was not filed', {
+          contentHash: hash,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
     }
     throw error;
   }
