@@ -1,0 +1,1 @@
+- **Deleting files gives you the space back.** A file deleted for good from the trash, or removed by the trash's 30-day clean-up, kept counting towards your storage. Now its space comes back at once, and the space of files deleted earlier comes back with the next nightly clean-up. A file that one of the drive's backups lists is kept, and still counts.

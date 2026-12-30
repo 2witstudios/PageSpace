@@ -130,22 +130,14 @@ describe('delete-file route', () => {
     });
   });
 
-  it('returns 404 when nothing is deleted', async () => {
+  it.each([true, false])('returns 502 when storage did not delete the original (cache deleted: %s)', async (cacheDeleted) => {
     const app = createApp({ userId: 'user-1' });
-    mockDeleteOriginalAndCache.mockResolvedValue({
-      originalDeleted: false,
-      cacheDeleted: false,
-    });
+    mockDeleteOriginalAndCache.mockResolvedValue({ originalDeleted: false, cacheDeleted });
 
     const response = await request(app).delete(`/files/${VALID_HASH}`);
 
-    expect(response.status).toBe(404);
-    expect(response.body).toEqual({
-      success: false,
-      contentHash: VALID_HASH,
-      originalDeleted: false,
-      cacheDeleted: false,
-    });
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ success: false, contentHash: VALID_HASH, originalDeleted: false, cacheDeleted });
   });
 
   it('returns 500 when deletion throws an unexpected error', async () => {
