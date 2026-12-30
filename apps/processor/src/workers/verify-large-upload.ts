@@ -1,3 +1,5 @@
+import { db } from '@pagespace/db/db';
+import { sql } from '@pagespace/db/operators';
 import { isHashBlocked } from '@pagespace/lib/content-safety/blocklist';
 import { loggers } from '@pagespace/lib/logging/logger-config';
 import { planParts } from '@pagespace/lib/services/multipart-upload-core';
@@ -19,7 +21,8 @@ import { deleteOriginalUnlessHeld, isHeldForTakedown } from '../services/takedow
 import { requestFinalize } from '../services/upload-finalize-client';
 import type { PullVerifyJobData, VerifyLargeUploadJobData } from '../types';
 
-const HEARTBEAT_MS = 30 * 1000;
+/** Also how long a cancelled upload can go on being read. */
+const HEARTBEAT_MS = 10 * 1000;
 /** Several missed heartbeats: neither the queue nor a worker has this upload any more. */
 const SILENT_MS = 3 * 60 * 1000;
 
@@ -51,11 +54,19 @@ export async function verifyLargeUpload(
   if (upload?.status !== 'verifying') return;
 
   await beatMultipartVerification(uploadId);
-  const heartbeat = setInterval(() => void beatMultipartVerification(uploadId).catch(() => undefined), HEARTBEAT_MS);
+  const unwanted = new AbortController();
+  const heartbeat = setInterval(() => void beatMultipartVerification(uploadId)
+    .then((wanted) => { if (!wanted) unwanted.abort(); })
+    .catch(() => undefined), HEARTBEAT_MS);
   try {
     let { contentHash, detectedMimeType } = upload;
     if (!contentHash || !detectedMimeType) {
-      const stored = await uploads().inspect(uploadId, planParts(upload.fileSize).partSize);
+      const stored = await uploads().inspect(uploadId, planParts(upload.fileSize).partSize, unwanted.signal).catch((error: unknown) => {
+        if (unwanted.signal.aborted) return 'unwanted' as const;
+        throw error;
+      });
+      // Cancelled. The web app removes the staged bytes.
+      if (stored === 'unwanted') return;
       if (!stored) return await failIfStillWanted(uploadId);
       if (stored.size !== upload.fileSize) return await refuse(uploadId, 'The uploaded file is incomplete. Please upload it again.');
       // Bytes the uploader never had: a part filled from another object in storage. Or they were damaged on the way.
@@ -144,12 +155,24 @@ export async function removeUnownedCopies(now: Date = new Date()): Promise<void>
   }
 }
 
+/** Uploads whose check waits its turn in the queue. Not an active job: one whose upload is silent died with its worker. */
+export async function uploadsWaitingInQueue(uploadIds: readonly string[]): Promise<Set<string>> {
+  const { rows } = await db.execute<{ uploadId: string }>(sql`
+    SELECT data->>'uploadId' AS "uploadId" FROM pgboss.job
+    WHERE name = 'verify-large-upload' AND state IN ('created', 'retry') AND data->>'uploadId' = ANY(${sql.param([...uploadIds])}::text[])
+  `);
+  return new Set(rows.map((row) => row.uploadId));
+}
+
 /**
  * Queue uploads that wait to be checked but that nothing is working on: the web
  * app could not reach the processor, a worker died, or the job ran out of retries.
  */
 export async function requeueSilentUploads(enqueue: (data: VerifyLargeUploadJobData) => Promise<unknown>, now: Date = new Date()): Promise<void> {
-  for (const uploadId of await claimSilentVerifications(new Date(now.getTime() - SILENT_MS), now)) {
+  const silent = await claimSilentVerifications(new Date(now.getTime() - SILENT_MS), now);
+  if (silent.length === 0) return;
+  const waiting = await uploadsWaitingInQueue(silent);
+  for (const uploadId of silent.filter((id) => !waiting.has(id))) {
     await enqueue({ uploadId }).catch((error: unknown) => {
       loggers.processor.warn('Could not queue the check of a large upload', { uploadId, error: error instanceof Error ? error.message : String(error) });
     });

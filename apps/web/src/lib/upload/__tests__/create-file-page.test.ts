@@ -20,7 +20,13 @@ vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
   assertUploadNotBlocked: (...args: unknown[]) => mockAssertUploadNotBlocked(...args),
 }));
 
+const hold = vi.hoisted(() => ({ holdContent: vi.fn(), releasePendingUpload: vi.fn() }));
+vi.mock('@pagespace/lib/services/multipart-uploads', () => ({ holdContent: hold.holdContent }));
+vi.mock('@pagespace/lib/services/pending-uploads', () => ({ releasePendingUpload: hold.releasePendingUpload }));
+
 beforeEach(() => {
+  hold.holdContent.mockReset().mockResolvedValue('hold-1');
+  hold.releasePendingUpload.mockReset().mockResolvedValue(undefined);
   mockAssertUploadNotBlocked.mockReset();
   mockAssertUploadNotBlocked.mockResolvedValue(undefined);
 });
@@ -511,6 +517,47 @@ describe('createFilePage — review #3016 #5: bytes stored before a failed commi
     };
     await createFilePage({ ...input, deadlineAt: 123 }, d);
     expect(seen).toEqual([123]);
+  });
+});
+
+describe('createFilePage — holding the content', () => {
+  const input = { userId: 'u1', buffer: buf, mimeType: 'application/pdf', title: 'out.pdf', source: 'sandbox-copy' as const, targetDriveId: 'driveX', targetParentId: 'folderY' };
+  const run = (over: Parameters<typeof createFilePage>[1]) => createFilePage(input, {
+    checkQuota: async () => ({ allowed: true }),
+    getNextPosition: async () => 0,
+    chargeStorage: async () => {},
+    storeOriginal: async () => ({ stored: false }),
+    persist: async () => ({ fileWasInserted: true }),
+    ...over,
+  });
+
+  it('holds it from before the bytes are stored until the rows are written', async () => {
+    await run({
+      storeOriginal: async () => {
+        expect(hold.holdContent).toHaveBeenCalledWith({ userId: 'u1', fileSize: buf.length, contentHash: HASH });
+        return { stored: true };
+      },
+      persist: async () => {
+        expect(hold.releasePendingUpload).not.toHaveBeenCalled();
+        return { fileWasInserted: true };
+      },
+    });
+    expect(hold.releasePendingUpload).toHaveBeenCalledWith('hold-1');
+  });
+
+  it.each([
+    { storeOriginal: async () => { throw new Error('no'); } },
+    { persist: async () => { throw new Error('no'); } },
+  ])('lets go when it fails (%#)', async (over) => {
+    await expect(run(over)).rejects.toThrow('no');
+    expect(hold.releasePendingUpload).toHaveBeenCalledWith('hold-1');
+  });
+
+  it('stores nothing when it cannot be held', async () => {
+    hold.holdContent.mockRejectedValue(new Error('db down'));
+    const storeOriginal = vi.fn();
+    await expect(run({ storeOriginal })).rejects.toThrow('db down');
+    expect(storeOriginal).not.toHaveBeenCalled();
   });
 });
 

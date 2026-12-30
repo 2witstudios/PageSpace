@@ -1,0 +1,1 @@
+- **Cancelling a large upload while it is being checked stops the check.** It used to go on in the background, and other large uploads had to wait for it. An upload that waits its turn is also no longer queued again every few minutes.

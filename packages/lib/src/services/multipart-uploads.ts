@@ -4,6 +4,7 @@
  * loses nothing. See multipart-upload-core for the rules.
  */
 
+import { createId } from '@paralleldrive/cuid2';
 import { db } from '@pagespace/db/db';
 import { and, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
@@ -249,7 +250,7 @@ export async function markUnownedCopy(id: string, contentHash: string): Promise<
 
 /** Notes on a single-PUT upload's row which file it is publishing. */
 export async function recordPublishing(
-  upload: { id: string; userId: string; fileSize: number; contentHash: string },
+  upload: { id: string; userId: string; fileSize: number; contentHash: string; status?: 'done' },
   now: Date = new Date(),
 ): Promise<void> {
   const { contentHash } = upload;
@@ -259,6 +260,16 @@ export async function recordPublishing(
     await tx.insert(pendingUploads).values({ ...upload, expiresAt })
       .onConflictDoUpdate({ target: pendingUploads.id, set: { contentHash, expiresAt } });
   });
+}
+
+/**
+ * The same for a file the server stores by itself. It takes none of the user's upload slots.
+ * Release it with `releasePendingUpload`; it runs out by itself otherwise.
+ */
+export async function holdContent(content: { userId: string; fileSize: number; contentHash: string }): Promise<string> {
+  const id = createId();
+  await recordPublishing({ id, ...content, status: 'done' });
+  return id;
 }
 
 /**
@@ -311,9 +322,13 @@ export async function listUnownedCopies(silentSince: Date, now: Date = new Date(
   return rows.flatMap(({ id, contentHash }) => (contentHash ? [{ id, contentHash }] : []));
 }
 
-/** Also after a cancel: while a worker is still copying, its copy must not be looked for. */
-export async function beatMultipartVerification(id: string, now: Date = new Date()): Promise<void> {
-  await db.update(pendingUploads).set({ heartbeatAt: now }).where(eq(pendingUploads.id, id));
+/**
+ * Also after a cancel: while a worker is still copying, its copy must not be looked for.
+ * Returns whether the upload still waits for its check.
+ */
+export async function beatMultipartVerification(id: string, now: Date = new Date()): Promise<boolean> {
+  const [row] = await db.update(pendingUploads).set({ heartbeatAt: now }).where(eq(pendingUploads.id, id)).returning({ status: pendingUploads.status });
+  return row?.status === 'verifying';
 }
 
 /** verifying → failed, with what to tell the uploader. False if it was no longer being verified. */
