@@ -269,6 +269,17 @@ describe('POST /api/upload/complete', () => {
     });
   });
 
+  it('keeps the name of the file when the page is given another title', async () => {
+    vi.mocked(uploadSemaphore.getSlotMetadata).mockReturnValue({ ...SLOT_META, filename: 'IMG_0042.jpg' });
+    expect((await POST(makeRequest({ ...VALID_BODY, title: 'Holiday' }))).status).toBe(200);
+    expect(capturedPageValues).toMatchObject({ title: 'Holiday', originalFileName: 'IMG_0042.jpg', fileMetadata: { originalName: 'IMG_0042.jpg' } });
+  });
+
+  it('names the file after the page when the upload began before names were kept', async () => {
+    await POST(makeRequest(VALID_BODY));
+    expect(capturedPageValues).toMatchObject({ title: 'photo.jpg', originalFileName: 'photo.jpg' });
+  });
+
   describe('object verification', () => {
     it('returns 409 and creates no page when the uploaded object is missing from storage', async () => {
       mockPromoteStagedUpload.mockResolvedValue({ status: 'no_staging' });
