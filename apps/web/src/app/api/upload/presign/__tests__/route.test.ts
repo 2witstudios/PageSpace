@@ -194,7 +194,7 @@ describe('POST /api/upload/presign', () => {
 
     it('returns 413 when file size exceeds the tier limit', async () => {
       vi.mocked(resolveUploadQuotaTarget).mockResolvedValue(makeTarget('free'));
-      const overFreeLimit = { ...VALID_BODY, fileSize: 50 * 1024 * 1024 + 1 };
+      const overFreeLimit = { ...VALID_BODY, fileSize: 500 * 1024 * 1024 + 1 };
       const res = await POST(makeRequest(overFreeLimit));
       expect(res.status).toBe(413);
     });

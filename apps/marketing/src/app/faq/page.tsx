@@ -6,6 +6,7 @@ import { SiteNavbar } from "@/components/SiteNavbar";
 import { SiteFooter } from "@/components/SiteFooter";
 import { pageMetadata } from "@/lib/metadata";
 import { MONTHLY_CREDITS, FREE_STARTER_CREDITS_DISPLAY, creditPacksPhrase, formatDollars, planFacts } from "@/lib/credits";
+import { TIER_PLAN_LIMITS, formatTierBytes } from "@pagespace/lib/billing/subscription-tiers";
 import { JsonLd, createFaqSchema } from "@/lib/schema";
 import { FAQHashOpener } from "./hash-opener";
 
@@ -81,7 +82,7 @@ const faqs: FAQItem[] = [
   {
     id: "is-there-a-free-plan",
     question: "Is there a free plan?",
-    answer: `Yes. The Free plan includes 500 MB of storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started — a one-time grant that meters your AI usage. No credit card required.`,
+    answer: `Yes. The Free plan includes ${formatTierBytes(TIER_PLAN_LIMITS.free.quotaBytes, " ")} of storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started — a one-time grant that meters your AI usage. No credit card required.`,
     category: "Pricing and plans",
   },
   {
@@ -89,7 +90,9 @@ const faqs: FAQItem[] = [
     question: "What do the paid plans include?",
     answer: (
       <>
-        More credits, access to Pro models, and more storage. Each plan
+        More credits, access to Pro models, more storage and larger files: up
+        to {formatTierBytes(TIER_PLAN_LIMITS.pro.maxFileSize, " ")} each on Pro
+        and {formatTierBytes(TIER_PLAN_LIMITS.business.maxFileSize, " ")} on Business. Each plan
         includes a monthly credit allowance — {MONTHLY_CREDITS.pro} credits a
         month on Pro ({PRO.price}/month) and {MONTHLY_CREDITS.business} credits a month
         on Business ({BUSINESS.price}/month, the plan for an organization with {BUSINESS_SEATS} seats

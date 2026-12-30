@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { APP_STORE_ID } from "./app-store";
 import { FREE_STARTER_CREDITS_DISPLAY } from "./credits";
+import { TIER_PLAN_LIMITS, formatTierBytes } from "@pagespace/lib/billing/subscription-tiers";
 
 const SITE_NAME = "PageSpace";
 export const SITE_URL = process.env.NEXT_PUBLIC_MARKETING_URL || "https://pagespace.ai";
@@ -196,7 +197,7 @@ export const pageMetadata = {
   pricing: createMetadata({
     title: "Pricing",
     description:
-      `Simple, transparent pricing for individuals, teams, and enterprises. Start free with 500MB storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started.`,
+      `Simple, transparent pricing for individuals, teams, and enterprises. Start free with ${formatTierBytes(TIER_PLAN_LIMITS.free.quotaBytes)} storage and ${FREE_STARTER_CREDITS_DISPLAY} credits to get started.`,
     path: "/pricing",
     keywords: ["pricing", "plans", "free tier", "subscription"],
   }),

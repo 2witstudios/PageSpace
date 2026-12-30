@@ -19,7 +19,7 @@ const suspendSchema = z.object({
 });
 
 /** Why parking did not complete, as a code safe to store in the audit log. */
-type SitesErrorCode = 'not_configured' | 'unreachable' | 'refused' | 'step_failed';
+type SitesErrorCode = 'not_configured' | 'unreachable' | 'timed_out' | 'refused' | 'step_failed';
 
 interface SitesOutcome {
   caseId?: string;
@@ -31,11 +31,15 @@ interface SitesOutcome {
 }
 
 const proxyErrorCode = (status: number): SitesErrorCode =>
-  status === 503 ? 'not_configured' : status === 502 ? 'unreachable' : 'refused';
+  status === 503 ? 'not_configured' : status === 502 ? 'unreachable' : status === 504 ? 'timed_out' : 'refused';
+
+const notRestored = (code: SitesErrorCode | undefined): string =>
+  code === 'timed_out' ? 'are not known to be restored yet' : 'could not be restored';
 
 function sitesMessage(sites: SitesOutcome | undefined): string {
   const base = 'User suspended and all sessions revoked';
   if (!sites) return base;
+  if (sites.errorCode === 'timed_out') return `${base}. Their published sites are not known to be parked yet: ${sites.error}`;
   if (sites.error) return `${base}. Their published sites could NOT be parked: ${sites.error}`;
   const parked = `${sites.parkedDriveIds.length} drive(s) had their published sites parked`;
   return sites.skippedDrives.length > 0
@@ -220,7 +224,7 @@ export const DELETE = withAdminAuth<RouteContext>(async (adminUser, request, con
         success: !sitesRestore?.error,
         ...(sitesRestore ? { sites: sitesRestore } : {}),
         message: sitesRestore?.error
-          ? `The user's published sites still could not be restored: ${sitesRestore.error}`
+          ? `The user's published sites ${notRestored(sitesRestore.errorCode)}: ${sitesRestore.error}`
           : "The user's published sites have been restored.",
       });
     }
@@ -246,7 +250,7 @@ export const DELETE = withAdminAuth<RouteContext>(async (adminUser, request, con
       success: true,
       ...(sitesRestore ? { sites: sitesRestore } : {}),
       message: sitesRestore?.error
-        ? `Suspension lifted, but the user's published sites could not be restored: ${sitesRestore.error}`
+        ? `Suspension lifted, but the user's published sites ${notRestored(sitesRestore.errorCode)}: ${sitesRestore.error}`
         : sitesRestore?.stillHeldDriveIds.length
           ? `Suspension lifted. ${sitesRestore.stillHeldDriveIds.length} drive(s) stay parked: a content takedown also holds them.`
           : 'Suspension lifted. The user can sign in again.',

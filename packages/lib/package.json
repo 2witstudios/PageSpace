@@ -315,6 +315,7 @@
     "./services/multipart-uploads": "./dist/services/multipart-uploads.js",
     "./services/permanent-delete": "./dist/services/permanent-delete.js",
     "./services/multipart-upload-core": "./dist/services/multipart-upload-core.js",
+    "./services/copy-object": "./dist/services/copy-object.js",
     "./services/quote-enrichment": "./dist/services/quote-enrichment.js",
     "./services/storage-limits": "./dist/services/storage-limits.js",
     "./services/subscription-utils": "./dist/services/subscription-utils.js",
@@ -1086,6 +1087,9 @@
       ],
       "services/multipart-upload-core": [
         "./dist/services/multipart-upload-core.d.ts"
+      ],
+      "services/copy-object": [
+        "./dist/services/copy-object.d.ts"
       ],
       "services/preview": [
         "./dist/services/preview.d.ts"

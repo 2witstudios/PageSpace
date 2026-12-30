@@ -10,9 +10,9 @@
 
 /**
  * Largest object the synchronous verify path will read while the caller waits.
- * Matches the business tier's per-file limit (1 GiB) — the largest a presigned
- * PUT can legitimately store — so an object above this is rejected by a cheap
- * HEAD before any bytes are downloaded.
+ * Far above the largest file sent in one PUT (larger ones go in parts and are
+ * verified by a job), so an object above this is rejected by a cheap HEAD
+ * before any bytes are downloaded.
  */
 export const MAX_VERIFY_BYTES = 1024 * 1024 * 1024;
 

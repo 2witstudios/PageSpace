@@ -9,7 +9,7 @@ afterEach(unmountAll);
 
 const storage = storageOf({
   quota: { usedBytes: 311 * 1024 * 1024, formattedUsed: '311 MB', formattedQuota: '2 GB', formattedAvailable: '1.7 GB' },
-  tierInfo: { name: 'Pro', maxFileSize: 250 * 1024 * 1024, maxConcurrentUploads: 5, maxFileCount: 500 },
+  tierInfo: { name: 'Pro', maxFileSize: 10 * 1024 ** 3, maxConcurrentUploads: 5, maxFileCount: 500 },
   totalFiles: 128,
   fileTypeBreakdown: { PDFs: { count: 21, totalSize: 142 * 1024 * 1024 }, Images: { count: 88, totalSize: 96 * 1024 * 1024 } },
   storageByDrive: [{ driveId: 'd1', driveName: 'Studio', fileCount: 128, formattedSize: '311 MB' }],

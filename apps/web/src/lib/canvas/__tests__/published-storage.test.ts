@@ -18,6 +18,7 @@ import {
   clearPublishedPrefix,
   copyPublishedSiteFileArtifact,
   createPublishedObjectStore,
+  MAX_PUBLISHED_ASSET_BYTES,
 } from '../published-storage';
 
 const send = vi.fn();
@@ -548,6 +549,31 @@ describe('copyObjectToPublishBucket', () => {
     })).rejects.toThrow(/asset key/i);
 
     expect(send).not.toHaveBeenCalled();
+  });
+
+  const missing = () => Object.assign(new Error('Not Found'), { name: 'NotFound' });
+  const file = { sourceKey: `files/${HASH}/original`, assetKey: `assets/${HASH}`, contentType: 'video/mp4' };
+
+  it('streams a large file instead of holding it in memory', async () => {
+    const body = { transformToByteArray: vi.fn(), destroy: vi.fn() };
+    const size = 500 * 1024 * 1024;
+    send.mockRejectedValueOnce(missing()).mockResolvedValueOnce({ Body: body, ContentLength: size }).mockResolvedValueOnce({});
+
+    await copyObjectToPublishBucket(file);
+
+    expect(send.mock.calls[2][0].input).toEqual({ Bucket: 'test-publish', Key: file.assetKey, ContentType: 'video/mp4', Body: body, ContentLength: size });
+    expect(body.transformToByteArray).not.toHaveBeenCalled();
+    expect(body.destroy).toHaveBeenCalled();
+  });
+
+  it('refuses a file too large to publish, and stops downloading it', async () => {
+    const body = { transformToByteArray: vi.fn(), destroy: vi.fn() };
+    send.mockRejectedValueOnce(missing()).mockResolvedValueOnce({ Body: body, ContentLength: MAX_PUBLISHED_ASSET_BYTES + 1 });
+
+    await expect(copyObjectToPublishBucket(file)).rejects.toThrow('too large to publish');
+
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(body.destroy).toHaveBeenCalled();
   });
 
   it('given a thumbnail cache object, should copy it to the requested public asset key', async () => {

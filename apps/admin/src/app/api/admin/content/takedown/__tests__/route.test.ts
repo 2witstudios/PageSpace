@@ -91,11 +91,17 @@ describe('POST /api/admin/content/takedown', () => {
     });
 
     it('audits an attempt the web app never ran', async () => {
-      callWebTakedownMock.mockResolvedValue({ ok: false, status: 502, error: 'Failed to reach the web app.' });
+      callWebTakedownMock.mockResolvedValue({ ok: false, ran: false, status: 404, error: 'Case not found' });
       const res = await post(body);
 
-      expect(res.status).toBe(502);
-      expect(lastAudit()).toMatchObject({ eventType: 'content.takedown.global', details: { outcome: 'not_run', upstreamStatus: 502 } });
+      expect(res.status).toBe(404);
+      expect(lastAudit()).toMatchObject({ eventType: 'content.takedown.global', details: { outcome: 'not_run', upstreamStatus: 404 } });
+    });
+
+    it('never audits as not run an attempt that got no answer: it may be running', async () => {
+      callWebTakedownMock.mockResolvedValue({ ok: false, ran: 'unknown', status: 504, error: 'The takedown is taking longer' });
+      expect((await post(body)).status).toBe(504);
+      expect(lastAudit()).toMatchObject({ eventType: 'content.takedown.global', details: { outcome: 'unknown', upstreamStatus: 504 } });
     });
   });
 
