@@ -26,6 +26,7 @@ import { files, filePages } from '@pagespace/db/schema/storage';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getDefaultContent } from '@pagespace/lib/content/page-types.config';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { holdContent } from '@pagespace/lib/services/multipart-uploads';
 import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { reclaimOrphanedOriginal } from './processor-effects';
@@ -443,7 +444,14 @@ export async function createFilePage(
     // The bytes are in storage but no row says so. What THIS call put there goes,
     // unless something needs it by now, which the reclaim checks. Best-effort: the
     // commit's own error is what the caller sees.
-    if (stored) await (deps.reclaimOriginal ?? reclaimOrphanedOriginal)(hash).catch(() => undefined);
+    if (stored) {
+      await (deps.reclaimOriginal ?? reclaimOrphanedOriginal)(hash).catch((err: unknown) => {
+        loggers.api.warn('Could not reclaim the bytes of a file that was not filed', {
+          contentHash: hash,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+    }
     throw error;
   }
 

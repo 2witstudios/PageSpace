@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { loggers } from '@pagespace/lib/logging/logger-config';
 import { assert } from '@/test/riteway';
 import {
   sha256Hex,
@@ -487,7 +488,8 @@ describe('createFilePage — review #3016 #5: bytes stored before a failed commi
     expect(mockReclaim).toHaveBeenCalledWith(HASH);
   });
 
-  it('given the reclaim itself fails, should still surface the ORIGINAL error', async () => {
+  it('given the reclaim itself fails, should log it and still surface the ORIGINAL error', async () => {
+    const warn = vi.spyOn(loggers.api, 'warn').mockImplementation(() => undefined);
     const d = {
       ...base(),
       reclaimOriginal: vi.fn(async () => { throw new Error('processor down'); }),
@@ -495,6 +497,8 @@ describe('createFilePage — review #3016 #5: bytes stored before a failed commi
       persist: async () => { throw new Error('insert failed'); },
     };
     await expect(createFilePage(input, d)).rejects.toThrow('insert failed');
+    expect(warn).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ error: 'processor down' }));
+    warn.mockRestore();
   });
 
   it('on success, reclaims nothing', async () => {
