@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
-import { isContentBeingStored, lockContent } from '../../services/multipart-uploads';
+import { bytesAreNeeded, isContentBeingStored, lockContent } from '../../services/multipart-uploads';
 import type { DrizzleTx } from '../../services/storage-repository';
 
 export interface OrphanedFile {
@@ -190,6 +190,33 @@ export async function removeOrphanedFile(
     const deleted = await tx.execute(sql`DELETE FROM files WHERE id = ${file.id}`);
     if (!deleted.rowCount) return false;
     await afterwards?.(tx);
+    return true;
+  });
+}
+
+/** Whether nothing refers to a hash at all: no record, page, backup or unfinished content case, and no upload is storing it. */
+export async function isContentUnused(database: DB, contentHash: string): Promise<boolean> {
+  // Uploads first: one lets go only after its record can be seen.
+  if (await isContentBeingStored(database as unknown as DrizzleTx, contentHash)) return false;
+  const { rows: [answer] } = await database.execute<{ needed: boolean }>(sql`
+    SELECT ${bytesAreNeeded(contentHash)} OR EXISTS (
+      SELECT 1 FROM content_cases cc
+      WHERE cc.content_hash = ${contentHash} AND cc.status IN ('reported', 'open', 'awaiting_evidence')
+    ) AS needed
+  `);
+  return answer?.needed === false;
+}
+
+/**
+ * Remove stored bytes that never got a record, which no clean-up would find.
+ * Returns false, leaving them, when something needs them. Under the content lock,
+ * so whoever stores the same bytes meanwhile either is seen or stores them again.
+ */
+export async function removeUnusedContent(database: DB, contentHash: string, removeBytes: () => Promise<unknown>): Promise<boolean> {
+  return database.transaction(async (transaction) => {
+    await lockContent(transaction as unknown as DrizzleTx, contentHash);
+    if (!(await isContentUnused(transaction as unknown as DB, contentHash))) return false;
+    await removeBytes();
     return true;
   });
 }

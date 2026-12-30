@@ -1,3 +1,5 @@
+import { db } from '@pagespace/db/db';
+import { removeUnusedContent } from '@pagespace/lib/compliance/file-cleanup/orphan-detector';
 import {
   createUploadServiceToken,
   createUserServiceToken,
@@ -120,21 +122,21 @@ export async function storeOriginalViaProcessor({
 
 /**
  * Delete an original that was stored for a FILE page whose rows then failed to
- * commit, so it is not left in storage with no row to reap or bill it.
- *
- * Through the processor's `DELETE /api/files/:hash` with a system file-bound
- * token — the orphan reaper's own path — which refuses (409) while anything
- * still references the hash or a takedown holds it. Throws on any refusal, for
- * the caller to log; it never decides on its own that bytes are unowned.
+ * commit, so it is not left in storage with no row to reap or bill it. Leaves it
+ * when anything needs the bytes by now (removeUnusedContent). Throws when the
+ * processor refuses, as for a takedown that holds them, for the caller to log.
  */
 export async function reclaimOrphanedOriginal(contentHash: string): Promise<void> {
-  const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '30s' });
-  const res = await fetch(`${PROCESSOR_URL}/api/files/${encodeURIComponent(contentHash)}`, {
-    method: 'DELETE',
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(10_000),
+  // First: making it takes a connection, which must not be waited for while the removal holds one.
+  const { token } = await createSystemFileDeleteToken({ contentHash, expiresIn: '2m' });
+  await removeUnusedContent(db as Parameters<typeof removeUnusedContent>[0], contentHash, async () => {
+    const res = await fetch(`${PROCESSOR_URL}/api/files/${encodeURIComponent(contentHash)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`Processor refused to reclaim ${contentHash} (status ${res.status})`);
   });
-  if (!res.ok) throw new Error(`Processor refused to reclaim ${contentHash} (status ${res.status})`);
 }
 
 /**

@@ -22,6 +22,7 @@ vi.mock('@pagespace/lib/permissions/permissions', () => ({
 
 vi.mock('@pagespace/lib/compliance/file-cleanup/orphan-detector', () => ({
   isFileOrphaned: (...args: unknown[]) => mockIsFileOrphaned(...args),
+  isContentUnused: async () => false,
 }));
 
 vi.mock('@pagespace/lib/logging/logger-config', () => ({

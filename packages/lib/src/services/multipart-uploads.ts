@@ -210,7 +210,7 @@ export const lockContent = (tx: DrizzleTx, contentHash: string) =>
  * other drives, and backups, keep using the bytes. Paths come in two forms, the
  * bare hash and the older storage key.
  */
-function bytesAreNeeded(contentHash: string) {
+export function bytesAreNeeded(contentHash: string) {
   const paths = sql`(${contentHash}, ${buildS3Key(contentHash)})`;
   return sql`(
     EXISTS (SELECT 1 FROM ${files} WHERE ${files.id} = ${contentHash} OR ${files.storagePath} IN ${paths})

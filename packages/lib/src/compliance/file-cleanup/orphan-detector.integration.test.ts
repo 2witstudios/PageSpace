@@ -14,8 +14,8 @@ import { directMessageAttachments, directMessages, dmConversations } from '@page
 import { fileConversations, filePages, files, pendingUploads } from '@pagespace/db/schema/storage';
 import { driveBackupFiles, driveBackups } from '@pagespace/db/schema/versioning';
 import { factories } from '@pagespace/db/test/factories';
-import { recordPublishing } from '../../services/multipart-uploads';
-import { findOrphanedFileRecords, isFileOrphaned, removeOrphanedFile } from './orphan-detector';
+import { holdContent, recordPublishing } from '../../services/multipart-uploads';
+import { findOrphanedFileRecords, isFileOrphaned, removeOrphanedFile, removeUnusedContent } from './orphan-detector';
 
 type Database = Parameters<typeof findOrphanedFileRecords>[0];
 const database = db as unknown as Database;
@@ -227,5 +227,47 @@ describe('a file that something uses', () => {
     await openCase(status)(id);
 
     expect(await remove(id)).toBe(true);
+  });
+});
+
+describe('removing bytes that never got a record', () => {
+  const hash = () => { const id = newHash(); made.push(id); return id; };
+
+  it('removes them when nothing refers to them, and says when it could not', async () => {
+    const removeBytes = vi.fn(async () => undefined);
+    expect(await removeUnusedContent(database, hash(), removeBytes)).toBe(true);
+    expect(removeBytes).toHaveBeenCalledTimes(1);
+    await expect(removeUnusedContent(database, hash(), async () => { throw new Error('storage is down'); })).rejects.toThrow('storage is down');
+  });
+
+  const backup = async () => (await db.insert(driveBackups).values({ driveId, createdBy: userId }).returning())[0].id;
+  it.each<[string, (id: string) => Promise<unknown>]>([
+    ['a record', async (id) => db.insert(files).values({ id, driveId, createdBy: userId, sizeBytes: 1, storagePath: id })],
+    ['a record under another ID', async (id) => file({ storagePath: `files/${id}/original` })],
+    ['a page', async (id) => factories.createPage(driveId, { type: 'FILE', contentHash: id })],
+    ['a page, by its path alone', async (id) => factories.createPage(driveId, { type: 'FILE', filePath: id })],
+    ['a backup', async (id) => db.insert(driveBackupFiles).values({ backupId: await backup(), fileId: id, storagePath: id })],
+    ['an unfinished content case', async (id) => db.insert(contentCases).values({ targetType: 'content_hash', targetId: id, contentHash: id, status: 'open' })],
+    ['an upload', async (id) => recordPublishing({ id: createId(), userId, fileSize: 1, contentHash: id })],
+    ['the server storing it', async (id) => holdContent({ userId, fileSize: 1, contentHash: id })],
+  ])('leaves them for %s', async (_name, use) => {
+    const id = hash();
+    await use(id);
+    const removeBytes = vi.fn();
+    expect(await removeUnusedContent(database, id, removeBytes)).toBe(false);
+    expect(removeBytes).not.toHaveBeenCalled();
+  });
+
+  it('makes whoever stores the same bytes wait until they are gone', async () => {
+    const id = hash();
+    const order: string[] = [];
+    let storing: Promise<unknown> = Promise.resolve();
+    await removeUnusedContent(database, id, async () => {
+      storing = holdContent({ userId, fileSize: 1, contentHash: id }).then(() => order.push('stored again'));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      order.push('removed');
+    });
+    await storing;
+    expect(order).toEqual(['removed', 'stored again']);
   });
 });

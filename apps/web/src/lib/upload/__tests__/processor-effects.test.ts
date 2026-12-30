@@ -9,6 +9,10 @@ vi.mock('@pagespace/lib/services/validated-service-token', () => ({
   createSystemFileDeleteToken: (...args: unknown[]) => mockCreateSystemFileDeleteToken(...args),
 }));
 
+const mockRemoveUnusedContent = vi.fn();
+vi.mock('@pagespace/lib/compliance/file-cleanup/orphan-detector', () => ({ removeUnusedContent: (...args: unknown[]) => mockRemoveUnusedContent(...args) }));
+vi.mock('@pagespace/db/db', () => ({ db: {} }));
+
 import { storeOriginalViaProcessor, fetchOriginalFromProcessor, reclaimOrphanedOriginal } from '../processor-effects';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
 
@@ -190,14 +194,24 @@ describe('review #3016: stored flag, deadline, reclaim', () => {
     expect(String((result as { error: string }).error)).toMatch(/did not finish in time/);
   });
 
+  beforeEach(() => {
+    mockRemoveUnusedContent.mockReset().mockImplementation(async (_db: unknown, _hash: string, remove: () => Promise<void>) => { await remove(); return true; });
+  });
+
   it('reclaims an orphaned original through the processor delete, with a system file-bound token', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ success: true }), { status: 200 }));
     await reclaimOrphanedOriginal(HASH);
-    expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledWith({ contentHash: HASH, expiresIn: '30s' });
+    expect(mockCreateSystemFileDeleteToken).toHaveBeenCalledWith({ contentHash: HASH, expiresIn: '2m' });
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit & { headers: Record<string, string> }];
     expect(url).toMatch(new RegExp(`/api/files/${HASH}$`));
     expect(init.method).toBe('DELETE');
     expect(init.headers).toMatchObject({ Authorization: 'Bearer del-tok' });
+  });
+
+  it('leaves an original that something needs', async () => {
+    mockRemoveUnusedContent.mockResolvedValue(false);
+    await reclaimOrphanedOriginal(HASH);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('a reclaim the processor refuses (still referenced, held) throws, for the caller to log', async () => {

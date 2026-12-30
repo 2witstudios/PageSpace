@@ -5,7 +5,6 @@ import {
   buildImageFilePageValues,
   createImageFilePage,
   createFilePage,
-  RECLAIM_RECHECK_DELAY_MS,
   buildFilePageValues,
   mimeTypeForFileName,
   FileStorageQuotaError,
@@ -20,11 +19,14 @@ vi.mock('@pagespace/lib/content-safety/upload-gate', () => ({
   assertUploadNotBlocked: (...args: unknown[]) => mockAssertUploadNotBlocked(...args),
 }));
 
+const mockReclaim = vi.hoisted(() => vi.fn());
+vi.mock('../processor-effects', () => ({ reclaimOrphanedOriginal: mockReclaim }));
 const hold = vi.hoisted(() => ({ holdContent: vi.fn(), releasePendingUpload: vi.fn() }));
 vi.mock('@pagespace/lib/services/multipart-uploads', () => ({ holdContent: hold.holdContent }));
 vi.mock('@pagespace/lib/services/pending-uploads', () => ({ releasePendingUpload: hold.releasePendingUpload }));
 
 beforeEach(() => {
+  mockReclaim.mockReset().mockResolvedValue(undefined);
   hold.holdContent.mockReset().mockResolvedValue('hold-1');
   hold.releasePendingUpload.mockReset().mockResolvedValue(undefined);
   mockAssertUploadNotBlocked.mockReset();
@@ -440,31 +442,17 @@ describe('createFilePage — review #3016 #5: bytes stored before a failed commi
     getNextPosition: async () => 0,
     chargeStorage: vi.fn(async () => {}),
     reclaimOriginal: vi.fn(async (_hash: string) => {}),
-    fileRowExists: vi.fn(async (_hash: string) => false),
-    sleep: vi.fn(async (_ms: number) => {}),
   });
 
-  it('given the row insert fails after the processor stored NEW bytes and no files row exists, should reclaim them and rethrow', async () => {
+  it('given the row insert fails after the processor stored NEW bytes should reclaim them and rethrow', async () => {
     const d = {
       ...base(),
       storeOriginal: async () => ({ stored: true }),
       persist: async () => { throw new Error('insert failed'); },
     };
     await expect(createFilePage(input, d)).rejects.toThrow('insert failed');
-    expect(d.fileRowExists).toHaveBeenCalledWith(HASH);
     expect(d.reclaimOriginal).toHaveBeenCalledWith(HASH);
     expect(d.chargeStorage).not.toHaveBeenCalled();
-  });
-
-  it('given a files row for the hash exists (someone else holds these bytes), should NOT reclaim', async () => {
-    const d = {
-      ...base(),
-      fileRowExists: vi.fn(async () => true),
-      storeOriginal: async () => ({ stored: true }),
-      persist: async () => { throw new Error('insert failed'); },
-    };
-    await expect(createFilePage(input, d)).rejects.toThrow('insert failed');
-    expect(d.reclaimOriginal).not.toHaveBeenCalled();
   });
 
   it('given the bytes were already stored before this call (stored:false), should NOT reclaim', async () => {
@@ -486,6 +474,17 @@ describe('createFilePage — review #3016 #5: bytes stored before a failed commi
     };
     await expect(createFilePage(input, d)).rejects.toThrow('db down');
     expect(d.reclaimOriginal).toHaveBeenCalledWith(HASH);
+  });
+
+  it('reclaims a generated image too, after letting go of it', async () => {
+    mockReclaim.mockImplementation(async () => { expect(hold.releasePendingUpload).toHaveBeenCalled(); });
+    await expect(createImageFilePage({ ...input, mimeType: 'image/png' }, {
+      checkQuota: async () => ({ allowed: true }),
+      getNextPosition: async () => 0,
+      putObject: async () => undefined,
+      persist: async () => { throw new Error('insert failed'); },
+    })).rejects.toThrow('insert failed');
+    expect(mockReclaim).toHaveBeenCalledWith(HASH);
   });
 
   it('given the reclaim itself fails, should still surface the ORIGINAL error', async () => {
@@ -558,58 +557,5 @@ describe('createFilePage — holding the content', () => {
     const storeOriginal = vi.fn();
     await expect(run({ storeOriginal })).rejects.toThrow('db down');
     expect(storeOriginal).not.toHaveBeenCalled();
-  });
-});
-
-describe('createFilePage — review #3016 round 2 (D): a concurrent identical filing is not robbed', () => {
-  const input = {
-    userId: 'u1',
-    buffer: buf,
-    mimeType: 'application/pdf',
-    title: 'out.pdf',
-    source: 'sandbox-copy' as const,
-    targetDriveId: 'driveX',
-    targetParentId: 'folderY',
-  };
-
-  it('given a row appears during the re-check delay (a concurrent filing B committed onto the same bytes), should NOT reclaim', async () => {
-    const order: string[] = [];
-    const exists = vi
-      .fn<(hash: string) => Promise<boolean>>()
-      .mockImplementationOnce(async () => { order.push('check'); return false; })
-      .mockImplementationOnce(async () => { order.push('recheck'); return true; });
-    const d = {
-      checkQuota: async () => ({ allowed: true }),
-      getNextPosition: async () => 0,
-      storeOriginal: async () => ({ stored: true }),
-      persist: async () => { throw new Error('insert failed'); },
-      fileRowExists: exists,
-      sleep: vi.fn(async (ms: number) => { order.push(`sleep ${ms}`); }),
-      reclaimOriginal: vi.fn(async () => {}),
-    };
-    await expect(createFilePage(input, d)).rejects.toThrow('insert failed');
-    expect(order).toEqual(['check', `sleep ${RECLAIM_RECHECK_DELAY_MS}`, 'recheck']);
-    expect(d.reclaimOriginal).not.toHaveBeenCalled();
-  });
-
-  it('given no row on either check, should reclaim after the delay', async () => {
-    const d = {
-      checkQuota: async () => ({ allowed: true }),
-      getNextPosition: async () => 0,
-      storeOriginal: async () => ({ stored: true }),
-      persist: async () => { throw new Error('insert failed'); },
-      fileRowExists: vi.fn(async () => false),
-      sleep: vi.fn(async () => {}),
-      reclaimOriginal: vi.fn(async () => {}),
-    };
-    await expect(createFilePage(input, d)).rejects.toThrow('insert failed');
-    expect(d.fileRowExists).toHaveBeenCalledTimes(2);
-    expect(d.sleep).toHaveBeenCalledWith(RECLAIM_RECHECK_DELAY_MS);
-    expect(d.reclaimOriginal).toHaveBeenCalledWith(HASH);
-  });
-
-  it('the re-check delay is short — a few seconds, not long enough to matter against the call deadline', () => {
-    expect(RECLAIM_RECHECK_DELAY_MS).toBeGreaterThanOrEqual(1_000);
-    expect(RECLAIM_RECHECK_DELAY_MS).toBeLessThanOrEqual(10_000);
   });
 });
