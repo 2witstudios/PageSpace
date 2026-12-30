@@ -21,6 +21,8 @@ import {
   deleteExpiredMultipartUpload,
   failMultipartUpload,
   findMultipartUpload,
+  holdContent,
+  isContentBeingStored,
   listExpiredMultipartUploads,
   listUnownedCopies,
   liveUploadIds,
@@ -359,6 +361,31 @@ describe('a copy that nothing owns', () => {
     await releasePendingUpload(single);
     await removeUnownedCopy(id, hash, remove);
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays while the server stores the file itself, which takes no upload slot', async () => {
+    const id = await checking();
+    await markUnownedCopy(id, hash);
+    await failMultipartUpload(id, 'no');
+    const slots = await pendingUploadsRepository.countLiveForUser(userId, new Date());
+    const remove = vi.fn();
+
+    const held = await holdContent({ userId, fileSize: 1, contentHash: hash });
+    expect(await pendingUploadsRepository.countLiveForUser(userId, new Date())).toBe(slots);
+    expect(await db.transaction((tx) => isContentBeingStored(tx, hash))).toBe(true);
+    await removeUnownedCopy(id, hash, remove);
+    expect(remove).not.toHaveBeenCalled();
+
+    await releasePendingUpload(held);
+    expect(await db.transaction((tx) => isContentBeingStored(tx, hash))).toBe(false);
+  });
+
+  it('says whether an upload still waits for its check at each sign of life', async () => {
+    const id = await checking();
+    expect(await beatMultipartVerification(id)).toBe(true);
+    await cancelMultipartUpload(id, userId);
+    expect(await beatMultipartVerification(id)).toBe(false);
+    expect(await beatMultipartVerification('gone')).toBe(false);
   });
 
   it('is still waited for when the single upload is cancelled while publishing', async () => {

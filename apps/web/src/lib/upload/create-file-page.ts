@@ -26,6 +26,8 @@ import { files, filePages } from '@pagespace/db/schema/storage';
 import { PageType } from '@pagespace/lib/utils/enums';
 import { getHomeDrive } from '@pagespace/lib/services/drive-service';
 import { getDefaultContent } from '@pagespace/lib/content/page-types.config';
+import { holdContent, isContentBeingStored } from '@pagespace/lib/services/multipart-uploads';
+import { releasePendingUpload } from '@pagespace/lib/services/pending-uploads';
 import { buildS3Key } from '@pagespace/lib/services/upload-validation';
 import { assertUploadNotBlocked } from '@pagespace/lib/content-safety/upload-gate';
 import { pageRepository } from '@pagespace/lib/repositories/page-repository';
@@ -110,7 +112,7 @@ export interface CreateImageFilePageDeps {
    * never billed. Optional: a caller that cannot delete leaves them as before.
    */
   reclaimOriginal?: (contentHash: string) => Promise<void>;
-  /** Whether any `files` row already names `contentHash` (then the bytes are someone's). */
+  /** Whether a `files` row names `contentHash`, or someone else is storing it now (then the bytes are someone's). */
   fileRowExists?: (contentHash: string) => Promise<boolean>;
   /** The wait before the reclaim's re-check; injectable for tests. */
   sleep?: (ms: number) => Promise<void>;
@@ -338,6 +340,8 @@ async function defaultResolveGalleryParent(
  * first insert. If this helper ever accepts caller-supplied bytes/hashes, reinstate the guard.
  */
 async function defaultFileRowExists(contentHash: string): Promise<boolean> {
+  // First: a filing lets go only after its row can be seen.
+  if (await db.transaction((tx) => isContentBeingStored(tx, contentHash))) return true;
   const row = await db.query.files.findFirst({ where: eq(files.id, contentHash), columns: { id: true } });
   return row !== undefined;
 }
@@ -427,6 +431,10 @@ export async function createFilePage(
       await (deps.putObject ?? putObject)(buildS3Key(contentHash), buffer, mimeType);
       return { stored: true };
     });
+  // Until the rows are written, nothing else shows that these bytes are wanted.
+  const holdId = await holdContent({ userId: input.userId, fileSize, contentHash: hash });
+  const release = () => releasePendingUpload(holdId).catch(() => undefined);
+
   const { stored } = await storeOriginal({
     contentHash: hash,
     buffer: input.buffer,
@@ -436,12 +444,17 @@ export async function createFilePage(
     driveId,
     parentId,
     deadlineAt: input.deadlineAt,
+  }).catch(async (error: unknown) => {
+    await release();
+    throw error;
   });
 
   let fileWasInserted: boolean;
   try {
     fileWasInserted = await commitFilePage();
+    await release();
   } catch (error) {
+    await release();
     // The bytes are in storage but no row says so. Reclaim them only when THIS
     // call put them there and nothing else names the hash — otherwise they are
     // someone else's. Best-effort: the commit's own error is what the caller sees.
@@ -450,11 +463,9 @@ export async function createFilePage(
     // of the SAME bytes can be past its own store — told `stored: false`, since
     // ours landed first — but not yet committed when we look. Deleting then would
     // leave its page pointing at bytes that are gone. So the check runs twice,
-    // RECLAIM_RECHECK_DELAY_MS apart, which outlasts a commit already under way.
-    // A commit slower than that can still lose; the processor's delete then still
-    // refuses anything already referenced (`isFileOrphaned`), and the window that
-    // remains — a commit that starts and stalls across the whole delay — is
-    // accepted rather than leaving every failed filing's bytes unreclaimable.
+    // RECLAIM_RECHECK_DELAY_MS apart, and also asks whether someone holds the
+    // content. The processor's delete still refuses anything already referenced
+    // (`isFileOrphaned`).
     if (stored && deps.reclaimOriginal) {
       const reclaim = deps.reclaimOriginal;
       const exists = deps.fileRowExists ?? defaultFileRowExists;

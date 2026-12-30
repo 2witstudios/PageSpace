@@ -64,20 +64,22 @@ export class UploadStore {
     private readonly limits = { ...COPY_LIMITS, stalledMs: STALLED_MS },
   ) {}
 
-  /** Read a staged object through once, holding none of it. Null when there is none. */
-  async inspect(uploadId: string, partSize: number): Promise<InspectedUpload | null> {
+  /** Read a staged object through once, holding none of it. Null when there is none. Throws once `signal` aborts. */
+  async inspect(uploadId: string, partSize: number, signal?: AbortSignal): Promise<InspectedUpload | null> {
     const stalled = new AbortController();
     const stall = () => stalled.abort(new Error('Storage stopped sending the file'));
     let watchdog = setTimeout(stall, this.limits.stalledMs);
+    const abortSignal = signal ? AbortSignal.any([stalled.signal, signal]) : stalled.signal;
     try {
       const response = await this.s3.send(
         new GetObjectCommand({ Bucket: this.bucket, Key: buildUploadStagingKey(uploadId) }),
-        { abortSignal: stalled.signal },
+        { abortSignal },
       );
       const hash = crypto.createHash('sha256');
       const parts = new PartDigests(uploadId, partSize);
       const sample = new HeadTailSample();
       for await (const chunk of (response.Body ?? []) as AsyncIterable<Uint8Array>) {
+        abortSignal.throwIfAborted();
         clearTimeout(watchdog);
         watchdog = setTimeout(stall, this.limits.stalledMs);
         const bytes = Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);

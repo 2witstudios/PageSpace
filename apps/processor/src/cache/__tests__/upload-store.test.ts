@@ -61,6 +61,16 @@ describe('inspect', () => {
     });
     await expect(store.inspect('up1', 10)).rejects.toThrow('Storage stopped sending the file');
   });
+
+  it('stops reading once told to', async () => {
+    const stop = new AbortController();
+    let sent = 0;
+    const { store } = storeWith({
+      GetObject: () => ({ Body: (async function* () { for (; sent < 100; sent += 1) { if (sent === 2) stop.abort(); yield Buffer.from('more'); } })() }),
+    });
+    await expect(store.inspect('up1', 10, stop.signal)).rejects.toThrow();
+    expect(sent).toBe(2);
+  });
 });
 
 describe('publish', () => {

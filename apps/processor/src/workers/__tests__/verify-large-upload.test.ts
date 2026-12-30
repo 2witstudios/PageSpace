@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const HASH = 'a'.repeat(64);
 const mocks = vi.hoisted(() => ({
@@ -19,7 +19,10 @@ const mocks = vi.hoisted(() => ({
   requestFinalize: vi.fn(),
   deleteOriginalUnlessHeld: vi.fn(),
   isHeldForTakedown: vi.fn(),
+  execute: vi.fn(),
 }));
+
+vi.mock('@pagespace/db/db', () => ({ db: { execute: mocks.execute } }));
 
 vi.mock('@pagespace/lib/services/multipart-uploads', () => mocks.rows);
 vi.mock('@pagespace/lib/content-safety/blocklist', () => ({ isHashBlocked: mocks.isHashBlocked }));
@@ -42,7 +45,8 @@ const verify = () => verifyLargeUpload({ uploadId: 'up1' }, enqueue);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.rows.beatMultipartVerification.mockResolvedValue(undefined);
+  mocks.rows.beatMultipartVerification.mockResolvedValue(true);
+  mocks.execute.mockResolvedValue({ rows: [] });
   mocks.rows.findMultipartUpload.mockResolvedValue(UPLOAD);
   mocks.rows.markUnownedCopy.mockResolvedValue(true);
   mocks.store.inspect.mockResolvedValue({ contentHash: HASH, size: 500, proof: PROOF, sample: Buffer.from('x') });
@@ -118,6 +122,35 @@ describe('verifyLargeUpload', () => {
     expect(mocks.store.discard).toHaveBeenCalled();
   });
 
+  describe('cancelled while it is read', () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    const reading = () => mocks.store.inspect.mockImplementation((_id: string, _partSize: number, signal: AbortSignal) =>
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))));
+
+    it('stops reading, and is not tried again', async () => {
+      reading();
+      const done = verify();
+      await vi.advanceTimersByTimeAsync(10_000);
+      mocks.rows.beatMultipartVerification.mockResolvedValue(false);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(done).resolves.toBeUndefined();
+      expect(mocks.rows.failMultipartUpload).not.toHaveBeenCalled();
+      expect(mocks.rows.recordVerifiedContent).not.toHaveBeenCalled();
+      expect(mocks.store.publish).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('goes on when the database does not answer', async () => {
+      reading();
+      void verify();
+      await vi.advanceTimersByTimeAsync(0);
+      mocks.rows.beatMultipartVerification.mockRejectedValue(new Error('down'));
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(mocks.store.inspect.mock.calls[0][2].aborted).toBe(false);
+    });
+  });
+
   it('writes down that it is about to publish, and does not once the upload is cancelled', async () => {
     mocks.store.publish.mockImplementation(async () => {
       expect(mocks.rows.markUnownedCopy).toHaveBeenCalledWith('up1', HASH);
@@ -182,10 +215,11 @@ describe('verifyLargeUpload', () => {
   });
 });
 
-it('requeueSilentUploads queues each silent upload, whatever happens to the others', async () => {
-  mocks.rows.claimSilentVerifications.mockResolvedValue(['a', 'b']);
+it('requeueSilentUploads queues each silent upload that does not wait in the queue already, whatever happens to the others', async () => {
   const queue = vi.fn().mockRejectedValueOnce(new Error('queue')).mockResolvedValue('job');
   const now = new Date('2026-12-28T12:00:00Z');
+  mocks.rows.claimSilentVerifications.mockResolvedValue(['a', 'waiting', 'b']);
+  mocks.execute.mockResolvedValue({ rows: [{ uploadId: 'waiting' }] });
   await requeueSilentUploads(queue, now);
   expect(queue.mock.calls).toEqual([[{ uploadId: 'a' }], [{ uploadId: 'b' }]]);
   expect(mocks.rows.claimSilentVerifications).toHaveBeenCalledWith(new Date('2026-12-28T11:57:00Z'), now);
