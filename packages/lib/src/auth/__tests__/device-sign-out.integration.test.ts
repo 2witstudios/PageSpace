@@ -54,14 +54,22 @@ async function isWaitedFor(tx: Tx): Promise<void> {
   }, { timeout: 5_000 }).toBeGreaterThan(0);
 }
 
-/** Runs `second` while `first` has not committed; resolves once `second` is seen waiting for it. */
-async function whileOpen<T>(first: (tx: Tx) => Promise<unknown>, second: () => Promise<T>): Promise<T> {
+/**
+ * Runs `second` while `first` has not committed; resolves once `second` is seen waiting for it.
+ * `meanwhile` runs at that point, with `first` still open.
+ */
+async function whileOpen<T>(
+  first: (tx: Tx) => Promise<unknown>,
+  second: () => Promise<T>,
+  meanwhile?: () => Promise<unknown>,
+): Promise<T> {
   let waiting!: Promise<T>;
   await db.transaction(async (tx) => {
     await first(tx);
     waiting = second();
     waiting.catch(() => undefined);
     await isWaitedFor(tx);
+    await meanwhile?.();
   });
   return waiting;
 }
@@ -366,6 +374,10 @@ describe('a device registered from a session', () => {
 });
 
 describe('the order rows are locked in', () => {
+  /** Fails when anyone holds the token's row: it must be free for the one that holds the person. */
+  const expectTokenFree = (id: string) =>
+    db.transaction((tx) => tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update', { noWait: true }));
+
   const signInAgain = (deviceId: string) => validateOrCreateDeviceToken({
     providedDeviceToken: null, authentication: null, userId, deviceId, platform: 'ios', tokenVersion: 0,
   });
@@ -374,13 +386,8 @@ describe('the order rows are locked in', () => {
     const { deviceId, id } = await device();
     const session = await whileOpen(
       (tx) => tx.select().from(users).where(eq(users.id, userId)).for('update'),
-      async () => {
-        const refreshing = refresh(deviceId, id);
-        // The token's row is still free for the one that holds the person.
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        await db.transaction((tx) => tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update', { noWait: true }));
-        return refreshing;
-      },
+      () => refresh(deviceId, id),
+      () => expectTokenFree(id),
     );
     expect(session).toMatch(/^ps_sess_/);
   });
@@ -401,12 +408,8 @@ describe('the order rows are locked in', () => {
     const { id, token } = await device();
     const rotation = await whileOpen(
       (tx) => tx.select().from(users).where(eq(users.id, userId)).for('update'),
-      async () => {
-        const rotating = rotate(token);
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        await db.transaction((tx) => tx.select().from(deviceTokens).where(eq(deviceTokens.id, id)).for('update', { noWait: true }));
-        return rotating;
-      },
+      () => rotate(token),
+      () => expectTokenFree(id),
     );
     expect(rotation.success).toBe(true);
   });
