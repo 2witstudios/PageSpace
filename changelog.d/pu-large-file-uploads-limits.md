@@ -2,4 +2,4 @@
   - **Free: up to 500 MB a file** (was 50 MB). **Pro: up to 10 GB** (was 250 MB). **Business: up to 50 GB** (was 1 GB).
   - Your total storage is unchanged: 500 MB on Free, 10 GB on Pro and 50 GB on Business, plus any storage you added.
   - A file over 1 GB can't be shown on a published page. It stays private, and publishing tells you it was left out.
-  - Dedicated and self-hosted deployments have the Business limits, so they now take files up to 50 GB too. Total storage still applies. There is no setting that lowers the limit on the server.
+  - Dedicated and self-hosted deployments have the Business limits, so they now take files up to 50 GB too. Total storage still applies. There is no setting that lowers the limit on the server. If you build your own image, remove `NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB` from your `.env` and rebuild, or the drop zone keeps its old limit.
