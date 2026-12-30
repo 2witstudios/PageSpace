@@ -115,8 +115,9 @@ export function renderTabBar(props: TabBarRenderProps): ReactNode {
       <button type="button" className={`${tabControlClass} ml-1`} aria-label="New tab" title="New tab" onClick={props.onNew}>
         {renderIcon({ name: 'plus', size: 14 })}
       </button>
-      {/* Always some empty strip, so a window full of tabs can still be dragged. */}
-      <div className="min-w-tab-min flex-1" />
+      {/* Always some empty strip, so a window full of tabs can still be dragged. Marked itself, and
+          after the tabs: Chromium counts tabs scrolled out of the list as lying over it. */}
+      <div data-desktop-drag="" className="min-w-tab-min flex-1" />
     </div>
   );
 }

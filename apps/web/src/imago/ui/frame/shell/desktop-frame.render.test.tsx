@@ -79,13 +79,14 @@ describe('renderTabBar() drag region', () => {
     );
     assert({
       given: 'the tab bar rendered with one open tab',
-      should: 'mark the trough and the tablist itself as drag regions (Electron drags only the marked element) without marking the tabs or buttons',
+      should: 'mark the trough, the tablist and the empty strip after New tab as drag regions, without marking the tabs or buttons',
       actual: [
         /data-desktop-drag=""[^>]*>[\s\S]*role="tablist"/.test(html),
         /role="tablist"[^>]*data-desktop-drag=""/.test(html),
+        /aria-label="New tab"[\s\S]*<div data-desktop-drag=""/.test(html),
         html.split('data-desktop-drag').length - 1,
       ],
-      expected: [true, true, 2],
+      expected: [true, true, true, 3],
     });
   });
 });

@@ -33,7 +33,7 @@ describe('tab classes (IMX-6.6)', () => {
       should: 'keep the reviewed class lists',
       actual: [tabListClass, tabClass(true), tabClass(false), tabClass(false, true)],
       expected: [
-        'flex min-w-0 items-center gap-1',
+        'flex min-w-0 items-center gap-1 self-stretch overflow-x-auto px-1 scrollbar-none',
         'group relative flex h-head-control items-center gap-1 rounded-lg text-sm touch-callout-none min-w-tab-min shrink basis-tab-max pr-1 pl-3 bg-center-sheet font-semibold text-ink shadow-1',
         'group relative flex h-head-control items-center gap-1 rounded-lg text-sm touch-callout-none min-w-tab-min shrink basis-tab-max pr-1 pl-3 text-ink-muted hover:bg-fill',
         'group relative flex h-head-control items-center gap-1 rounded-lg text-sm touch-callout-none flex-none px-2 text-ink-muted hover:bg-fill',
