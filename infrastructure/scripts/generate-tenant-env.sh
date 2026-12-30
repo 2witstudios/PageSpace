@@ -94,11 +94,9 @@ SENTRY_DSN=${SENTRY_DSN:-}
 
 # --- Storage Config ---
 STORAGE_DEFAULT_QUOTA_MB=500
-STORAGE_MAX_FILE_SIZE_MB=20
 STORAGE_MAX_CONCURRENT_UPLOADS=5
 STORAGE_MIN_FREE_MEMORY_MB=500
 STORAGE_ENABLE_QUOTAS=true
-NEXT_PUBLIC_STORAGE_MAX_FILE_SIZE_MB=20
 # Fill in the key that signs upload URLs; without it, file uploads are refused.
 # See infrastructure/UPGRADE.md, "Uploads use their own storage key".
 UPLOAD_SIGNING_ACCESS_KEY_ID=
