@@ -268,6 +268,7 @@ describe('POST /api/upload/presign', () => {
         driveId: 'drive-1',
         fileSize: 1024,
         mimeType: 'image/jpeg',
+        filename: VALID_BODY.filename,
       });
     });
 

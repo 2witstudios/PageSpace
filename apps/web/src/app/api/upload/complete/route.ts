@@ -29,7 +29,7 @@ interface CompleteRequestBody {
   // Tree ordering: drop a file before/after a sibling. Omitted = append at end.
   position?: 'before' | 'after' | null;
   afterNodeId?: string | null;
-  // contentHash / driveId / mimeType / fileSize are intentionally NOT read from
+  // contentHash / driveId / mimeType / fileSize / filename are intentionally NOT read from
   // the body — they are taken from the presign-reserved slot (see getSlotMetadata).
 }
 
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
   if (!reserved) {
     return NextResponse.json({ error: 'Invalid or expired jobId' }, { status: 403 });
   }
-  const { contentHash, driveId, fileSize, mimeType } = reserved;
+  const { contentHash, driveId, fileSize, mimeType, filename } = reserved;
   // Scoped MCP tokens may only act on the drive they were granted for.
   const scopeError = checkMCPCreateScope(auth, driveId);
   if (scopeError) return scopeError;
@@ -164,7 +164,7 @@ export async function POST(request: Request) {
       contentHash,
       driveId,
       title,
-      originalName: title,
+      originalName: filename ?? title,
       mimeType,
       fileSize,
       userId,
@@ -216,7 +216,7 @@ export async function POST(request: Request) {
       await chargeStorageForStore(userId, driveId, fileSize, { pageId: newPage.id, eventType: 'upload' });
     }
 
-    await recordPageUpload({ request, userId, driveId, pageId: newPage.id, contentHash, fileName: title, mimeType, fileSize });
+    await recordPageUpload({ request, userId, driveId, pageId: newPage.id, contentHash, fileName: filename ?? title, mimeType, fileSize });
   } catch (err) {
     console.error('Post-commit bookkeeping failed for upload:', err);
   }

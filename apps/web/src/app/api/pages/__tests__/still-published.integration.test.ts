@@ -595,8 +595,9 @@ describe('publishing', () => {
       await tx.execute(sql`lock table published_pages in share mode`);
       publishing = publishRoot();
       await vi.waitFor(async () => {
-        const { rows } = await db.execute(sql`select 1 from pg_locks where relation = 'published_pages'::regclass and not granted`);
-        expect(rows.length).toBeGreaterThan(0);
+        // It holds this page while it writes. Who waits for the table says nothing: other test files write to it too.
+        const free = await db.select({ id: pages.id }).from(pages).where(eq(pages.id, w.root)).for('update', { skipLocked: true });
+        expect(free).toEqual([]);
       }, { timeout: 5000 });
       trashing = trashOne(w.root, true);
       await new Promise((resolve) => setTimeout(resolve, 300));

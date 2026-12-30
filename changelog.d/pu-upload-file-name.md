@@ -1,0 +1,1 @@
+- **An uploaded file keeps its own name when its page gets another title.** Downloading a file under 64 MB that was uploaded with a title of its own used the title as the file name, without its extension.
