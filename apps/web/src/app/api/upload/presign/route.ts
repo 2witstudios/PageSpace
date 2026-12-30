@@ -123,6 +123,7 @@ export async function POST(request: Request) {
     driveId,
     fileSize,
     mimeType,
+    filename,
   });
   if (!jobId) {
     return NextResponse.json(

@@ -20,6 +20,8 @@ export interface UploadSlotMetadata {
   driveId: string;
   fileSize: number;
   mimeType: string;
+  /** The file's own name, which a page's title may differ from. */
+  filename?: string;
   attachmentTarget?: AttachmentTarget;
 }
 

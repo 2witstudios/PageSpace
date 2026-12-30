@@ -60,15 +60,8 @@ export interface UploadFileInput {
   /** Declared media type. Sent verbatim as the PUT's `Content-Type` — see `uploadBytes`. */
   readonly mimeType: string;
   /**
-   * Page title. Defaults to `filename`.
-   *
-   * CAVEAT, and it is a server-side one: `/complete` writes this value into
-   * `originalFileName` and `fileMetadata.originalName` as well as the title,
-   * and `/presign` does not retain `filename` in the reservation. So a title
-   * that DIFFERS from the filename replaces the recorded original name —
-   * there is nowhere else it survives. Preserving both requires the
-   * completion contract to carry the filename separately; until it does,
-   * pass a divergent title only when losing the original name is acceptable.
+   * Page title. Defaults to `filename`, which the server keeps as the file's
+   * name either way. A server from before December 2026 replaces it with the title.
    */
   readonly title?: string;
   readonly parentId?: string | null;
