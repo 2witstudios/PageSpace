@@ -8,7 +8,7 @@ import { stageFor } from '../stage/stage';
 import { renderTabBar } from '../tabs/tab-bar.render';
 import { renderShell } from './shell.render';
 
-const shell = (desktopFrame: boolean | undefined): string => {
+const shell = (desktopFrame: boolean | undefined, pageMovesWindow = false): string => {
   const stage = stageFor('/drive-1');
   const workspace = layoutFor(stage, {
     collapsedSections: [], imagoCollapsed: false, imagoClosed: false,
@@ -21,6 +21,7 @@ const shell = (desktopFrame: boolean | undefined): string => {
       workspace,
       tier: 'desktop',
       desktopFrame,
+      pageMovesWindow,
       rail: h('p', null, 'rail'),
       banner: h('p', null, 'banner'),
       tabBar: h('p', null, 'tabs'),
@@ -54,6 +55,15 @@ describe('renderShell() under the desktop app', () => {
 });
 
 describe('renderShell() drag areas', () => {
+  test('the frame says when the page moves the window', () => {
+    assert({
+      given: 'the desktop frame with and without the page moving the window',
+      should: 'carry data-page-moves-window, which turns the native drag regions off, only for the first',
+      actual: [shell(true, true).includes('data-page-moves-window=""'), shell(true).includes('data-page-moves-window')],
+      expected: [true, false],
+    });
+  });
+
   test('the bezel above the sheet drags the window, in the desktop app only', () => {
     const bezel = /<div class="[^"]*h-2[^"]*" data-desktop-drag=""/;
     assert({

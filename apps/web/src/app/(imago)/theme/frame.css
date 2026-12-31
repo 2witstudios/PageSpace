@@ -369,6 +369,14 @@ canvas[data-orb-color='pink'] {
   -webkit-app-region: initial;
 }
 
+/* From macOS 27.2 the system can refuse to drag a window that draws its own title bar, and a
+   press on a drag region never reaches the page. There the page moves the window itself
+   (ui/frame/shell/window-move.ts), so its chrome must not be a drag region. The :not() repeats
+   the installed shell's own selector, which this has to outweigh. */
+[data-desktop-frame][data-page-moves-window]:not([data-tier='phone']) :is([data-desktop-drag], [data-desktop-mac-drag]) {
+  -webkit-app-region: no-drag;
+}
+
 /* A <details> summary used as a control: no disclosure triangle in any
    engine (WebKit draws its own marker). */
 @utility summary-plain {

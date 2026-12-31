@@ -1,0 +1,1 @@
+- Fixed the desktop app window not moving when dragged by its top bar on macOS 27.2 and later, where macOS can refuse to drag any app that draws its own title bar. PageSpace now moves the window itself there; double-clicking the bar still zooms it.

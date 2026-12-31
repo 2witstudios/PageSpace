@@ -80,6 +80,7 @@ import { renderShell } from './shell.render';
 import { useHydrated } from './use-hydrated';
 import { followedPath } from './followed-path';
 import { useDesktopFrame } from './desktop-frame';
+import { usePageMovesWindow } from './window-move';
 import { RetainedSurface } from '@/imago/retained-adapters/retained-provider';
 import { CallBarElsewhere } from '@/imago/retained-adapters/running-call';
 import { OrgReauthenticationPrompt } from '@/components/auth/OrgReauthenticationPrompt';
@@ -334,6 +335,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
   const drive = drives?.find((entry) => entry.id === stage.driveId);
   const title = missing ? 'Not found' : stageTitle(stage);
   const desktopFrame = useDesktopFrame();
+  const pageMovesWindow = usePageMovesWindow(desktopFrame);
   // The frame ends at the on-screen keyboard on every tier, so the composer and every screen's foot stay above it.
   const keyboardFrame = useKeyboardFrame();
   // A phone has no columns: every screen's head opens the drawer, and Ask (Imago) ends the head
@@ -455,6 +457,7 @@ function ShellFrame({ children, homeDriveId }: Omit<ShellProps, 'initialDrives'>
     },
     hydrated,
     desktopFrame,
+    pageMovesWindow,
     keyboardFrame,
     rail: (
       <Rail
