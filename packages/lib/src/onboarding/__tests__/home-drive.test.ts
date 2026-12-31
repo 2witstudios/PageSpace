@@ -66,6 +66,8 @@ vi.mock('../../memory/memory-pages', () => ({
 vi.mock('../../agents/provision-imago-agents', () => ({
   provisionImagoAgents: vi.fn(),
 }));
+// Real behaviour: services/drive-envs/__tests__/home-env.integration.test.ts.
+vi.mock('../../services/drive-envs/home-env', () => ({ ensureHomeEnvOfUser: vi.fn() }));
 vi.mock('../../logging/logger-config', () => ({
   loggers: { ai: { error: vi.fn() } },
 }));

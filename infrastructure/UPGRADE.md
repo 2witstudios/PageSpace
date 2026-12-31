@@ -1062,9 +1062,9 @@ roll, so once it has succeeded the table is gone.
 
 Every Home drive now has a default environment, **Home**: the one machine the
 owner's Global Assistant and Imago sessions run in, instead of a fresh sandbox
-per conversation. It is created lazily on first use, so this backfill is
-optional for correctness — it only makes Home appear in every user's env list
-up front. Run it after deploying the release that carries `0388` (additive: an
+per conversation. Every account gets it, on every plan: at sign-in, or when Imago
+is next opened. This backfill gives it to all existing accounts at once instead.
+Run it after deploying the release that carries `0388` (additive: an
 `isHome` column and a partial unique index).
 
 ```bash

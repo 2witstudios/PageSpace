@@ -14,6 +14,7 @@ import { db } from '@pagespace/db/db';
 import { and, eq, inArray } from '@pagespace/db/operators';
 import { users } from '@pagespace/db/schema/auth';
 import { drives, pages } from '@pagespace/db/schema/core';
+import { driveEnvs } from '@pagespace/db/schema/drive-envs';
 import { activityLogs } from '@pagespace/db/schema/monitoring';
 import { factories } from '@pagespace/db/test/factories';
 import { sessionService } from '@pagespace/lib/auth/session-service';
@@ -116,6 +117,21 @@ describe('GET /api/user/builtin-agents (integration)', () => {
     const homes = await db.select({ id: drives.id, kind: drives.kind }).from(drives).where(eq(drives.ownerId, user.id));
     expect(homes).toEqual([{ id: expect.any(String), kind: 'HOME' }]);
     expect(await db.select({ driveId: pages.driveId }).from(pages).where(eq(pages.id, imago.pageId as string))).toEqual([{ driveId: homes[0].id }]);
+  });
+
+  it('given an account set up before Home environments, still signed in, should give it one when Imago opens, once', async () => {
+    const { user } = await provisionedUser();
+    const token = await sessionFor(user.id);
+    const homeEnvs = () => db.select({ id: driveEnvs.id, isHome: driveEnvs.isHome, sandboxId: driveEnvs.sandboxId }).from(driveEnvs)
+      .innerJoin(drives, eq(drives.id, driveEnvs.driveId)).where(eq(drives.ownerId, user.id));
+    expect(await homeEnvs()).toEqual([]);
+
+    await agentsOf(await GET(requestAs(token)));
+    const first = await homeEnvs();
+    await agentsOf(await GET(requestAs(token)));
+
+    expect(first).toEqual([{ id: expect.any(String), isHome: true, sandboxId: null }]);
+    expect(await homeEnvs()).toEqual(first);
   });
 
   it('given a trashed agent page, should report that key as not provisioned', async () => {
