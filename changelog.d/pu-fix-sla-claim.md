@@ -1,0 +1,1 @@
+- **The Enterprise box on the pricing page lists only what is offered.** It no longer mentions a 99.9% SLA, and "Dedicated account manager" now reads "Direct contact with the PageSpace team".

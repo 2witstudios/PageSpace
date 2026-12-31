@@ -365,11 +365,7 @@ export default function PricingPage() {
                     </li>
                     <li className="flex items-center gap-2">
                       <Check className="h-4 w-4 text-green-500" />
-                      Dedicated account manager
-                    </li>
-                    <li className="flex items-center gap-2">
-                      <Check className="h-4 w-4 text-green-500" />
-                      99.9% SLA
+                      Direct contact with the PageSpace team
                     </li>
                   </ul>
                 </div>
