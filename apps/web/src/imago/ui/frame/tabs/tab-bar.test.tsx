@@ -139,6 +139,29 @@ describe('TabBar (IMC-1.5)', () => {
     });
   });
 
+  test('the active tab is scrolled into view', async () => {
+    const seen: (string | null)[] = [];
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: Element) {
+        seen.push(this.getAttribute('data-tab-path'));
+      },
+    });
+    navigation.pathname = '/d1/messages/ops';
+    try {
+      const root = render();
+      await settle(() => expect(tabs(root)).toHaveLength(3));
+      assert({
+        given: 'more tabs than the strip can show, with the last one active',
+        should: 'scroll the tablist to the active tab',
+        actual: seen.at(-1),
+        expected: '/d1/messages/ops',
+      });
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
   test('New tab opens a tab on the drive home', async () => {
     const root = render();
     await settle(() => {

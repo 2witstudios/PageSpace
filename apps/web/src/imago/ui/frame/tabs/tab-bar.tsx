@@ -260,6 +260,12 @@ export function TabBar({ stage, driveKey, homeHref }: TabBarProps) {
   );
   const [dragging, setDragging] = useState(false);
   const [trough, setTrough] = useState<HTMLDivElement | null>(null);
+  // The tablist scrolls once its tabs are at their smallest: keep the one on screen in view.
+  const currentId = open.tabs.find((tab) => open.isCurrent(tab))?.id ?? null;
+  useEffect(() => {
+    if (currentId === null) return;
+    trough?.querySelector('[role="tab"][aria-selected="true"]')?.closest('[data-tab-path]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [trough, currentId, open.tabs.length]);
   const noneSelected = !open.tabs.some((tab) => open.isCurrent(tab));
   const positionOf = (id: string | number): string => `${open.tabs.findIndex((tab) => tab.id === id) + 1} of ${open.tabs.length}`;
   const announcements: Announcements = {

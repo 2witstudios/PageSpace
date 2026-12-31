@@ -8,8 +8,11 @@ export const tabBarClass =
 export const tabControlClass =
   'flex size-head-control flex-none cursor-pointer items-center justify-center self-center rounded-md border-0 bg-transparent text-ink-muted hover:bg-fill disabled:cursor-default disabled:text-ink-faint disabled:hover:bg-transparent';
 
-/** The open pages themselves: the tablist, which shrinks so the tabs do. */
-export const tabListClass = 'flex min-w-0 items-center gap-1';
+/**
+ * The open pages themselves: the tablist, which shrinks so the tabs do, then scrolls once they are
+ * at their smallest, so none covers New tab. Full height, so the scroll box clips no tab's shadow.
+ */
+export const tabListClass = 'flex min-w-0 items-center gap-1 self-stretch overflow-x-auto px-1 scrollbar-none';
 
 /**
  * Open pages sit as pills in the trough, with the active one raised. A pinned tab (IMX-6.6) is

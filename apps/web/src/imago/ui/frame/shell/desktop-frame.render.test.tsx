@@ -53,6 +53,18 @@ describe('renderShell() under the desktop app', () => {
   });
 });
 
+describe('renderShell() drag areas', () => {
+  test('the bezel above the sheet drags the window, in the desktop app only', () => {
+    const bezel = /<div class="[^"]*h-2[^"]*" data-desktop-drag=""/;
+    assert({
+      given: 'the shell rendered with and without the desktop frame',
+      should: 'add the draggable bezel only for the desktop app, and mark the columns the drag CSS resets',
+      actual: [bezel.test(shell(true)), bezel.test(shell(false)), shell(true).includes('data-columns=""')],
+      expected: [true, false, true],
+    });
+  });
+});
+
 describe('renderTabBar() drag region', () => {
   test('the tab strip is a drag region, and the Back, Forward and New tab controls stay clickable', () => {
     const html = renderToString(
@@ -67,13 +79,14 @@ describe('renderTabBar() drag region', () => {
     );
     assert({
       given: 'the tab bar rendered with one open tab',
-      should: 'mark the trough and the tablist itself as drag regions (Electron drags only the marked element) without marking the tabs or buttons',
+      should: 'mark the trough, the tablist and the empty strip after New tab as drag regions, without marking the tabs or buttons',
       actual: [
         /data-desktop-drag=""[^>]*>[\s\S]*role="tablist"/.test(html),
         /role="tablist"[^>]*data-desktop-drag=""/.test(html),
+        /aria-label="New tab"[\s\S]*<div data-desktop-drag=""/.test(html),
         html.split('data-desktop-drag').length - 1,
       ],
-      expected: [true, true, 2],
+      expected: [true, true, true, 3],
     });
   });
 });

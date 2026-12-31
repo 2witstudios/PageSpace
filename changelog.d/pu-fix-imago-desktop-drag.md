@@ -1,0 +1,1 @@
+- Fixed the desktop app window not dragging by the tab strip once a sidebar or page had been scrolled. The thin edge above the tabs now drags the window too, and a full tab strip always keeps some empty space to grab.
