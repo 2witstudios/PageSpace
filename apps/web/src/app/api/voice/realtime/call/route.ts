@@ -128,9 +128,9 @@ export async function POST(request: Request) {
       typeof conversationIdRaw === 'string' && conversationIdRaw.length > 0
         ? conversationIdRaw
         : undefined;
-    // The composer's switches, read as a typed message's are; absent, they are off.
+    // The composer's switches, read as a typed message's are; absent, read-only and image generation are off and web search is on.
     const sent = (body ?? {}) as { isReadOnly?: unknown; webSearchEnabled?: unknown; imageGenEnabled?: unknown };
-    const switches = { readOnly: sent.isReadOnly === true, webSearch: sent.webSearchEnabled === true, imageGen: sent.imageGenEnabled === true };
+    const switches = { readOnly: sent.isReadOnly === true, webSearch: sent.webSearchEnabled !== false, imageGen: sent.imageGenEnabled === true };
     const agentPageIdRaw = (body as { agentPageId?: unknown } | undefined)?.agentPageId;
     const namedAgentPageId =
       typeof agentPageIdRaw === 'string' && agentPageIdRaw.length > 0 ? agentPageIdRaw : undefined;

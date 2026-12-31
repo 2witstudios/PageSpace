@@ -7,7 +7,7 @@
  * - showPageTree: Whether to include workspace structure in AI context
  * - currentProvider/currentModel: User's selected AI provider configuration
  * - isAnyProviderConfigured: Whether any AI provider has valid credentials
- * - webSearchEnabled: Whether web search tool is enabled
+ * - webSearchEnabled: Whether Imago may search the web (Settings only; a page agent's own tool list decides its)
  * - writeMode: Whether AI can make changes (true) or read-only (false)
  *
  * Replaces the previous pattern of duplicated local state + custom events.
@@ -17,7 +17,9 @@ import { create } from 'zustand';
 import { fetchWithAuth } from '@/lib/auth/auth-fetch';
 
 const SHOW_PAGE_TREE_KEY = 'pagespace:assistant:showPageTree';
-const WEB_SEARCH_KEY = 'pagespace:assistant:webSearchEnabled';
+// Not the old `webSearchEnabled` key: a 'false' there is what the removed chat-input toggle left when switched back to
+// its old default, not a choice to turn web search off.
+const WEB_SEARCH_KEY = 'pagespace:assistant:webSearch';
 const WRITE_MODE_KEY = 'pagespace:assistant:writeMode';
 const IMAGE_GEN_KEY = 'pagespace:assistant:imageGenEnabled';
 
@@ -30,7 +32,7 @@ interface AssistantSettingsState {
   subscriptionTier: string;
   isAdmin: boolean;
 
-  // Chat input toggles (persisted to localStorage)
+  // Per-browser switches (persisted to localStorage)
   webSearchEnabled: boolean;
   writeMode: boolean; // true = write mode, false = read-only
   imageGenEnabled: boolean; // Whether the image-generation tool is enabled
@@ -46,7 +48,6 @@ interface AssistantSettingsState {
 
   // Toggle actions
   setWebSearchEnabled: (enabled: boolean) => void;
-  toggleWebSearch: () => void;
   setWriteMode: (enabled: boolean) => void;
   toggleWriteMode: () => void;
   toggleShowPageTree: () => void;
@@ -62,7 +63,7 @@ export const useAssistantSettingsStore = create<AssistantSettingsState>()((set, 
   isAnyProviderConfigured: false,
   subscriptionTier: 'free',
   isAdmin: false,
-  webSearchEnabled: false,
+  webSearchEnabled: true,
   writeMode: true, // Default to write mode (full access)
   imageGenEnabled: false,
   isLoading: false,
@@ -104,16 +105,6 @@ export const useAssistantSettingsStore = create<AssistantSettingsState>()((set, 
     if (typeof window !== 'undefined') {
       localStorage.setItem(WEB_SEARCH_KEY, String(enabled));
     }
-  },
-
-  toggleWebSearch: () => {
-    set((state) => {
-      const next = !state.webSearchEnabled;
-      if (typeof window !== 'undefined') {
-        localStorage.setItem(WEB_SEARCH_KEY, String(next));
-      }
-      return { webSearchEnabled: next };
-    });
   },
 
   setWriteMode: (enabled: boolean) => {
@@ -159,7 +150,7 @@ export const useAssistantSettingsStore = create<AssistantSettingsState>()((set, 
     // Apply localStorage values immediately (synchronously) so components
     // that read the store before the API responds see the correct toggle state.
     let showPageTree = false;
-    let webSearchEnabled = false;
+    let webSearchEnabled = true;
     let writeMode = true;
     let imageGenEnabled = false;
 

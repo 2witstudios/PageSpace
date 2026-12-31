@@ -149,15 +149,15 @@ describe('describeAgentToolSurface against a real agent row (issue #2460)', () =
     expect(surface!.blocked).toEqual([]);
   });
 
-  it('classifies the composer-toggle pair as conditional, never granted', async () => {
+  it('classifies the composer-toggle tool as conditional, never granted, and web_search as granted', async () => {
     if (!dbAvailable) return;
 
-    const { agent } = await createAgent(['read_page', 'web_search'], true);
+    const { agent } = await createAgent(['read_page', 'web_search', 'generate_image'], true);
 
     const surface = await buildSessionToolsDeps().describeAgentToolSurface(agent.id);
 
-    expect(surface!.granted).toEqual(['read_page']);
-    expect(surface!.conditional).toEqual(['web_search']);
+    expect(surface!.granted).toEqual(['read_page', 'web_search']);
+    expect(surface!.conditional).toEqual(['generate_image']);
     expect(surface!.notes.join(' ')).toContain('composer toggle');
   });
 

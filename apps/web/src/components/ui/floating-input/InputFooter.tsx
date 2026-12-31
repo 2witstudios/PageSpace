@@ -14,10 +14,6 @@ import { ToolsPopover } from './ToolsPopover';
 
 
 export interface InputFooterProps {
-  /** Whether web search is enabled */
-  webSearchEnabled?: boolean;
-  /** Callback when web search is toggled */
-  onWebSearchToggle?: (enabled: boolean) => void;
   /** Whether image generation is enabled */
   imageGenEnabled?: boolean;
   /** Callback when image generation is toggled */
@@ -83,13 +79,11 @@ export interface InputFooterProps {
  * InputFooter - Footer menu for the floating input card.
  *
  * Contains:
- * - Tools popover (left) - web search, write mode, context, MCP toggles
+ * - Tools popover (left) - image generation, write mode, context, MCP toggles
  * - Provider/Model selector (right)
  * - Mic button (right, after model selector)
  */
 export function InputFooter({
-  webSearchEnabled = false,
-  onWebSearchToggle,
   imageGenEnabled = false,
   onImageGenToggle,
   canUseImageGen = false,
@@ -134,8 +128,6 @@ export function InputFooter({
         {leading}
         <ToolsPopover
           iconOnly={compact}
-          webSearchEnabled={webSearchEnabled}
-          onWebSearchToggle={onWebSearchToggle}
           imageGenEnabled={imageGenEnabled}
           onImageGenToggle={onImageGenToggle}
           canUseImageGen={canUseImageGen}

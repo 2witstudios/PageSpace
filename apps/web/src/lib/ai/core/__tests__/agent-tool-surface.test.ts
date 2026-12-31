@@ -210,17 +210,17 @@ describe('formatConfigSurfaceNotes — the config audience hears one thing more'
 });
 
 /**
- * `web_search` and `generate_image` never pass through the allowlist at all:
- * `page-chat-turn.ts` lifts them out BEFORE it (step 2) and puts them back only
- * for a request whose composer toggle is on (steps 4/4b). A dispatched worker
- * turn carries no toggles, so a worker never gets them however its agent is
- * configured — reporting them as granted would be the same lie in a new place
- * (codex review, PR #2484).
+ * `generate_image` never passes through the allowlist at all:
+ * `selectPageAgentTools` lifts it out BEFORE it and puts it back only for a
+ * request whose composer toggle is on. A dispatched worker turn carries no
+ * toggles, so a worker never gets it however its agent is configured —
+ * reporting it as granted would be the same lie in a new place (codex review,
+ * PR #2484). `web_search` is an ordinary tool the allowlist decides.
  */
-describe('the composer-toggle pair is neither granted nor blocked', () => {
+describe('the composer-toggle tool is neither granted nor blocked', () => {
   const WITH_TOGGLES = [...REGISTERED, 'web_search', 'generate_image'];
 
-  it('given them in enabledTools, should report them as runtime-conditional, not effective', () => {
+  it('given it in enabledTools, should report it as runtime-conditional, and web_search as granted', () => {
     const surface = describeAgentToolSurface({
       enabledTools: ['read_page', 'web_search', 'generate_image'],
       sandboxEnabled: false,
@@ -228,14 +228,14 @@ describe('the composer-toggle pair is neither granted nor blocked', () => {
       registeredToolNames: WITH_TOGGLES,
     });
 
-    expect(surface.granted).toEqual(['read_page']);
-    expect(surface.conditional).toEqual(['web_search', 'generate_image']);
+    expect(surface.granted).toEqual(['read_page', 'web_search']);
+    expect(surface.conditional).toEqual(['generate_image']);
     // Not a blocked config: the same agent works fine in a browser chat with
-    // the toggle on, so a spawn must not refuse over them.
+    // the toggle on, so a spawn must not refuse over it.
     expect(surface.blocked).toEqual([]);
   });
 
-  it('given an UNCONFIGURED agent, should keep them out of the effective set too', () => {
+  it('given an UNCONFIGURED agent, should keep it out of the effective set too', () => {
     const surface = describeAgentToolSurface({
       enabledTools: null,
       sandboxEnabled: true,
@@ -243,13 +243,14 @@ describe('the composer-toggle pair is neither granted nor blocked', () => {
       registeredToolNames: WITH_TOGGLES,
     });
 
-    expect(surface.granted).not.toContain('web_search');
-    expect(surface.conditional).toEqual(['web_search', 'generate_image']);
+    expect(surface.granted).toContain('web_search');
+    expect(surface.granted).not.toContain('generate_image');
+    expect(surface.conditional).toEqual(['generate_image']);
   });
 
-  it('should say out loud that a dispatched worker never receives them', () => {
+  it('should say out loud that a dispatched worker never receives it', () => {
     const surface = describeAgentToolSurface({
-      enabledTools: ['web_search'],
+      enabledTools: ['generate_image'],
       sandboxEnabled: false,
       toolExposureMode: 'upfront',
       registeredToolNames: WITH_TOGGLES,
@@ -260,11 +261,20 @@ describe('the composer-toggle pair is neither granted nor blocked', () => {
     expect(note).toContain('worker');
   });
 
-  it('is exactly the set tool-exposure keeps upfront — drift in either must fail here, not silently', () => {
-    // If a third tool is ever added to ALWAYS_UPFRONT_TOOLS, it is upfront for
-    // a reason that may have nothing to do with a composer toggle. This pin
-    // forces that decision to be made deliberately in both places.
-    expect([...RUNTIME_TOGGLE_TOOL_NAMES].sort()).toEqual([...ALWAYS_UPFRONT_TOOLS].sort());
+  it('is always kept upfront — execute_tool would reject a tool added after the allowlist', () => {
+    expect([...RUNTIME_TOGGLE_TOOL_NAMES].filter((name) => !ALWAYS_UPFRONT_TOOLS.has(name))).toEqual([]);
+  });
+
+  it('given search mode, should not call web_search deferred: its schema is always sent', () => {
+    const surface = describeAgentToolSurface({
+      enabledTools: ['web_search'],
+      sandboxEnabled: false,
+      toolExposureMode: 'search',
+      registeredToolNames: WITH_TOGGLES,
+    });
+
+    expect(surface.granted).toEqual(['web_search']);
+    expect(surface.deferred).toEqual([]);
   });
 });
 

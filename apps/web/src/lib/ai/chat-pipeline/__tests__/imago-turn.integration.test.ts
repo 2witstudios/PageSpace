@@ -286,13 +286,18 @@ describe('IMG-10.10 — the tools Imago is handed', () => {
   it.each<[string, Toggles]>([
     ['the default toggles', {}],
     ['read-only', { isReadOnly: true }],
-    ['web search on', { webSearchEnabled: true }],
-    ['read-only with web search on', { isReadOnly: true, webSearchEnabled: true }],
+    ['web search off', { webSearchEnabled: false }],
+    ['read-only with web search off', { isReadOnly: true, webSearchEnabled: false }],
     ['image generation requested by a non-admin', { imageGenEnabled: true }],
   ])('given %s and no location, should hand Imago tool discovery, finish and ask_user', async (_label, toggles) => {
     const imago = await pageTurn(world.imagoPageId, toggles);
 
     expect(imago.toolNames).toEqual(expect.arrayContaining(['tool_search', 'execute_tool', 'finish', 'ask_user']));
+  });
+
+  it('should hand Imago web search unless it is switched off', async () => {
+    expect((await pageTurn(world.imagoPageId, {})).toolNames).toContain('web_search');
+    expect((await pageTurn(world.imagoPageId, { webSearchEnabled: false })).toolNames).not.toContain('web_search');
   });
 
   it('given a drive in view, should hand Imago that drive\'s integrations, and none of another drive', async () => {

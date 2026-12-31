@@ -12,8 +12,8 @@
  *
  * Tool names must exist in the web-owned workspace tool registry — this package
  * cannot import it, so `apps/web/src/lib/ai/core/__tests__/builtin-agents-tools.test.ts`
- * enforces it. `web_search` is deliberately absent: it is a per-request runtime
- * toggle that an `enabledTools` allowlist cannot grant (`agent-tool-surface.ts`).
+ * enforces it. `web_search` is not listed: in its owner's chat Imago has it by the
+ * Web search switch in Settings, which is on unless they turn it off.
  */
 
 export const BUILTIN_AGENT_KEYS = ['imago'] as const;

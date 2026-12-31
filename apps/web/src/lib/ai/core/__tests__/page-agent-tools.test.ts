@@ -12,7 +12,7 @@ import { selectPageAgentTools } from '../page-agent-tools';
 const registry = Object.fromEntries(
   ['read_page', 'create_page', 'create_drive', 'web_search', 'generate_image', 'bash', 'spawn_session', 'browser_login', 'http_request', 'show_page', 'list_panes'].map((name) => [name, {}]),
 ) as unknown as ToolSet;
-const off = { readOnly: false, webSearch: false, imageGen: false };
+const off = { readOnly: false, imageGen: false };
 const select = async ({ agent = {}, switches = {}, ...over }: { agent?: object; switches?: object; [key: string]: unknown } = {}) => Object.keys(await selectPageAgentTools({
   registry, agent: { pageId: 'agent', enabledTools: null, sandboxEnabled: false, ...agent }, switches: { ...off, ...switches },
   conversationId: 'c1', actor: credentialActor('u1', null), isAdmin: false, driveScoped: false, presentationHost: null, ...over,
@@ -27,7 +27,7 @@ beforeEach(() => {
 
 describe('selectPageAgentTools', () => {
   it('gives an agent with no saved list every tool but the composer’s, the sandbox’s and those needing a screen', async () => {
-    expect(await select()).toEqual(['create_drive', 'create_page', 'http_request', 'read_page']);
+    expect(await select()).toEqual(['create_drive', 'create_page', 'http_request', 'read_page', 'web_search']);
     expect(eligibility).not.toHaveBeenCalled();
   });
 
@@ -36,15 +36,15 @@ describe('selectPageAgentTools', () => {
     expect(await select({ agent: { enabledTools: [] } })).toEqual([]);
   });
 
-  it('gives web search by its switch alone, and image generation by its switch to an administrator', async () => {
+  it('gives web search by the saved list alone, and image generation by its switch to an administrator', async () => {
     const enabledTools = ['read_page', 'web_search', 'generate_image'];
-    expect(await select({ agent: { enabledTools } })).toEqual(['read_page']);
-    expect(await select({ agent: { enabledTools: ['read_page'] }, switches: { webSearch: true, imageGen: true } })).toEqual(['read_page', 'web_search']);
+    expect(await select({ agent: { enabledTools } })).toEqual(['read_page', 'web_search']);
+    expect(await select({ agent: { enabledTools: ['read_page'] }, switches: { webSearch: true, imageGen: true } })).toEqual(['read_page']);
     expect(await select({ agent: { enabledTools: [] }, switches: { imageGen: true }, isAdmin: true })).toEqual(['generate_image']);
   });
 
   it('gives nothing that writes when read-only, image generation included', async () => {
-    expect(await select({ switches: { readOnly: true, webSearch: true, imageGen: true }, isAdmin: true })).toEqual(['read_page', 'web_search']);
+    expect(await select({ switches: { readOnly: true, imageGen: true }, isAdmin: true })).toEqual(['read_page', 'web_search']);
   });
 
   it('gives the sandbox when it is on and the payer’s plan covers it, and only its free part when it does not', async () => {
@@ -59,7 +59,7 @@ describe('selectPageAgentTools', () => {
 
   it('leaves out account tools the deployment has not set up, and account-level ones for a drive-scoped credential', async () => {
     accounts.mockReturnValue(false);
-    expect(await select({ driveScoped: true })).toEqual(['create_page', 'read_page']);
+    expect(await select({ driveScoped: true })).toEqual(['create_page', 'read_page', 'web_search']);
   });
 
   it('adds the caller’s saved tools to what the sandbox gates left', async () => {

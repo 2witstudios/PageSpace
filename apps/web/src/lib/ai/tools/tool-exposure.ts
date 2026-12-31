@@ -1,5 +1,5 @@
 import type { ToolSet } from 'ai';
-import { CORE_TOOL_NAMES } from '../core/stub-tools';
+import { ALWAYS_UPFRONT_TOOLS, CORE_TOOL_NAMES } from '../core/stub-tools';
 import { TOOL_DISCOVERY_PROMPT, buildNonCoreToolNamesPrompt } from '../core/system-prompt';
 import type { SkillSearchEntry } from '../core/skill-catalog';
 import { createToolSearchTool } from './tool-search-tool';
@@ -7,42 +7,14 @@ import { createExecuteTool } from './execute-tool';
 
 export type ToolExposureMode = 'upfront' | 'search';
 
-/**
- * Tools added by runtime composer toggles rather than by an agent's saved allowlist,
- * which therefore must stay directly callable instead of being deferred behind
- * execute_tool. Every turn that exposes the composer toggles shares this set.
- *
- * They break in different ways if deferred, which is why they are sent upfront:
- * - A page agent's turn passes the agent's saved `enabledTools` to execute_tool,
- *   so a toggled-on tool absent from that allowlist is rejected at dispatch.
- * - The person's own Imago sets no allowlist, but advertises
- *   deferred tools by name in the system prompt without sending their schemas, so the
- *   model calls them directly and the AI SDK rejects them as unknown tools.
- *
- * Membership rule — why exactly these two, and not every toggled tool. Page chat
- * destructures `web_search` and `generate_image` out of the baseline BEFORE applying
- * the agent's saved allowlist, then re-adds them after it when the composer toggle is
- * on (chat/route.ts, Steps 2 / 4 / 4b). Bypassing the allowlist on the way IN is what
- * makes them fail on the way OUT: execute_tool re-checks the same allowlist, so a
- * deferred override is rejected as "not permitted" precisely when it was toggled on.
- * A tool is a member iff it has that bypass property.
- *
- * NOT `web_fetch`, despite sharing the web-search toggle (`WEB_SEARCH_TOOLS =
- * {web_search, web_fetch}` in core/tool-filtering.ts). It is never destructured as an
- * override and never re-added, so it flows through the normal allowlist path: either
- * the allowlist permits it (execute_tool's check passes, dispatch works) or the
- * allowlist drops it entirely (the model never sees it). It can never be
- * present-but-rejected, so it has nothing to be rescued from.
- */
-export const ALWAYS_UPFRONT_TOOLS: ReadonlySet<string> = new Set(['web_search', 'generate_image']);
+export { ALWAYS_UPFRONT_TOOLS };
 
 /**
  * Split a tool set into the tools handed to the model with full schemas ("core")
  * and the tools deferred behind execute_tool ("non-core").
  *
  * A tool is upfront when it is a core page/drive tool OR is named in
- * `alwaysUpfront`. The latter covers runtime-toggled tools (`web_search`,
- * `generate_image`) which are added independently of an agent's saved allowlist:
+ * `alwaysUpfront`. The latter covers `web_search` and `generate_image` (see ALWAYS_UPFRONT_TOOLS):
  * deferring them behind execute_tool makes them uncallable while their names are
  * still advertised in the system prompt, so the model calls them directly and the
  * AI SDK rejects them as unknown tools.
@@ -100,7 +72,7 @@ export function excludeAlwaysUpfront(
  *
  * `alwaysUpfront` names tools that must stay directly callable even in search mode
  * (and are kept out of the tool_search catalog). This is for runtime overrides such
- * as `web_search`, which is toggled on independently of the saved allowlist —
+ * as `generate_image`, which is toggled on independently of the saved allowlist —
  * deferring it behind execute_tool would trip that tool's allowlist check and reject
  * it whenever the agent's saved enabledTools omit it.
  *
@@ -118,7 +90,7 @@ export function applyToolExposureMode(
     return { tools, toolDiscoveryPrompt: '', nonCoreToolNames: '' };
   }
 
-  // Tools forced upfront (e.g. the web_search runtime override) are excluded from
+  // Tools forced upfront (e.g. the generate_image runtime override) are excluded from
   // both the deferral split and the searchable catalog.
   const deferrable = excludeAlwaysUpfront(tools, alwaysUpfront);
 

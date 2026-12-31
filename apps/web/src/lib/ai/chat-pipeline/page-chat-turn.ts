@@ -223,7 +223,7 @@ interface PageChatRequestBody {
   mcpTools?: MCPTool[];
   /** Optional read-only mode toggle. */
   isReadOnly?: boolean;
-  /** Optional web search toggle (defaults to false). */
+  /** Imago's web search switch (on unless false). A page agent's `enabledTools` decides its own. */
   webSearchEnabled?: boolean;
   showPageTree?: boolean;
   /** Optional image-generation toggle (defaults to false). */
@@ -433,7 +433,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       mcpTools, // MCP tool schemas from desktop client (optional)
       isReadOnly, // Optional read-only mode toggle
       showPageTree,
-      webSearchEnabled, // Optional web search toggle (defaults to false)
+      webSearchEnabled, // Imago's web search switch (on unless false)
       imageGenEnabled, // Optional image-generation toggle (defaults to false)
     }: PageChatRequestBody = requestBody;
 
@@ -584,8 +584,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
     // Extract custom agent configuration from page.
     // page.enabledTools seeds the composer's tool toggles on the client and is
     // enforced server-side (see agentEnabledTools filter below).
-    // Request-body toggles (isReadOnly, webSearchEnabled) are applied independently:
-    // isReadOnly filters the baseline; webSearchEnabled overrides the allowlist.
+    // The isReadOnly request toggle filters the baseline independently. webSearchEnabled
+    // applies to Imago only; here the allowlist decides web_search.
     const customSystemPrompt = page.systemPrompt;
 
     // Fetch drive prompt if page has includeDrivePrompt enabled
@@ -1367,8 +1367,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
 
     // Parse read-only mode (defaults to false for full access)
     const readOnlyMode = isReadOnly === true;
-    // Parse web search mode (defaults to false - disabled)
-    const webSearchMode = webSearchEnabled === true;
+    // Imago's web search: on unless switched off in Settings
+    const webSearchMode = webSearchEnabled !== false;
     loggers.ai.debug('AI Page Chat API: Tool modes', { isReadOnly: readOnlyMode, webSearchEnabled: webSearchMode });
 
     // null/undefined = unconfigured page — no restriction (backwards compat).
@@ -1436,7 +1436,7 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       filteredTools = await selectPageAgentTools({
         registry: pageSpaceTools,
         agent: { pageId: page.id, enabledTools: agentEnabledTools, sandboxEnabled },
-        switches: { readOnly: readOnlyMode, webSearch: webSearchMode, imageGen: imageGenEnabled === true },
+        switches: { readOnly: readOnlyMode, imageGen: imageGenEnabled === true },
         conversationId,
         actor: turnActor,
         isAdmin: isAdminUser,
@@ -1452,10 +1452,8 @@ export async function runPageChatTurn(ctx: PageChatTurnContext): Promise<Respons
       // schema directly. 'search' mirrors Imago — only core tools go
       // upfront; the rest are reached via tool_search/execute_tool. The allowlist has
       // already been applied above, so search mode can never discover a blocked tool.
-      // web_search is a runtime override (added by the webSearchEnabled toggle above,
-      // independent of the saved allowlist), so it must stay directly callable in
-      // search mode too — routing it through execute_tool would hit that tool's
-      // allowlist check and be rejected whenever the agent's saved enabledTools omit it.
+      // generate_image is a runtime override (independent of the saved allowlist), so it must
+      // stay directly callable in search mode too — execute_tool's allowlist check would reject it.
       toolExposureMode = (page.toolExposureMode as 'upfront' | 'search' | null) ?? 'upfront';
       // Capture BEFORE exposure so capability sections (TASK_MANAGEMENT, AGENTS, etc.) are
       // correctly included in search mode where non-core tools become callable via execute_tool

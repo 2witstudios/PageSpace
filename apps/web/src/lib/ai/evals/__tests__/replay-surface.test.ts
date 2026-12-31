@@ -70,8 +70,15 @@ describe('renderReplaySurface', () => {
     const { surface } = await render({ toolExposureMode: 'search' });
     expect(surface.tools.tool_search).toBeDefined();
     expect(surface.tools.execute_tool).toBeDefined();
-    const upfront = Object.keys(surface.tools).filter((n) => !['tool_search', 'execute_tool', 'finish', 'notify_user', 'ask_user'].includes(n));
+    const upfront = Object.keys(surface.tools).filter((n) => !['tool_search', 'execute_tool', 'finish', 'notify_user', 'ask_user', 'web_search'].includes(n));
     expect(upfront.every((n) => CORE_TOOL_NAMES.has(n))).toBe(true);
+  });
+
+  it('should let the allowlist decide web_search on a page agent, and the switch decide it on Imago', async () => {
+    expect((await render()).surface.allowedToolNames).toContain('web_search');
+    expect((await render({ enabledTools: ['read_page'], webSearchEnabled: true })).surface.allowedToolNames).not.toContain('web_search');
+    expect((await render({ surface: 'imago' })).surface.allowedToolNames).not.toContain('web_search');
+    expect((await render({ surface: 'imago', webSearchEnabled: true })).surface.allowedToolNames).toContain('web_search');
   });
 
   it('given sandboxEnabled off, should strip the sandbox family even when allowlisted', async () => {

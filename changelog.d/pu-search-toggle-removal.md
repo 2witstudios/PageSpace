@@ -1,0 +1,3 @@
+- **Web search is on by default, and its switch is gone from the chat input.** It is now set in one place for each agent.
+  - **Your agents** search the web when Web Search is in their tool list, or when the list has no limit. An agent with a limited list that leaves Web Search out no longer searches; tick it in the agent's settings to allow it.
+  - **Imago** follows the Web search switch in its own settings, under Behavior, which starts on, even if you had switched web search off before.

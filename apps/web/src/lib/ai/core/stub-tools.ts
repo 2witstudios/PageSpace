@@ -18,3 +18,16 @@ export const CORE_TOOL_NAMES = new Set([
   // load_skill" instruction is actionable in every exposure mode.
   'load_skill',
 ]);
+
+/**
+ * Tools always sent with their full schema, never deferred behind execute_tool in search mode.
+ *
+ * - `web_search`: needed often enough to be worth its schema. For a page agent the saved allowlist
+ *   decides it like any other tool; for Imago, the Web search switch in Settings.
+ * - `generate_image`: a composer toggle adds it AFTER the saved allowlist is applied
+ *   (`selectPageAgentTools`), so execute_tool, which re-checks that allowlist, would reject it
+ *   precisely when it was toggled on.
+ *
+ * Not `web_fetch`: it is deferred like any other non-core tool.
+ */
+export const ALWAYS_UPFRONT_TOOLS: ReadonlySet<string> = new Set(['web_search', 'generate_image']);

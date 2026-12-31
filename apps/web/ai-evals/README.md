@@ -79,20 +79,20 @@ Results (TAP plus the full transcript of every run) land in `apps/web/ai-evals/.
 Put them in `apps/web/ai-evals/<skill-id>/<what-it-checks>.sudo`. Copy `tool-calling/load-schema-before-call.sudo`:
 
 ```
-import 'skill:<skill-id>'                  # the skill(s) this scenario covers (a tag, not an injection)
+import 'skill:<skill-id>'
 
-agent = """                                # optional — defaults shown
-surface: page                              # page | imago
-toolExposureMode: search                   # upfront | search
-sandboxEnabled: false                      # true gives the agent bash/files/git/shells
-webSearchEnabled: false
-enabledTools: read_page, create_page       # optional allowlist; omit for every tool
-model: glm:glm-5.3                         # provider:model as stored on an agent; omit for the platform default
-systemPrompt: You are the release agent.   # optional owner prompt (a blank slate, as in the product)
-maxSteps: 6                                # optional step cap for this file; overrides --max-steps, so every comparison runs it the same
+agent = """
+surface: page
+toolExposureMode: search
+sandboxEnabled: false
+webSearchEnabled: true
+enabledTools: read_page, create_page
+model: glm:glm-5.3
+systemPrompt: You are the release agent.
+maxSteps: 6
 """
 
-fixtures = """                             # what tools return; a call no fixture covers fails with a no-fixture error
+fixtures = """
 read_page {"pageId":"p1"} => {"success":true,"content":"# Plan\n..."}
 """
 
@@ -103,6 +103,20 @@ The user's message for this turn.
 - Given <the situation>, should <an observable action or claim>
 - Given <the situation>, should <another one>
 ```
+
+The format has no comments, so keep notes out of the blocks. What each part means:
+
+- `import`: the skill(s) this scenario covers (a tag, not an injection).
+- `agent`: optional, and so is every line in it. `surface`, `toolExposureMode`, `sandboxEnabled` and `webSearchEnabled` are shown with their defaults.
+  - `surface`: `page` or `imago`.
+  - `toolExposureMode`: `upfront` or `search`.
+  - `sandboxEnabled`: `true` gives the agent bash, files, git and shells.
+  - `webSearchEnabled`: only for `surface: imago`. On a page agent, `enabledTools` decides `web_search`.
+  - `enabledTools`: an allowlist; omit it for every tool.
+  - `model`: `provider:model` as stored on an agent; omit it for the platform default.
+  - `systemPrompt`: the owner's prompt (a blank slate, as in the product).
+  - `maxSteps`: a step cap for this file. It overrides `--max-steps`, so every comparison runs it the same.
+- `fixtures`: what tools return. A call no fixture covers fails with a no-fixture error.
 
 Rules that keep scenarios meaningful:
 

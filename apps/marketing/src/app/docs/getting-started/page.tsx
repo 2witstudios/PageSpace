@@ -82,9 +82,8 @@ AI Chat pages are specialized AI conversations with custom configuration:
 1. Right-click in the **Pages** list and select **New AI Chat**
 2. Open the agent's settings to configure:
    - **System prompt**: custom instructions for the agent's behavior
-   - **Enabled tools**: which of the 97 workspace tools the agent can call
+   - **Enabled tools**: which of the 97 workspace tools the agent can call, web search included
    - **Read-only toggle**: when on, the agent can only read and search — no writes, no trash, no task updates
-   - **Web search toggle**: enables the \`web_search\` tool
    - **Provider / Model**: which AI model powers this agent
 3. The agent inherits context from its position in the hierarchy — an agent inside a project folder understands that project.
 

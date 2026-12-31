@@ -30,11 +30,9 @@ function sampleTools(): ToolSet {
 }
 
 describe('ALWAYS_UPFRONT_TOOLS', () => {
-  it('covers exactly the tools that bypass the agent allowlist on the way in', () => {
-    // Membership is NOT "shares a composer toggle" — it is "re-added after
-    // filterToolsForAgentAllowlist", which is what makes execute_tool's re-check reject
-    // it if deferred. web_fetch shares the web-search toggle but has no such bypass, so
-    // it is correctly absent. See the constant's doc comment.
+  it('covers web search and the composer’s image generation, and not web_fetch', () => {
+    // generate_image is re-added after filterToolsForAgentAllowlist, so execute_tool's re-check
+    // would reject it if deferred; web_search is worth its schema. See the constant's doc comment.
     expect([...ALWAYS_UPFRONT_TOOLS].sort()).toEqual(['generate_image', 'web_search']);
     expect(ALWAYS_UPFRONT_TOOLS.has('web_fetch')).toBe(false);
   });
