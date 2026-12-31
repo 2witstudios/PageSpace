@@ -465,6 +465,29 @@ describe('Imago desktop frame', () => {
     });
   });
 
+  test('no native drag regions where the page moves the window', async () => {
+    const css = await compile([]);
+    const found: [string, string][] = [];
+    css.walkRules((rule) => {
+      if (!rule.selector.includes('[data-page-moves-window]')) return;
+      rule.walkDecls('-webkit-app-region', (decl) => {
+        found.push([rule.selector.replace(/\s+/g, ' ').replaceAll('"', "'"), decl.value]);
+      });
+    });
+
+    assert({
+      given: 'a macOS that refuses window drags, whose drag regions also swallow the press',
+      should: 'turn every region off, outweighing the installed shell’s [frame]:not([phone]) [drag] rule',
+      actual: found,
+      expected: [
+        [
+          "[data-desktop-frame][data-page-moves-window]:not([data-tier='phone']) :is([data-desktop-drag], [data-desktop-mac-drag])",
+          'no-drag',
+        ],
+      ],
+    });
+  });
+
   test('controls scrolled out of a pane do not block the tab bar', async () => {
     const css = await compile([]);
     const regions: string[] = [];

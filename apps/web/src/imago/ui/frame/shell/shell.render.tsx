@@ -14,6 +14,8 @@ export type ShellRenderProps = {
   readonly tier: ViewportTier;
   readonly hydrated: boolean;
   readonly desktopFrame?: boolean;
+  /** The page moves the desktop window itself, because macOS may refuse to (window-move.ts). */
+  readonly pageMovesWindow?: boolean;
   /**
    * With the on-screen keyboard up (any tier): the visible part of the screen, which the frame
    * shrinks to (from 100dvh) so its foot sits on the keyboard. Null or omitted fills 100dvh.
@@ -59,6 +61,7 @@ export function renderShell(props: ShellRenderProps): ReactNode {
       data-tier={tier}
       data-hydrated={hydrated ? '' : undefined}
       data-desktop-frame={props.desktopFrame ? '' : undefined}
+      data-page-moves-window={props.pageMovesWindow ? '' : undefined}
       data-keyboard={keyboard === null ? undefined : ''}
     >
       {props.desktopFrame && !phone ? <div className={desktopBezelClass} data-desktop-drag="" aria-hidden="true" /> : null}
