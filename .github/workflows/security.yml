@@ -493,7 +493,7 @@ jobs:
           fetch-depth: 0
 
       - name: TruffleHog Secret Scan
-        uses: trufflesecurity/trufflehog@v3.100.2
+        uses: trufflesecurity/trufflehog@v3.101.0
         with:
           path: ./
           base: ${{ github.event.before }}
