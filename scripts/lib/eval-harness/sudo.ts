@@ -61,7 +61,7 @@ export const DEFAULT_SCENARIO_AGENT: ScenarioAgent = {
   surface: 'page',
   toolExposureMode: 'search',
   sandboxEnabled: false,
-  webSearchEnabled: false,
+  webSearchEnabled: true,
   enabledTools: null,
   systemPrompt: null,
   provider: null,

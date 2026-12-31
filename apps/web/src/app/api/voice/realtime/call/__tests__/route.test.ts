@@ -405,10 +405,10 @@ describe('POST /api/voice/realtime/call', () => {
       expect(mockRunCallHandshake).not.toHaveBeenCalled();
     });
 
-    it('should read the composer’s switches as a typed message’s are, and none sent as all off', async () => {
-      await POST(callRequest({ sdp: 'v=0 offer', isReadOnly: true, webSearchEnabled: 'yes' }));
+    it('should read the composer’s switches as a typed message’s are, with web search on unless it is sent off', async () => {
+      await POST(callRequest({ sdp: 'v=0 offer', isReadOnly: true, webSearchEnabled: false }));
       expect(mockBindingDeps).toHaveBeenLastCalledWith(expect.anything(), { readOnly: true, webSearch: false, imageGen: false });
-      await POST(callRequest({ sdp: 'v=0 offer', webSearchEnabled: true, imageGenEnabled: true }));
+      await POST(callRequest({ sdp: 'v=0 offer', imageGenEnabled: true }));
       expect(mockBindingDeps).toHaveBeenLastCalledWith(expect.anything(), { readOnly: false, webSearch: true, imageGen: true });
     });
 

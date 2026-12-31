@@ -11,12 +11,10 @@ const chatTextareaProps = vi.hoisted(() => ({ last: null as Record<string, unkno
 vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
-      webSearchEnabled: false,
       imageGenEnabled: false,
       isAdmin: false,
       writeMode: true,
       showPageTree: false,
-      toggleWebSearch: vi.fn(),
       toggleImageGen: vi.fn(),
       toggleWriteMode: vi.fn(),
       toggleShowPageTree: vi.fn(),

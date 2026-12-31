@@ -44,7 +44,7 @@ describe('useAssistantSettingsStore', () => {
       isAnyProviderConfigured: false,
       isLoading: false,
       isInitialized: false,
-      webSearchEnabled: false,
+      webSearchEnabled: true,
       writeMode: true,
     });
 
@@ -216,27 +216,12 @@ describe('useAssistantSettingsStore', () => {
   // ============================================
   // Toggle action tests
   // ============================================
-  describe('toggleWebSearch', () => {
-    it('should flip webSearchEnabled from false to true', () => {
+  describe('setWebSearchEnabled', () => {
+    it('should turn web search off and persist it to localStorage', () => {
       const { result } = renderHook(() => useAssistantSettingsStore());
-      act(() => { result.current.toggleWebSearch(); });
-      expect(result.current.webSearchEnabled).toBe(true);
-    });
-
-    it('should flip webSearchEnabled from true to false', () => {
-      useAssistantSettingsStore.setState({ webSearchEnabled: true });
-      const { result } = renderHook(() => useAssistantSettingsStore());
-      act(() => { result.current.toggleWebSearch(); });
+      act(() => { result.current.setWebSearchEnabled(false); });
       expect(result.current.webSearchEnabled).toBe(false);
-    });
-
-    it('should persist to localStorage', () => {
-      const { result } = renderHook(() => useAssistantSettingsStore());
-      act(() => { result.current.toggleWebSearch(); });
-      expect(localStorageMock.setItem).toHaveBeenCalledWith(
-        'pagespace:assistant:webSearchEnabled',
-        'true'
-      );
+      expect(localStorageMock.setItem).toHaveBeenCalledWith('pagespace:assistant:webSearch', 'false');
     });
   });
 
@@ -483,7 +468,7 @@ describe('useAssistantSettingsStore', () => {
     // Race condition tests
     // ============================================
     it('should apply webSearchEnabled from localStorage before fetch resolves', async () => {
-      localStorageMock.store['pagespace:assistant:webSearchEnabled'] = 'true';
+      localStorageMock.store['pagespace:assistant:webSearch'] = 'false';
 
       let resolvePromise!: (value: unknown) => void;
       const pendingPromise = new Promise((resolve) => {
@@ -499,7 +484,7 @@ describe('useAssistantSettingsStore', () => {
       });
 
       // localStorage value must be applied immediately, before the fetch resolves
-      expect(result.current.webSearchEnabled).toBe(true);
+      expect(result.current.webSearchEnabled).toBe(false);
 
       // Clean up: resolve the fetch
       await act(async () => {
@@ -530,8 +515,8 @@ describe('useAssistantSettingsStore', () => {
       expect(result.current.isInitialized).toBe(true);
     });
 
-    it('should default webSearchEnabled to false when localStorage has no value', async () => {
-      // localStorage has no entry for webSearchEnabled
+    it('should default webSearchEnabled to true, whatever the removed chat-input toggle left behind', async () => {
+      localStorageMock.store['pagespace:assistant:webSearchEnabled'] = 'false';
 
       const { result } = renderHook(() => useAssistantSettingsStore());
 
@@ -539,7 +524,7 @@ describe('useAssistantSettingsStore', () => {
         await result.current.loadSettings();
       });
 
-      expect(result.current.webSearchEnabled).toBe(false);
+      expect(result.current.webSearchEnabled).toBe(true);
     });
   });
 });

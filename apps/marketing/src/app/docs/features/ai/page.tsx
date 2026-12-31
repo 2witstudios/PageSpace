@@ -21,7 +21,7 @@ AI in PageSpace isn't bolted on — it's a behaviour the whole product shares. A
 - Pick your model in **Settings > AI** from one catalogue spanning every vendor — your account-level pick sets the default, and any individual AI Chat page can override it.
 - Restrict any agent to a specific toolset by editing its AI Chat page's allow-list.
 - Toggle **Read-only mode** on any AI Chat page to guarantee it cannot create, edit, or delete anything.
-- Toggle **Web search** on any AI Chat page to let that agent look things up outside your workspace.
+- Let agents search the web: it is on by default. Remove it from one agent in that agent's tool list, or switch it off for Imago in Imago's settings.
 - Undo what an agent did on any turn — preview the edits that assistant message caused, then revert them as a group.
 
 ## How it works
@@ -30,7 +30,7 @@ AI in PageSpace isn't bolted on — it's a behaviour the whole product shares. A
 
 **Permissions.** When an agent acts, it acts as **you**. It can only see pages you can see and only change pages you can change. Share a page with a teammate and *their* agents can now see it too, under their account. Revoke access and the agents lose access immediately — there is no AI back-door.
 
-**Tools.** Every AI Chat page carries an allow-list of tools it may use. If the list is empty, the agent can chat but cannot act. The read-only toggle strips every write tool (create, edit, delete, send) on top of that list; the web-search toggle adds or removes the one web-lookup tool.
+**Tools.** Every AI Chat page carries an allow-list of tools it may use. If the list is empty, the agent can chat but cannot act. The read-only toggle strips every write tool (create, edit, delete, send) on top of that list. Web search is one of the tools on the list.
 
 **@mentions.** Any AI Chat page can be @mentioned from a document, channel, sheet cell, or another chat. Mentioning an agent inside a channel pulls it into that thread as a participant — it reads the context around the mention and replies there.
 

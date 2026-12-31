@@ -80,7 +80,7 @@ export interface ReplayAgentConfig {
   toolExposureMode: ReplayToolExposureMode;
   /** On 'imago', whether the payer may run code (false = a Free account). */
   sandboxEnabled: boolean;
-  /** The composer's web-search toggle for this turn. */
+  /** Imago only: the Web search switch in Settings. A page agent's enabledTools decides its own. */
   webSearchEnabled: boolean;
   /** As stored on the agent; null/'default' resolve to the platform default. */
   provider: string | null;
@@ -239,10 +239,9 @@ export async function renderReplaySurface(input: ReplaySurfaceInput): Promise<Re
       agentMemory: buildAgentMemorySection(''),
     });
   } else {
-    const { web_search: webSearch, generate_image: _imageGen, ...withoutToggles } = base as Record<string, Tool>;
+    const { generate_image: _imageGen, ...withoutToggles } = base as Record<string, Tool>;
     let filtered = filterToolsForAgentAllowlist(withoutToggles, agent.enabledTools) as ToolSet;
     filtered = filterToolsForSandboxEnablement(filtered, agent.sandboxEnabled) as ToolSet;
-    if (agent.webSearchEnabled && webSearch) filtered = { ...filtered, web_search: webSearch };
     allowedToolNames = Object.keys(filtered);
     const exposure = applyToolExposureMode(filtered, agent.toolExposureMode, ALWAYS_UPFRONT_TOOLS, listEligibleSkills(allowedToolNames));
     tools = exposure.tools;

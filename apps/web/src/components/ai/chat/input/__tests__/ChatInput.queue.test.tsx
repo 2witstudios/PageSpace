@@ -7,10 +7,8 @@ import React from 'react';
 vi.mock('@/stores/useAssistantSettingsStore', () => ({
   useAssistantSettingsStore: (selector: (s: unknown) => unknown) =>
     selector({
-      webSearchEnabled: false,
       writeMode: false,
       showPageTree: false,
-      toggleWebSearch: vi.fn(),
       toggleWriteMode: vi.fn(),
       toggleShowPageTree: vi.fn(),
       currentProvider: 'anthropic',

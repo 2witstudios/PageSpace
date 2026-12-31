@@ -2,7 +2,8 @@
  * THE PAGESPACE TOOLS A PAGE AGENT HAS IN ONE CONVERSATION, for a typed message and a voice call alike: its saved
  * list, narrowed by what the deployment, the payer's plan and the person's composer switches allow.
  *
- * Web search and image generation are the composer's to give, whatever the saved list says.
+ * Image generation is the composer's to give, whatever the saved list says. Web search is a tool like any other here:
+ * the saved list decides it, and an agent with no saved list has it.
  */
 import type { ToolSet } from 'ai';
 import type { AccessActor } from '@pagespace/lib/permissions/access-actor';
@@ -31,6 +32,7 @@ export interface PageAgentToolSettings {
 /** The composer's switches, as the client sends them with a message or a call. */
 export interface ComposerToolSwitches {
   readOnly: boolean;
+  /** Imago's web search. A page agent's saved list decides its own. */
   webSearch: boolean;
   imageGen: boolean;
 }
@@ -40,7 +42,7 @@ export async function selectPageAgentTools({
 }: {
   registry: ToolSet;
   agent: PageAgentToolSettings;
-  switches: ComposerToolSwitches;
+  switches: Omit<ComposerToolSwitches, 'webSearch'>;
   conversationId: string | undefined;
   actor: AccessActor;
   isAdmin: boolean;
@@ -51,7 +53,7 @@ export async function selectPageAgentTools({
   addSavedTools?: (tools: ToolSet) => Promise<ToolSet>;
   onStep?: (step: 'sandbox_eligibility' | 'callable_tools_loaded') => void;
 }): Promise<ToolSet> {
-  const { web_search: webSearch, generate_image: imageGen, ...rest } = filterToolsForReadOnly(
+  const { generate_image: imageGen, ...rest } = filterToolsForReadOnly(
     filterToolsForMcpScope(filterToolsForPresentation(registry, presentationHost), driveScoped),
     switches.readOnly,
   ) as ToolSet;
@@ -72,7 +74,6 @@ export async function selectPageAgentTools({
   if (addSavedTools) tools = await addSavedTools(tools);
   onStep?.('callable_tools_loaded');
 
-  if (switches.webSearch && webSearch) tools = { ...tools, web_search: webSearch };
   if (imageGen && shouldExposeImageGen({ imageGenEnabled: switches.imageGen, isAdmin, hasToolDef: true })) {
     tools = { ...tools, generate_image: imageGen };
   }

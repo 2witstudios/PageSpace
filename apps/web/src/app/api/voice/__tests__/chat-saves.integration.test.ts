@@ -249,7 +249,7 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
     await start(owner, await chat(kind, owner, kind === 'client' ? { agentPageId: agent } : { contextId: agent }));
     const now = new Set(calls[0].attached.assistant!.enabledTools);
     expect(all.filter((name) => !now.has(name)).sort()).toEqual([
-      ...['generate_image', 'web_search'],
+      'generate_image',
       // These answered every call that they were unavailable: they need the screen a message was sent from.
       ...['open_page_in_tab', 'open_page_pane', 'show_page', 'list_panes', 'arrange_panes', 'move_pane', 'resize_pane', 'close_pane'],
       // And these, that no account is set up on this deployment.
@@ -282,10 +282,10 @@ describe.each(KINDS)('a call in a %s chat', (kind) => {
   });
 
   it.each([
-    ['no switch on', {}, ['read_page', 'create_page']],
-    ['read-only on', { isReadOnly: true }, ['read_page']],
-    ['web search on', { webSearchEnabled: true }, ['read_page', 'create_page', 'web_search']],
-    ['image generation on, for someone who is not an administrator', { imageGenEnabled: true }, ['read_page', 'create_page']],
+    ['no switch on', {}, ['read_page', 'create_page', 'web_search']],
+    ['read-only on', { isReadOnly: true }, ['read_page', 'web_search']],
+    ['Imago’s web search off', { webSearchEnabled: false }, ['read_page', 'create_page', 'web_search']],
+    ['image generation on, for someone who is not an administrator', { imageGenEnabled: true }, ['read_page', 'create_page', 'web_search']],
   ])('should run as the agent, with the tools a message typed there has, with %s', async (_label, switches, tools) => {
     await start(owner, await chat(kind), switches);
     const { assistant } = calls[0].attached;
@@ -362,12 +362,12 @@ describe('writing down what the person says', () => {
 describe('a call with the person’s own Imago', () => {
   it.each([
     ['no switch on', {}, {}],
-    ['read-only and web search on', { isReadOnly: true, webSearchEnabled: true }, { readOnly: true, webSearch: true }],
+    ['read-only on and web search off', { isReadOnly: true, webSearchEnabled: false }, { readOnly: true, webSearch: false }],
   ])('should have the PageSpace tools a message typed to it has, whatever its page lists, with %s', async (_label, sent, switches) => {
     const actor = credentialActor(owner.id, null);
     const conversationId = await chat('page', owner, { contextId: imagoId });
     const typed = await selectAssistantTools({
-      actor, readOnly: false, webSearch: false, imageGen: false, ...switches, isAdmin: false, driveScoped: false, imagoPageId: imagoId, commandDriveId: null, presentationHost: null,
+      actor, readOnly: false, webSearch: true, imageGen: false, ...switches, isAdmin: false, driveScoped: false, imagoPageId: imagoId, commandDriveId: null, presentationHost: null,
       sandboxTierEligible: await resolveSandboxToolEligibilityForConversation(conversationId, { imagoHomeDriveId: homeId }, actor),
     });
     expect((await start(owner, conversationId, sent)).status).toBe(200);
@@ -389,7 +389,7 @@ describe('a call in a new chat with an agent, before the chat has a row', () => 
   it('should run as the agent, under the switches, and keep its words in that chat', async () => {
     const conversationId = createId();
     expect((await start(owner, conversationId, { agentPageId: agentId, isReadOnly: true })).status).toBe(200);
-    expect(calls[0].attached.assistant).toMatchObject({ agentPageId: agentId, enabledTools: ['read_page'] });
+    expect(calls[0].attached.assistant).toMatchObject({ agentPageId: agentId, enabledTools: ['read_page', 'web_search'] });
     calls[0].emit(spoke('Hello.'));
     await vi.waitFor(async () => expect(await reloaded(conversationId)).toEqual([{ role: 'assistant', status: 'complete', text: 'Hello.' }]), { timeout: 10_000 });
     expect(await db.select({ type: conversations.type, contextId: conversations.contextId, userId: conversations.userId }).from(conversations).where(eq(conversations.id, conversationId)))

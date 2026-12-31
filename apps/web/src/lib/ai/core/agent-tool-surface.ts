@@ -35,26 +35,22 @@
  */
 
 import { SANDBOX_TOOL_NAMES, hasSandboxComputeTools } from './tool-filtering';
-import { CORE_TOOL_NAMES } from './stub-tools';
+import { ALWAYS_UPFRONT_TOOLS, CORE_TOOL_NAMES } from './stub-tools';
 import { isCallableToolKey } from '@pagespace/lib/callable-tools/callable-tool-core';
 
 /**
- * The two tools the allowlist does not decide: `web_search` and
- * `generate_image` are lifted OUT of the tool set before the allowlist is
- * applied (`page-chat-turn.ts` step 2) and put back only when the composer's
- * per-request toggle is on (steps 4/4b — image generation additionally requires
- * an app admin). Storing them in `enabledTools` therefore grants nothing by
- * itself, and a DISPATCHED turn — a spawned worker's — carries no toggles at
- * all, so a worker never receives them however the agent is configured.
+ * The tool the allowlist does not decide: `generate_image` is lifted OUT of the
+ * tool set before the allowlist is applied (`selectPageAgentTools`) and put back
+ * only when the composer's per-request toggle is on and the caller is an app
+ * admin. Storing it in `enabledTools` therefore grants nothing by itself, and a
+ * DISPATCHED turn — a spawned worker's — carries no toggles at all, so a worker
+ * never receives it however the agent is configured.
  *
- * They are neither granted nor blocked: reporting them as granted is the lie
- * this module exists to stop, and refusing a spawn over them would refuse
+ * It is neither granted nor blocked: reporting it as granted is the lie
+ * this module exists to stop, and refusing a spawn over it would refuse
  * agents that work perfectly in the browser.
  */
-export const RUNTIME_TOGGLE_TOOL_NAMES: ReadonlySet<string> = new Set([
-  'web_search',
-  'generate_image',
-]);
+export const RUNTIME_TOGGLE_TOOL_NAMES: ReadonlySet<string> = new Set(['generate_image']);
 
 /** Why a configured tool never reaches the model. */
 export type BlockedToolGate =
@@ -148,13 +144,10 @@ export function describeAgentToolSurface(input: {
     }
   }
 
-  // The runtime-toggle pair is already out of `granted`, so no second
-  // `ALWAYS_UPFRONT_TOOLS` filter is needed here — those two names ARE that
-  // set (`tool-exposure.ts`), pinned equal by a test so a third always-upfront
-  // tool cannot quietly acquire toggle semantics it does not have.
+  // An always-upfront tool (`web_search`) is sent with its schema in search mode too.
   const deferred =
     toolExposureMode === 'search'
-      ? granted.filter((name) => !CORE_TOOL_NAMES.has(name))
+      ? granted.filter((name) => !CORE_TOOL_NAMES.has(name) && !ALWAYS_UPFRONT_TOOLS.has(name))
       : [];
 
   return { configured: enabledTools, granted, blocked, conditional, deferred };
@@ -200,7 +193,7 @@ export function formatAgentToolSurfaceNotes(surface: AgentToolSurface): string[]
 
   if (surface.conditional.length > 0) {
     notes.push(
-      `These configured tools are not granted by this config at all — they are turned on per request by the composer toggle (and generate_image also requires an app admin): ${surface.conditional.join(', ')}. ` +
+      `These configured tools are not granted by this config at all — they are turned on per request by the composer toggle, for an app admin: ${surface.conditional.join(', ')}. ` +
         'A dispatched worker turn carries no toggles, so a spawned worker never receives them.'
     );
   }

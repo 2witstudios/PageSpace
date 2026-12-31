@@ -220,12 +220,10 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
     const [held, setHeld] = useState<HeldSend | null>(null);
 
     // Get settings from centralized store
-    const webSearchEnabled = useAssistantSettingsStore((s) => s.webSearchEnabled);
     const imageGenEnabled = useAssistantSettingsStore((s) => s.imageGenEnabled);
     const isAdmin = useAssistantSettingsStore((s) => s.isAdmin);
     const writeMode = useAssistantSettingsStore((s) => s.writeMode);
     const showPageTree = useAssistantSettingsStore((s) => s.showPageTree);
-    const toggleWebSearch = useAssistantSettingsStore((s) => s.toggleWebSearch);
     const toggleImageGen = useAssistantSettingsStore((s) => s.toggleImageGen);
     const toggleWriteMode = useAssistantSettingsStore((s) => s.toggleWriteMode);
     const toggleShowPageTree = useAssistantSettingsStore((s) => s.toggleShowPageTree);
@@ -489,8 +487,6 @@ export const ChatInput = forwardRef<ChatInputRef, ChatInputProps>(
 
         {/* Footer menu */}
         <InputFooter
-          webSearchEnabled={webSearchEnabled}
-          onWebSearchToggle={toggleWebSearch}
           imageGenEnabled={imageGenEnabled}
           onImageGenToggle={toggleImageGen}
           canUseImageGen={isImageGenerationAllowed(isAdmin)}
